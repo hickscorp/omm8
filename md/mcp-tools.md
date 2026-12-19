@@ -4,12 +4,12 @@ The server (`omm8 serve`, stdio) is named `m8`. It keeps one connection to the M
 
 ## Know
 
-| Tool        | What it does                                                                                                                                                                                                                                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `m8_state`  | Presses nothing. Returns the view, the cursor, playback, an open prompt, whether the user is using the M8, and every change seen since the caller's last `m8_state`, each marked `user` or `omm8`. Each caller (an agent, the web UI) has its own bookmark. While a prompt shows, `playing` is `null`: the prompt hides what tells. |
-| `m8_read`   | Song rows, a chain, a phrase, a table or an instrument, as JSON. It answers from what omm8 has seen when that is current, and visits the screen otherwise.                                                                                                                                                                          |
-| `m8_docs`   | The M8 reference in [internal/reference/topics/](../internal/reference/topics/): effects, instruments, modulation, tables, shortcuts, live performance.                                                                                                                                                                             |
-| `m8_screen` | The screen as text, with the cursor and the accented cells.                                                                                                                                                                                                                                                                         |
+| Tool        | What it does                                                                                                                                                                                                                                                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `m8_state`  | Presses nothing. Returns the view, the cursor, playback, an open prompt, whether the user is using the M8, the background batches of `m8_batch`, and every change seen since the caller's last `m8_state`, each marked `user` or `omm8`. Each caller (an agent, the web UI) has its own bookmark. While a prompt shows, `playing` is `null`: the prompt hides what tells. |
+| `m8_read`   | Song rows, a chain, a phrase, a table or an instrument, as JSON. It answers from what omm8 has seen when that is current, and visits the screen otherwise.                                                                                                                                                                                                                |
+| `m8_docs`   | The M8 reference in [internal/reference/topics/](../internal/reference/topics/): effects, instruments, modulation, tables, shortcuts, live performance.                                                                                                                                                                                                                   |
+| `m8_screen` | The screen as text, with the cursor and the accented cells.                                                                                                                                                                                                                                                                                                               |
 
 ## Write
 
@@ -53,6 +53,45 @@ Any changes the user made during the write come after the receipts. See [sharing
 | `m8_midi_note` | Plays a note through a track's MIDI input.                                                                                                                                                                                                                                 |
 
 Notes, velocities and values are 0-127, CCs 0-119 (120-127 are MIDI channel mode messages), channels 1-16 and note lengths at most 60 s: a value out of range is refused (`FAILED: ...`), and nothing is sent. Notes still sounding when omm8 stops are ended.
+
+## Several calls at once
+
+`m8_batch` runs a list of tool calls in one call, so the agent doesn't wait between them: a series of presses, the notes of a melody, CC moves, several writes. Each step is `{"tool": ..., "args": {...}}`, with the arguments the tool takes in a call of its own, and goes through that tool: writes still take turns with the user, who can step in between two steps.
+
+```json
+{
+  "steps": [
+    {
+      "tool": "m8_press",
+      "args": { "chords": "down*2" },
+      "expect": "cursor: row 8"
+    },
+    { "tool": "m8_press", "args": { "chords": "edit" } },
+    {
+      "tool": "m8_midi_note",
+      "args": { "note": 60, "duration_ms": 200 },
+      "at_ms": 500
+    },
+    {
+      "tool": "m8_midi_note",
+      "args": { "note": 63, "duration_ms": 200 },
+      "at_ms": 750
+    }
+  ]
+}
+```
+
+| Argument          | What it does                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `steps[].at_ms`   | The step starts no earlier than this many milliseconds after the batch started: the rhythm of a melody or of CC moves.                                  |
+| `steps[].wait_ms` | The step starts no earlier than this many milliseconds after the step before ended.                                                                     |
+| `steps[].expect`  | Text the step's answer must contain, such as `cursor: row 8`. Without it, the step counts as `FAILED`.                                                  |
+| `keep_going`      | Runs every step. Otherwise the batch stops at the first step that answers `FAILED`, `BUSY`, `STOPPED` or `REFUSED`, and answers with that status.       |
+| `quiet`           | Answers with only the steps that did not succeed and the last one.                                                                                      |
+| `background`      | Answers at once and runs the steps on their own. `m8_state` lists the batches running and the last five to end. `m8_state` itself can't be a step then. |
+| `stop`            | Stops the background batches first, then runs `steps`, if any.                                                                                          |
+
+Every step's tool and arguments are checked against the tool's schema before the first step runs, so a typo runs nothing. Values (hex, ranges) are checked by each tool when its step runs. A batch has at most 256 steps, and `at_ms` and `wait_ms` are at most 10 minutes.
 
 ## Low level
 

@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_batch` runs a list of tool calls in one call, so an agent no longer waits between presses, notes or writes: steps are timed with `at_ms` and `wait_ms`, checked with `expect`, stop at the first one that does not succeed (or not, with `keep_going`), and can run in the background, where `m8_state` shows them and `stop` ends them. Every step is checked against its tool's schema before the first one runs. The `m8-compose` skill in the README batches its calls with it.
+
 ## 0.1.0 - 2026-12-19
 
 The first release. omm8 lets an AI agent program and play a Dirtywave M8 Model:02 over USB, while a person plays the same M8 by hand.

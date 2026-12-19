@@ -69,6 +69,12 @@ Sharing the M8 with the user (one cursor):
   m8_midi_cc sets or sweeps it instantly. m8_midi_cue cues song rows in live
   mode; m8_midi_note plays a track's instrument.
 
+Several calls at once: m8_batch runs a list of tool calls in one call, so
+you don't wait between them. Use it for a series of presses (with expect
+to check the cursor before an EDIT), the notes of a melody or CC moves
+timed with at_ms, or several writes. background=true runs it on its own
+while you go on; m8_state shows it, stop=true stops it.
+
 Low level: m8_screen returns the screen as text (ruler, numbered rows,
 cursor: the cells EDIT acts on, accent: highlighted text). Row 3 is the
 view's title; the map at the bottom right has S C P I T (song, chain, phrase,
@@ -117,7 +123,8 @@ type Server struct {
 	noteID   int
 	closed   atomic.Bool // Close has run: never open the M8 or MIDI again
 
-	ui uiClient // the web UI's MCP session (uiclient.go)
+	ui  uiClient // the web UI's MCP session (uiclient.go)
+	bat batches  // m8_batch's background batches (batch.go)
 }
 
 // New returns a server; it ends with ctx.
@@ -179,6 +186,8 @@ func (s *Server) dropConn() {
 // Close lets go of the M8 and the MIDI device.
 func (s *Server) Close() {
 	s.closed.Store(true)
+	// Background batches first: none sends a note after the note-offs below.
+	s.bat.close()
 	s.mu.Lock()
 	for _, stop := range s.ramps {
 		stop()

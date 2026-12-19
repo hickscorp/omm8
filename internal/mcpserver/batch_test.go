@@ -1,0 +1,154 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBatch(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	out := call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+		{"tool": "m8_press", "args": map[string]any{"chords": "down*2"}, "expect": "cursor: row 8"},
+		{"tool": "m8_write_phrase", "args": map[string]any{"track": 1, "song_row": "00", "chain_row": "0",
+			"steps": []map[string]any{{"row": "0", "note": "C-4"}}}},
+		{"tool": "m8_docs"},
+	}})
+	if !strings.HasPrefix(out, "ok: 3 steps in ") || !strings.Contains(out, "-- step 1: m8_press at ") ||
+		!strings.Contains(out, "-- step 2: m8_write_phrase at ") || !strings.Contains(out, "\nok\nwritten: [") ||
+		!strings.Contains(out, "-- step 3: m8_docs at ") || !strings.Contains(out, "Topics: effects") {
+		t.Fatalf("batch:\n%s", out)
+	}
+	if m8.Phrases[0][0].Note != 48 {
+		t.Fatalf("phrase 00 row 0 note %d", m8.Phrases[0][0].Note)
+	}
+
+	// quiet keeps the last answer only.
+	out = call(t, cs, "m8_batch", map[string]any{"quiet": true, "steps": []map[string]any{
+		{"tool": "m8_docs"}, {"tool": "m8_docs", "args": map[string]any{"topic": "nope"}},
+	}})
+	if strings.Contains(out, "step 1") || !strings.Contains(out, "-- step 2: m8_docs") {
+		t.Fatalf("quiet:\n%s", out)
+	}
+
+	// A step that doesn't succeed stops the batch, with its status.
+	out = call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+		{"tool": "m8_press", "args": map[string]any{"chords": "up"}, "expect": "cursor: row 2"},
+		{"tool": "m8_press", "args": map[string]any{"chords": "edit"}},
+	}})
+	if !strings.HasPrefix(out, "FAILED: step 1 of 2 (m8_press) answered FAILED; 1 of 2 steps not run\n") ||
+		!strings.Contains(out, "FAILED: the answer doesn't contain 'cursor: row 2'") || strings.Contains(out, "step 2") {
+		t.Fatalf("expect:\n%s", out)
+	}
+	out = call(t, cs, "m8_batch", map[string]any{"keep_going": true, "steps": []map[string]any{
+		{"tool": "m8_midi_note", "args": map[string]any{"note": 200}},
+		{"tool": "m8_docs"},
+	}})
+	if !strings.HasPrefix(out, "FAILED: 1 of 2 steps did not succeed: 1 (FAILED)\n") || !strings.Contains(out, "-- step 2: m8_docs") {
+		t.Fatalf("keep_going:\n%s", out)
+	}
+
+	// Every step is checked before the first one runs.
+	for _, c := range []struct {
+		step map[string]any
+		want string
+	}{
+		{map[string]any{"tool": "m8_nope"}, "step 2: no tool 'm8_nope'"},
+		{map[string]any{"tool": "m8_batch"}, "step 2: a batch can't run m8_batch"},
+		{map[string]any{"tool": "m8_press", "args": map[string]any{"chord": "up"}}, "step 2 (m8_press): "},
+		{map[string]any{"tool": "m8_midi_note", "args": map[string]any{"note": "C-4"}}, "step 2 (m8_midi_note): "},
+		{map[string]any{"tool": "m8_docs", "at_ms": -1}, "step 2: at_ms must be 0-600000"},
+	} {
+		out := call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+			{"tool": "m8_press", "args": map[string]any{"chords": "down"}}, c.step,
+		}})
+		if !strings.HasPrefix(out, "FAILED: "+c.want) || !strings.HasSuffix(out, "Nothing was run.") {
+			t.Errorf("%v: %s", c.step, out)
+		}
+	}
+}
+
+func TestBatchTiming(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	start := time.Now()
+	out := call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+		{"tool": "m8_docs"},
+		{"tool": "m8_docs", "at_ms": 150},
+		{"tool": "m8_docs", "wait_ms": 100},
+	}})
+	if took := time.Since(start); took < 250*time.Millisecond {
+		t.Fatalf("took %v", took)
+	}
+	at := regexp.MustCompile(`step (\d): m8_docs at (\d+) ms`).FindAllStringSubmatch(out, -1)
+	if len(at) != 3 {
+		t.Fatalf("batch:\n%s", out)
+	}
+	for i, lo := range []int{0, 150, 250} {
+		var ms int
+		json.Unmarshal([]byte(at[i][2]), &ms)
+		if ms < lo || ms > lo+100 {
+			t.Errorf("step %d at %d ms, want %d", i+1, ms, lo)
+		}
+	}
+}
+
+func TestBatchBackground(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	if out := call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{{"tool": "m8_state"}}}); !strings.Contains(out,
+		"FAILED: step 1: m8_state in the background") {
+		t.Fatalf("state: %s", out)
+	}
+	out := call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs"}, {"tool": "m8_docs", "at_ms": 1500},
+	}})
+	if !strings.HasPrefix(out, "ok: batch 1 runs in the background: 2 steps, the last no earlier than 1500 ms from now.") {
+		t.Fatalf("start: %s", out)
+	}
+	type report struct {
+		Batches []struct {
+			ID, Steps, Done int
+			Running         bool
+			Answer          string
+		}
+	}
+	state := func() report {
+		var r report
+		if err := json.Unmarshal([]byte(call(t, cs, "m8_state", nil)), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := state(); len(r.Batches) != 1 || !r.Batches[0].Running || r.Batches[0].Done != 1 {
+		t.Fatalf("running: %+v", r)
+	}
+	time.Sleep(1600 * time.Millisecond)
+	if r := state(); len(r.Batches) != 1 || r.Batches[0].Running || r.Batches[0].Done != 2 ||
+		!strings.HasPrefix(r.Batches[0].Answer, "ok: 2 steps in ") || strings.Contains(r.Batches[0].Answer, "\n") {
+		t.Fatalf("ended: %+v", r)
+	}
+
+	// stop=true stops a batch waiting for its next step, then runs the new
+	// steps.
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs"}, {"tool": "m8_docs", "at_ms": 60_000},
+	}})
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	out = call(t, cs, "m8_batch", map[string]any{"stop": true, "steps": []map[string]any{{"tool": "m8_docs"}}})
+	if time.Since(start) > 2*time.Second || !strings.HasPrefix(out, "stopped batch 2 after 1 of 2 steps\nok: 1 steps in ") {
+		t.Fatalf("stop: %s", out)
+	}
+	r := state()
+	if last := r.Batches[len(r.Batches)-1]; last.ID != 2 || last.Running ||
+		!strings.HasPrefix(last.Answer, "STOPPED: cancelled before step 2 of 2; 1 of 2 steps not run") {
+		t.Fatalf("stopped: %+v", r)
+	}
+	if out := call(t, cs, "m8_batch", map[string]any{"stop": true}); out != "ok: no batch was running" {
+		t.Fatalf("stop again: %s", out)
+	}
+}

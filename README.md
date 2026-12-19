@@ -194,13 +194,15 @@ uses, not one row), and save snapshots under new names now and then.
 "Unattended" means: keep making live moves (CC sweeps, melody variations
 put back afterwards) for the time they gave, logging each, without asking.
 
-**Run long sequences in the background.** When a change takes more than a
-few tool calls (a section, several phrases, the song form), put the calls in
-a script and run it as a background task (`omm8 call --fifo`, or the web
-UI's `/call` through `curl`), logging each answer. The user can then talk
-to you while it runs: ask for the volume, change direction, or stop it, and
-you can stop the script at once. Keep quick requests (volume, play, stop)
-in the foreground, between or alongside the background work.
+**Batch the calls, and run long batches in the background.** When a change
+takes more than a couple of tool calls, send them as one `m8_batch`: presses
+checked with `expect`, a melody or CC moves timed with `at_ms`, several
+writes. When it takes more than a few seconds (a section, the song form, a
+timed series of live moves), pass `background: true`. The user can then
+talk to you while it runs: ask for the volume, change direction, or stop
+it. `m8_state` shows how it goes, and `m8_batch` with `stop: true` stops it
+at once. Keep quick requests (volume, play, stop) in the foreground, between
+or alongside the background work.
 
 ## M8 facts that matter here
 

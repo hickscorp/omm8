@@ -1,6 +1,6 @@
 # Architecture
 
-omm8 is one Go binary without cgo. Its only dependencies are `golang.org/x/sys` and the official MCP SDK.
+omm8 is one Go binary without cgo. Its only dependencies are `golang.org/x/sys`, the official MCP SDK and its JSON Schema package.
 
 ```mermaid
 flowchart LR
@@ -106,7 +106,8 @@ Features the jams asked for:
 - **Type names.** `m8_instrument` refuses NAME (`TextParams` in the profile). Names are typed through the character picker, which shows only while EDIT is held (see [protocol-notes.md](protocol-notes.md)).
 - **Mixer and project tools.** Volume (`MIX`), track volumes and tempo have no declarative tool: an agent moves the cursor with `m8_press` and counts steps. An `m8_mixer` and an `m8_project` with receipts would be safer.
 - **Read the MIDI mappings back** from PROJECT > MIDI MAPPINGS when omm8 connects, so it knows the song's mappings after a restart without mapping again. Record that screen first: its layout is not known.
-- **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). A tool or a skill for a timed series of live moves (sweeps, melody variations put back afterwards) would make them repeatable.
+- **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). `m8_batch` now runs a timed series of tool calls in the background; a skill of repeatable live moves (sweeps, melody variations put back afterwards) built on it is still to write.
+- **Composite tools** that do the clicking around in one call, such as saving the song under a new name or a mixer change, would spare agents a batch of checked presses.
 
 From before:
 
