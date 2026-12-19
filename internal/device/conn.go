@@ -1,0 +1,548 @@
+// Package device is the live connection to an M8: a goroutine reads the
+// display stream into the screen, and button presses go out with the
+// profile's timing.
+//
+// omm8 sends nothing the player could not; it cannot see the player's own
+// presses on the device, only what they change on screen. The clocks kept
+// here (last drawing, last text, last press) are how the layers above tell
+// omm8's changes from the player's.
+package device
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+
+	"omm8/internal/profile"
+	"omm8/internal/raster"
+	"omm8/internal/recording"
+	"omm8/internal/transport"
+	"omm8/internal/wire"
+)
+
+// State is the connection's clocks and counters.
+type State struct {
+	// LastDraw is the last drawing that counts as activity: text, and
+	// rectangles larger than cursor corners (which animate forever).
+	LastDraw time.Time
+	// LastChar and Chars: the last character drawn, and how many so far.
+	LastChar time.Time
+	Chars    int
+	// LastContent and Content: the same, for text in the view's own area
+	// (the track display on the right changes during playback).
+	LastContent time.Time
+	Content     int
+	// Infos counts SystemInfo packets.
+	Infos int
+	// LastPress is when omm8 last sent a button state.
+	LastPress time.Time
+	// LastPlayerPress and PlayerPresses: the player's button states sent
+	// through omm8 (the bridge), which are not omm8's.
+	LastPlayerPress time.Time
+	PlayerPresses   int
+}
+
+// Conn is a connection to an M8. Its methods are safe for concurrent use.
+type Conn struct {
+	port transport.Port
+	rec  *recording.Writer
+	// recFile is the file behind rec when Open created it; Close closes it.
+	recFile io.Closer
+
+	mu      sync.Mutex
+	screen  *raster.Screen
+	state   State
+	err     error
+	changed chan struct{} // closed and replaced on every change
+
+	subs    map[chan []byte]struct{} // copies of the raw stream from the M8
+	acting  int                      // omm8 actions running
+	buttons wire.Buttons             // the state last sent
+	held    wire.Buttons             // modifiers kept down by a 'chord~'
+
+	sendMu sync.Mutex    // one message at a time on the port
+	done   chan struct{} // closed when the reader goroutine ends
+	closed bool          // Close was called (c.mu)
+}
+
+// Options for Open.
+type Options struct {
+	// Port is the serial device; empty finds the M8.
+	Port string
+	// Record writes the session to this file.
+	Record string
+}
+
+// Open finds the M8, connects and gets a complete screen.
+func Open(ctx context.Context, opt Options) (*Conn, error) {
+	path := opt.Port
+	if path == "" {
+		var ok bool
+		if path, ok = transport.Find(profile.Default.USBIDs()); !ok {
+			return nil, errors.New("no M8 found (USB 16c0:048a on /dev/ttyACM*): is it plugged in and on?")
+		}
+	}
+	port, err := transport.OpenSerial(path)
+	if err != nil {
+		return nil, err
+	}
+	var rec io.Writer
+	var recFile *os.File
+	if opt.Record != "" {
+		recFile, err = os.Create(opt.Record)
+		if err != nil {
+			port.Close()
+			return nil, err
+		}
+		rec = recFile
+	}
+	c, err := New(port, rec)
+	if err != nil {
+		port.Close()
+		if recFile != nil {
+			recFile.Close()
+		}
+		return nil, err
+	}
+	if recFile != nil {
+		c.recFile = recFile
+	}
+	if err := c.Handshake(ctx); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// New starts reading from port. rec, if not nil, records the session.
+// Call Handshake for a complete screen.
+func New(port transport.Port, rec io.Writer) (*Conn, error) {
+	c := &Conn{
+		port:    port,
+		screen:  raster.NewScreen(raster.DefaultConfig()),
+		changed: make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	if rec != nil {
+		w, err := recording.NewWriter(rec)
+		if err != nil {
+			return nil, err
+		}
+		c.rec = w
+	}
+	go c.read()
+	return c, nil
+}
+
+// Name is the port's name.
+func (c *Conn) Name() string { return c.port.Name() }
+
+// notify wakes everything waiting for a change: it closes the current
+// channel and installs a new one. Call with c.mu held.
+func (c *Conn) notify() {
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+// read is the reader goroutine: the only reader of the port. It records and
+// forwards each chunk, decodes it into the screen and updates the clocks,
+// until the port fails or is closed.
+func (c *Conn) read() {
+	defer close(c.done)
+	var dec wire.SLIPDecoder
+	var parser wire.Parser
+	buf := make([]byte, 1<<16)
+	for {
+		n, err := c.port.Read(buf)
+		if n > 0 {
+			data := buf[:n]
+			if c.rec != nil {
+				// A failing recording must not stop the session; the
+				// Writer remembers its error.
+				_ = c.rec.Write(recording.FromM8, data)
+			}
+			packets := dec.Feed(data)
+			now := time.Now()
+			c.mu.Lock()
+			for ch := range c.subs {
+				select {
+				case ch <- append([]byte(nil), data...):
+				default: // a slow reader loses bytes; SLIP resyncs at the next frame
+				}
+			}
+			for _, raw := range packets {
+				pkt := parser.Parse(raw)
+				c.screen.Apply(pkt)
+				c.updateClocks(pkt, now)
+			}
+			c.notify()
+			c.mu.Unlock()
+		}
+		if err != nil {
+			c.mu.Lock()
+			if !c.closed {
+				c.err = fmt.Errorf("M8 connection lost: %w", err)
+			} else {
+				c.err = errors.New("connection closed")
+			}
+			c.notify()
+			c.mu.Unlock()
+			return
+		}
+	}
+}
+
+// updateClocks counts one packet in the state (c.mu held).
+func (c *Conn) updateClocks(pkt wire.Packet, now time.Time) {
+	switch pkt := pkt.(type) {
+	case wire.SystemInfo:
+		c.state.Infos++
+	case wire.DrawChar:
+		c.state.Chars++
+		c.state.LastChar, c.state.LastDraw = now, now
+		if pkt.X < c.contentLimit() {
+			c.state.Content++
+			c.state.LastContent = now
+		}
+	case wire.DrawRect:
+		// Tiny rectangles are the cursor's animation: not activity.
+		if pkt.W*pkt.H > c.tinyArea() {
+			c.state.LastDraw = now
+		}
+	}
+}
+
+// Subscribe returns a copy of the raw bytes from the M8 as they arrive,
+// for another program that speaks the protocol (m8c). cancel ends it and
+// closes the channel.
+func (c *Conn) Subscribe() (stream <-chan []byte, cancel func()) {
+	ch := make(chan []byte, 1024)
+	c.mu.Lock()
+	if c.subs == nil {
+		c.subs = map[chan []byte]struct{}{}
+	}
+	c.subs[ch] = struct{}{}
+	c.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			c.mu.Lock()
+			delete(c.subs, ch)
+			c.mu.Unlock()
+			close(ch)
+		})
+	}
+}
+
+// contentLimit is the x where the track display starts (c.mu held). With
+// an unknown font it is a share of the screen's width.
+func (c *Conn) contentLimit() int {
+	p := c.profile()
+	if p.Font.Cell.X > 0 {
+		return p.Firmware.Layout.ContentCols * p.Font.Cell.X
+	}
+	return c.screen.Size().X * 85 / 100
+}
+
+// tinyArea is the largest rectangle that counts as cursor animation (c.mu held).
+func (c *Conn) tinyArea() int { return c.profile().Hardware.Cursor.TinyArea }
+
+// profile is the M8's profile, or the fallback before its SystemInfo
+// (c.mu held).
+func (c *Conn) profile() profile.Profile {
+	if c.screen.Profile != nil {
+		return *c.screen.Profile
+	}
+	return fallback
+}
+
+var fallback = profile.Fallback()
+
+// Profile is what omm8 knows about the connected M8.
+func (c *Conn) Profile() profile.Profile {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.profile()
+}
+
+// Err is why the connection failed, or nil.
+func (c *Conn) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+// State returns the clocks and counters.
+func (c *Conn) State() State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state
+}
+
+// WithScreen runs f with the screen, which does not change meanwhile.
+// f must not keep the screen.
+func (c *Conn) WithScreen(f func(*raster.Screen)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f(c.screen)
+}
+
+// Read runs f with the screen and the clocks, which don't change
+// meanwhile. f must not keep the screen.
+func (c *Conn) Read(f func(*raster.Screen, State)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f(c.screen, c.state)
+}
+
+// Changed returns a channel closed at the next change (new drawing, a
+// failure).
+func (c *Conn) Changed() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.changed
+}
+
+// BeginAction marks the start of an omm8 action (screen moves meanwhile are
+// omm8's); call the returned function at its end.
+func (c *Conn) BeginAction() (end func()) {
+	c.mu.Lock()
+	c.acting++
+	c.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			c.acting--
+			c.mu.Unlock()
+		})
+	}
+}
+
+// Acting tells whether an omm8 action is running.
+func (c *Conn) Acting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.acting > 0
+}
+
+// Render is the screen as text for agents.
+func (c *Conn) Render() string {
+	var s string
+	c.WithScreen(func(sc *raster.Screen) { s = sc.Render() })
+	return s
+}
+
+// Close releases the buttons, ends the display session and closes the port.
+func (c *Conn) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	c.closed = true
+	c.mu.Unlock()
+	// Best effort: the port may already be gone. Buttons held by a 'chord~'
+	// go up first, with time for the M8 to take it before the disconnect.
+	_ = c.send(wire.Controller(0))
+	_, gap := c.timing()
+	time.Sleep(gap)
+	_ = c.send(wire.Disconnect)
+	err := c.port.Close()
+	<-c.done // closing the port ends the reader
+	if c.recFile != nil {
+		if cerr := c.recFile.Close(); err == nil {
+			err = cerr
+		}
+	}
+	return err
+}
+
+// send writes one message to the M8 and records it.
+func (c *Conn) send(b []byte) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if c.rec != nil {
+		_ = c.rec.Write(recording.ToM8, b)
+	}
+	_, err := c.port.Write(b)
+	return err
+}
+
+// waitFor waits until cond (called with c.mu held) is true, the timeout
+// passes (false), or the connection fails or ctx ends (an error).
+func (c *Conn) waitFor(ctx context.Context, timeout time.Duration, cond func() bool) (bool, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		c.mu.Lock()
+		if c.err != nil {
+			err := c.err
+			c.mu.Unlock()
+			return false, err
+		}
+		if cond() {
+			c.mu.Unlock()
+			return true, nil
+		}
+		ch := c.changed
+		c.mu.Unlock()
+		select {
+		case <-ch:
+		case <-timer.C:
+			c.mu.Lock()
+			ok := cond()
+			c.mu.Unlock()
+			return ok, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// waitQuiet waits until last() is at least quiet ago (c.mu held when
+// called), or the timeout passes (false).
+func (c *Conn) waitQuiet(ctx context.Context, quiet, timeout time.Duration, last func() time.Time) (bool, error) {
+	start := time.Now()
+	deadline := start.Add(timeout)
+	for {
+		c.mu.Lock()
+		if c.err != nil {
+			err := c.err
+			c.mu.Unlock()
+			return false, err
+		}
+		since := last()
+		if since.Before(start) {
+			since = start
+		}
+		c.mu.Unlock()
+		now := time.Now()
+		if now.Sub(since) >= quiet {
+			return true, nil
+		}
+		if !now.Before(deadline) {
+			return false, nil
+		}
+		wait := min(since.Add(quiet).Sub(now), deadline.Sub(now))
+		if err := sleep(ctx, wait); err != nil {
+			return false, err
+		}
+	}
+}
+
+// sleep waits for d, or until ctx ends (its error).
+func sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// WaitSettled waits until nothing was drawn for quiet (the oscilloscope and
+// cursor corners don't count). During playback the M8 redraws all the time
+// and this times out (false): the screen is still current.
+func (c *Conn) WaitSettled(ctx context.Context, quiet, timeout time.Duration) (bool, error) {
+	return c.waitQuiet(ctx, quiet, timeout, func() time.Time { return c.state.LastDraw })
+}
+
+// WaitContentQuiet waits until no text was drawn in the view's area for quiet.
+func (c *Conn) WaitContentQuiet(ctx context.Context, quiet, timeout time.Duration) (bool, error) {
+	return c.waitQuiet(ctx, quiet, timeout, func() time.Time { return c.state.LastContent })
+}
+
+// WaitTextUpdate waits, after a press, for the first character drawn since
+// the count since (State.Chars), up to first; then until characters stop
+// for quiet, up to limit. Only text counts: animations never settle.
+func (c *Conn) WaitTextUpdate(ctx context.Context, since int, first, quiet, limit time.Duration) (bool, error) {
+	ok, err := c.waitFor(ctx, first, func() bool { return c.state.Chars != since })
+	if !ok || err != nil {
+		return false, err
+	}
+	end := time.Now().Add(limit)
+	for {
+		c.mu.Lock()
+		last := c.state.LastChar
+		c.mu.Unlock()
+		now := time.Now()
+		if now.Sub(last) >= quiet || !now.Before(end) {
+			return true, nil
+		}
+		if err := sleep(ctx, min(quiet, end.Sub(now))); err != nil {
+			return false, err
+		}
+	}
+}
+
+// Handshake gets a complete screen. The M8 only sends what changes, so a
+// client needs a full redraw to start from. E and R back to back are not
+// reliable; what works is D (end any old session), E (the M8 answers with
+// SystemInfo), then R (a clear, then the whole screen).
+func (c *Conn) Handshake(ctx context.Context) error {
+	// Write errors are not checked here: a dead port also ends the reader,
+	// and the waits below return its error.
+	for range 3 {
+		c.send(wire.Disconnect)
+		if err := sleep(ctx, 50*time.Millisecond); err != nil {
+			return err
+		}
+		infos := c.State().Infos
+		c.send(wire.Enable)
+		if _, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.state.Infos != infos }); err != nil {
+			return err
+		}
+		var clears int
+		c.WithScreen(func(s *raster.Screen) { clears = s.Clears })
+		c.send(wire.Reset)
+		ok, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		// An earlier session that ended without letting go (killed, or a
+		// crash) may have left a button down: release everything.
+		c.send(wire.Controller(0))
+		// The clear comes first; then the title and the grid.
+		if _, err := c.waitFor(ctx, 1500*time.Millisecond, func() bool { return c.screen.CharCount() >= 40 }); err != nil {
+			return err
+		}
+		_, err = c.WaitSettled(ctx, 80*time.Millisecond, 500*time.Millisecond)
+		return err
+	}
+	return errors.New("the M8 did not send a full screen (no redraw after E and R)")
+}
+
+// Redraw asks for a full redraw, and handshakes again if none comes.
+func (c *Conn) Redraw(ctx context.Context) error {
+	var clears int
+	c.WithScreen(func(s *raster.Screen) { clears = s.Clears })
+	c.send(wire.Reset)
+	ok, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+	if err != nil || ok {
+		return err
+	}
+	return c.Handshake(ctx)
+}
+
+// Info is the M8's SystemInfo, waiting up to timeout for it.
+func (c *Conn) Info(ctx context.Context, timeout time.Duration) (*wire.SystemInfo, error) {
+	if _, err := c.waitFor(ctx, timeout, func() bool { return c.screen.Info != nil }); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.screen.Info, nil
+}

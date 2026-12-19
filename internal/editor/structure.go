@@ -1,0 +1,528 @@
+package editor
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+// isHexCell tells whether a cell text holds a hex number (not "--").
+func isHexCell(text *string) bool {
+	if text == nil {
+		return false
+	}
+	_, ok := hex(*text)
+	return ok
+}
+
+// createHere double-taps EDIT on the empty cell under the cursor to create
+// a new chain or phrase, then checks in its view that it is new (empty and
+// unshared). A missed double tap inserts the last number used instead:
+// then the cell is cleared again and an error returned.
+func (e *Editor) createHere(what, child string) (view.View, error) {
+	v, err := e.editPress("edit*2", "creating a "+what, nowFilled)
+	if err != nil {
+		return v, err
+	}
+	if !isHexCell(v.CursorText) {
+		return v, errorf("could not create a %s (%s)", what, v.Summary())
+	}
+	number := *v.CursorText
+	inner, err := e.GotoView(child)
+	if err != nil {
+		return inner, err
+	}
+	// Anything set counts: notes, numbers, effect commands, transposes.
+	empty := len(inner.Rows) > 0
+	for _, r := range inner.Rows {
+		for c, text := range r.Cells {
+			if !emptyCell(c, text) {
+				empty = false
+			}
+		}
+	}
+	if empty && !inner.Shared {
+		return inner, nil
+	}
+	if _, err := e.Press("shift+left"); err != nil { // back to the cell, to undo the insert
+		return inner, err
+	}
+	back := e.placed(e.View())
+	for range 2 { // presses are sometimes dropped during playback
+		if back.CursorText == nil || *back.CursorText != number {
+			break
+		}
+		if back, err = e.editPress("edit+option", "removing it again", nowEmpty); err != nil {
+			if !IsInterference(err) {
+				return back, err
+			}
+			back = e.placed(e.View())
+		}
+	}
+	return back, errorf("%s %s inserted by EDIT is not new (missed double tap?); removed it again", what, number)
+}
+
+// OpenSongCell shows the song view with the cursor on (song row, track
+// 1-8), creating a chain there if it is empty and create is set.
+func (e *Editor) OpenSongCell(row, track int, create bool) (view.View, error) {
+	if _, err := e.GotoView("song"); err != nil {
+		return view.View{}, err
+	}
+	v, err := e.MoveCursor(&row, fmt.Sprintf("track%d", track))
+	if err != nil {
+		return v, err
+	}
+	if !isHexCell(v.CursorText) && create {
+		if _, err := e.createHere("chain", "chain"); err != nil {
+			return v, err
+		}
+		return e.GotoView("song")
+	}
+	return v, nil
+}
+
+// OpenChain shows the chain at (song row, track), creating it if missing.
+func (e *Editor) OpenChain(row, track int) (view.View, error) {
+	if _, err := e.OpenSongCell(row, track, true); err != nil {
+		return view.View{}, err
+	}
+	return e.GotoView("chain")
+}
+
+// OpenPhrase shows the phrase at (song row, track, chain row), creating
+// what is missing.
+func (e *Editor) OpenPhrase(songRow, track, chainRow int) (view.View, error) {
+	if _, err := e.OpenChain(songRow, track); err != nil {
+		return view.View{}, err
+	}
+	v, err := e.MoveCursor(&chainRow, "phrase")
+	if err != nil {
+		return v, err
+	}
+	if !isHexCell(v.CursorText) {
+		if v.Shared {
+			return v, errorf("chain %02X is used elsewhere in the song (title mark %s): a new phrase in it "+
+				"would play in every use; use another chain", deref(v.Number), quote(v.Marks))
+		}
+		return e.createHere("phrase", "phrase")
+	}
+	return e.GotoView("phrase")
+}
+
+// WritePhraseAt writes steps into the phrase at (song row, track, chain
+// row), creating what is missing. While the song plays, a new chain is
+// not built in its song cell: there it would be empty for a while, and an
+// empty or short chain makes its track run ahead of the others. It is
+// built in a song cell no track reaches, then put in its song cell once
+// its phrase is written.
+func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step, allowShared bool) (view.View, error) {
+	if err := CheckSteps(steps); err != nil {
+		return e.View(), err
+	}
+	if songRow < 0 || songRow >= songRows || track < 1 || track > 8 || chainRow < 0 || chainRow > 15 {
+		return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-8, chain rows 0-F)",
+			songRow, track, chainRow)
+	}
+	v, err := e.OpenSongCell(songRow, track, false)
+	if err != nil {
+		return v, err
+	}
+	scratch := -1
+	if !isHexCell(v.CursorText) && e.songPlaying(v) {
+		if scratch, err = e.FreeSongRow(track, songRow); err != nil {
+			return e.View(), err
+		}
+	}
+	if scratch < 0 { // the chain exists, nothing plays, or no free place: in place
+		if _, err := e.OpenPhrase(songRow, track, chainRow); err != nil {
+			return e.View(), err
+		}
+		return e.WritePhrase(steps, allowShared)
+	}
+	if _, err := e.OpenPhrase(scratch, track, chainRow); err != nil {
+		return e.View(), e.scratchErr(err, scratch, track, songRow)
+	}
+	if v, err = e.WritePhrase(steps, allowShared); err != nil {
+		return v, e.scratchErr(err, scratch, track, songRow)
+	}
+	if v, err = e.OpenSongCell(scratch, track, false); err != nil {
+		return v, e.scratchErr(err, scratch, track, songRow)
+	}
+	chain, ok := cursorHex(v)
+	if !ok {
+		return v, errorf("no chain at song row %02X track %d after building it (%s)", scratch, track, v.Summary())
+	}
+	// Building took a while: the user may have filled the cell meanwhile.
+	if v, err = e.OpenSongCell(songRow, track, false); err != nil {
+		return v, e.scratchErr(err, scratch, track, songRow)
+	}
+	if isHexCell(v.CursorText) {
+		return v, &Interference{fmt.Sprintf("song row %02X track %d now holds chain %s, put there while omm8 "+
+			"built chain %02X at song row %02X: left both as they are; stopped",
+			songRow, track, strings.TrimSpace(*v.CursorText), chain, scratch)}
+	}
+	if v, err = e.SetSong(map[SongCell]*int{{songRow, track}: &chain}); err != nil {
+		return v, e.scratchErr(err, scratch, track, songRow)
+	}
+	if v, err = e.SetSong(map[SongCell]*int{{scratch, track}: nil}); err != nil {
+		return v, fmt.Errorf("%w (chain %02X is at song row %02X and still at row %02X track %d: clear that one)",
+			err, chain, songRow, scratch, track)
+	}
+	return v, nil
+}
+
+// scratchErr says where a chain built out of the way was left.
+func (e *Editor) scratchErr(err error, scratch, track, songRow int) error {
+	return fmt.Errorf("%w (the new chain is at song row %02X track %d, not yet at row %02X)", err, scratch, track, songRow)
+}
+
+// songPlaying tells whether the song plays, from the view and what omm8
+// last saw.
+func (e *Editor) songPlaying(v view.View) bool {
+	if len(v.PlayingTracks) > 0 || v.PlayRow != nil || len(v.NowPlaying) > 0 {
+		return true
+	}
+	if e.model != nil {
+		ui := e.model.UI()
+		return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.NowPlaying) > 0
+	}
+	return false
+}
+
+// FreeSongRow finds a song row in track where a chain can be built without
+// being played: an empty cell between empty cells, at the end of the song
+// and more than a row away from avoid. -1 when the end of the song has none.
+func (e *Editor) FreeSongRow(track, avoid int) (int, error) {
+	last := songRows - 1
+	v, err := e.OpenSongCell(last, track, false)
+	if err != nil {
+		return -1, err
+	}
+	cells := map[int]string{}
+	for _, r := range v.Rows {
+		if track-1 < len(r.Tracks) {
+			cells[r.Row] = r.Tracks[track-1]
+		}
+	}
+	empty := func(r int) bool {
+		if r > last {
+			return true
+		}
+		c, seen := cells[r]
+		return seen && !isHexCell(&c)
+	}
+	for r := last; r > 0; r-- {
+		if abs(r-avoid) > 1 && empty(r-1) && empty(r) && empty(r+1) {
+			return r, nil
+		}
+	}
+	return -1, nil
+}
+
+// SetInstrument shows instrument number and sets its type and parameters.
+func (e *Editor) SetInstrument(number int, typ string, params map[string]string) (view.View, error) {
+	// Refuse a text parameter before pressing anything, so nothing is half done.
+	for l := range params {
+		if slices.Contains(e.layout().TextParams, l) {
+			return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
+		}
+	}
+	v, err := e.GotoNumbered("instrument", number)
+	if err != nil {
+		return v, err
+	}
+	if typ != "" {
+		if v, err = e.SetParam("TYPE", typ); err != nil {
+			return v, err
+		}
+	}
+	labels := make([]string, 0, len(params))
+	for l := range params {
+		labels = append(labels, l)
+	}
+	slices.Sort(labels) // maps have no order: set them in a stable one
+	for _, l := range labels {
+		if v, err = e.SetParam(l, params[l]); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// OpenTable shows the table of instrument number.
+func (e *Editor) OpenTable(instrument int) (view.View, error) {
+	if _, err := e.GotoNumbered("instrument", instrument); err != nil {
+		return view.View{}, err
+	}
+	return e.GotoView("table")
+}
+
+// setHexAt moves to (row, column) and sets the cell: nil leaves it alone,
+// "" clears it.
+func (e *Editor) setHexAt(row int, column string, value *string) (view.View, error) {
+	if value == nil {
+		return e.View(), nil
+	}
+	n, err := hexArg(*value)
+	if err != nil {
+		return view.View{}, err
+	}
+	if _, err := e.MoveCursor(&row, column); err != nil {
+		return view.View{}, err
+	}
+	return e.setHex(n, 0)
+}
+
+// writeFX sets the effect slots of a row; nil slots are left alone.
+func (e *Editor) writeFX(row int, fx []*FX) (view.View, error) {
+	v := e.View()
+	var err error
+	for i, f := range fx {
+		if f == nil {
+			continue
+		}
+		value := f.Value
+		if value == "" {
+			value = "00"
+		}
+		if v, err = e.setFX(row, i+1, f.Command, value); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// WriteTable writes rows into the table on screen.
+func (e *Editor) WriteTable(rows map[int]TableRow) (view.View, error) {
+	v := e.View()
+	if v.Kind != "table" {
+		return v, errorf("not in a table (%s)", v.Summary())
+	}
+	var err error
+	for _, r := range sortedKeys(rows) {
+		t := rows[r]
+		if _, err = e.setHexAt(r, "transpose", t.Transpose); err != nil {
+			return e.View(), err
+		}
+		if _, err = e.setHexAt(r, "volume", t.Volume); err != nil {
+			return e.View(), err
+		}
+		if _, err = e.writeFX(r, t.FX); err != nil {
+			return e.View(), err
+		}
+	}
+	return e.View(), nil
+}
+
+// writeStep writes one phrase step.
+func (e *Editor) writeStep(row int, s Step) (view.View, error) {
+	v := e.View()
+	var err error
+	if s.Note != nil {
+		if _, err = e.MoveCursor(&row, "note"); err != nil {
+			return v, err
+		}
+		if v, err = e.setNote(*s.Note); err != nil {
+			return v, err
+		}
+	}
+	if s.Volume != nil {
+		if v, err = e.setHexAt(row, "volume", s.Volume); err != nil {
+			return v, err
+		}
+	}
+	if s.Instrument != nil {
+		if v, err = e.setHexAt(row, "instrument", s.Instrument); err != nil {
+			return v, err
+		}
+	}
+	if len(s.FX) > 0 {
+		if v, err = e.writeFX(row, s.FX); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// WritePhrase writes steps into the phrase on screen, then checks them.
+// A phrase used elsewhere is refused unless allowShared.
+func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, error) {
+	v := e.View()
+	if err := CheckSteps(steps); err != nil {
+		return v, err
+	}
+	if v.Kind != "phrase" {
+		return v, errorf("not in a phrase (%s)", v.Summary())
+	}
+	if v.Shared && !allowShared {
+		return v, errorf("phrase %02X is used elsewhere (title mark %s): editing it changes every use; clone it or allow_shared",
+			deref(v.Number), quote(v.Marks))
+	}
+	var err error
+	for _, r := range sortedKeys(steps) {
+		if v, err = e.writeStep(r, steps[r]); err != nil {
+			return v, err
+		}
+	}
+	var problems []string
+	for _, r := range sortedKeys(steps) {
+		s := steps[r]
+		if r >= len(v.Rows) {
+			continue
+		}
+		got := v.Rows[r].Cells
+		if s.Note != nil && normNote(strings.Trim(got["note"], "-")) != normNote(*s.Note) {
+			problems = append(problems, fmt.Sprintf("row %X note %s != %s", r, quote(got["note"]), quote(*s.Note)))
+		}
+		for _, f := range []struct {
+			name string
+			want *string
+		}{{"volume", s.Volume}, {"instrument", s.Instrument}} {
+			if f.want != nil && !hexEq(got[f.name], *f.want) {
+				problems = append(problems, fmt.Sprintf("row %X %s %s != %s", r, f.name, quote(got[f.name]), quote(*f.want)))
+			}
+		}
+	}
+	if problems != nil {
+		return v, errorf("phrase check failed: %s", strings.Join(problems, "; "))
+	}
+	return v, nil
+}
+
+// sortedKeys lists a map's keys in order, so writes run top to bottom.
+func sortedKeys[V any](m map[int]V) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// -- playback -------------------------------------------------------------------
+
+// playing tells whether the song view shows a playing track. Play and Stop
+// read it there only: a note shown elsewhere can be a preview.
+func playing(v view.View) bool { return len(v.PlayingTracks) > 0 }
+
+// Play plays the song from songRow (restarting if it is playing).
+func (e *Editor) Play(songRow int) (view.View, error) {
+	if _, err := e.GotoView("song"); err != nil {
+		return view.View{}, err
+	}
+	v, err := e.MoveCursor(&songRow, "")
+	if err != nil {
+		return v, err
+	}
+	if playing(v) {
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 500*time.Millisecond); err != nil {
+			return v, err
+		}
+		// PLAY toggles: pressing again while it still plays (a dropped press)
+		// would stop the song for good.
+		if playing(v) {
+			return v, errorf("pressed PLAY to restart from row %02X but the song still plays (a dropped press?): retry", songRow)
+		}
+	}
+	if v, err = e.pressUntil("play", playing, 800*time.Millisecond); err != nil {
+		return v, err
+	}
+	if !playing(v) {
+		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
+	}
+	return v, nil
+}
+
+// Stop stops the song.
+func (e *Editor) Stop() (view.View, error) {
+	v, err := e.GotoView("song")
+	if err != nil || !playing(v) {
+		return v, err
+	}
+	if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 800*time.Millisecond); err != nil {
+		return v, err
+	}
+	if playing(v) {
+		return v, errorf("pressed PLAY but the song is still playing")
+	}
+	return v, nil
+}
+
+// -- project ---------------------------------------------------------------------
+
+// promptOpen tells whether a prompt is on screen.
+func (e *Editor) promptOpen() bool {
+	return view.PromptText(e.lines(), e.layout().Prompt) != nil
+}
+
+// NewProject is PROJECT > NEW, confirmed: the current song is lost unless
+// saved. Only when the user asked for it.
+func (e *Editor) NewProject() (view.View, error) {
+	if v, err := e.gotoProjectItem("PROJECT", "NEW"); err != nil {
+		return v, err
+	}
+	if err := e.pressUnchecked(wire.Edit); err != nil {
+		return view.View{}, err
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && !e.promptOpen() {
+		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+			return view.View{}, err
+		}
+	}
+	v := e.View()
+	if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
+		return v, errorf("expected the NEW prompt with OK selected (%s)", v.Summary())
+	}
+	if err := e.pressUnchecked(wire.Edit); err != nil {
+		return v, err
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && e.promptOpen() {
+		if err := sleep(e.ctx, 50*time.Millisecond); err != nil {
+			return v, err
+		}
+	}
+	return e.GotoView("song")
+}
+
+// emptyCell tells whether a chain or phrase cell holds nothing: dashes, or
+// a value of 00 (an effect's value, a transpose) that does nothing.
+func emptyCell(column, text string) bool {
+	t := strings.TrimSpace(text)
+	if strings.Trim(t, "-") == "" {
+		return true
+	}
+	if strings.HasSuffix(column, "_value") || column == "transpose" {
+		n, ok := hex(t)
+		return ok && n == 0
+	}
+	return false
+}
+
+// OpenExisting shows the chain at (song row, track), or with chainRow
+// the phrase at that row of it, and never creates anything: an empty cell
+// is an error.
+func (e *Editor) OpenExisting(songRow, track int, chainRow *int) (view.View, error) {
+	v, err := e.OpenSongCell(songRow, track, false)
+	if err != nil {
+		return v, err
+	}
+	if !isHexCell(v.CursorText) {
+		return v, errorf("song row %02X track %d is empty: nothing to open (m8_write_phrase creates)", songRow, track)
+	}
+	if v, err = e.GotoView("chain"); err != nil || chainRow == nil {
+		return v, err
+	}
+	if v, err = e.MoveCursor(chainRow, "phrase"); err != nil {
+		return v, err
+	}
+	if !isHexCell(v.CursorText) {
+		return v, errorf("chain row %X is empty: no phrase to open (m8_write_phrase creates)", *chainRow)
+	}
+	return e.GotoView("phrase")
+}

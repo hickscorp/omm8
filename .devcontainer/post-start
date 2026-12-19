@@ -1,0 +1,29 @@
+#!/bin/bash
+# Runs at every start of the devcontainer: links the M8's device nodes from the host's /dev, mounted at
+# /run/host/dev (See `compose.yml`). The container's /dev is new at each start, so the links are too.
+# A link stays in place when the M8 is unplugged, and works again when it comes back: omm8 ignores the
+# links that lead nowhere.
+set -euo pipefail
+
+host=/run/host/dev
+if [ ! -d "$host" ]; then
+  echo "post-start: no $host, so no M8 in this container (See compose.yml)." >&2
+  exit 0
+fi
+# The M8's serial port. It is usually /dev/ttyACM0, but another USB serial device or a reboot of the M8
+# can move it along.
+for i in 0 1 2 3; do
+  sudo ln -sfn "$host/ttyACM$i" "/dev/ttyACM$i"
+done
+# USB MIDI: the M8's card is found through /proc/asound/cards, its port is /dev/snd/midiC<card>D0.
+sudo ln -sfn "$host/snd" /dev/snd
+# tycmd (`tools/m8.sh`): the USB devices, and the bootloader's HID node that appears when the M8 reboots
+# into it for a firmware update.
+sudo ln -sfn "$host/bus" /dev/bus
+for i in $(seq 0 15); do
+  sudo ln -sfn "$host/hidraw$i" "/dev/hidraw$i"
+done
+
+if omm8=$(command -v omm8); then
+  "$omm8" detect || true
+fi

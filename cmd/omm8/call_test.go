@@ -1,0 +1,40 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/mcpserver"
+)
+
+func TestRunCalls(t *testing.T) {
+	ctx := context.Background()
+	s := mcpserver.New(ctx, mcpserver.Options{})
+	defer s.Close()
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := s.MCP().Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	var out strings.Builder
+	in := "m8_docs {\"topic\": \"tables\"}\n\nm8_docs\nm8_docs {bad\nquit\nm8_docs\n"
+	if err := runCalls(ctx, cs, readerLines(strings.NewReader(in)), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if n := strings.Count(got, "=== end\n"); n != 3 {
+		t.Errorf("%d results, want 3 (blank skipped, stops at quit):\n%s", n, got)
+	}
+	for _, want := range []string{"=== m8_docs {\"topic\": \"tables\"} (", "Topics: ", "call error: arguments:"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+}

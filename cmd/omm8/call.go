@@ -1,0 +1,169 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// call runs MCP tool calls through a real MCP client, as an agent does,
+// in one session: one connection to the M8, and omm8's model of the song
+// kept between calls. The server is this binary's serve command, or the
+// command in OMM8_SERVER.
+func call(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("call", flag.ContinueOnError)
+	fifo := fs.String("fifo", "", "read calls from this FIFO (made if missing), reopened after each writer, until 'quit'")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	args = fs.Args()
+	var lines func(yield func(string) bool)
+	switch {
+	case *fifo != "":
+		if len(args) > 0 {
+			return errors.New("call: --fifo takes no calls")
+		}
+		if err := syscall.Mkfifo(*fifo, 0o600); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		lines = fifoLines(*fifo)
+	case len(args) == 1 && args[0] == "-":
+		lines = readerLines(os.Stdin)
+	case len(args) > 0 && len(args)%2 == 0:
+		lines = func(yield func(string) bool) {
+			for i := 0; i < len(args); i += 2 {
+				if !yield(args[i] + " " + args[i+1]) {
+					return
+				}
+			}
+		}
+	default:
+		return errors.New("call: want TOOL JSON pairs, '-' or --fifo F")
+	}
+	cmd, err := serverCommand(ctx)
+	if err != nil {
+		return err
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "omm8-call"}, nil)
+	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		return fmt.Errorf("starting %s: %w", strings.Join(cmd.Args, " "), err)
+	}
+	defer cs.Close()
+	fmt.Fprintln(out, "=== ready")
+	return runCalls(ctx, cs, lines, out)
+}
+
+func serverCommand(ctx context.Context) (*exec.Cmd, error) {
+	var cmd *exec.Cmd
+	if s := strings.Fields(os.Getenv("OMM8_SERVER")); len(s) > 0 {
+		cmd = exec.CommandContext(ctx, s[0], s[1:]...)
+	} else {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		cmd = exec.CommandContext(ctx, self, "serve")
+	}
+	// On Ctrl+C, ask the server to stop, so it lets go of the M8's buttons
+	// and ends its session; kill it only if it hangs.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	return cmd, nil
+}
+
+// runCalls runs each line, 'TOOL JSON' (the JSON may be left out), and
+// prints its result between '=== TOOL JSON (time)' and '=== end'.
+func runCalls(ctx context.Context, cs *mcp.ClientSession, lines func(func(string) bool), out io.Writer) error {
+	for line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if line == "quit" {
+			break
+		}
+		name, raw, _ := strings.Cut(line, " ")
+		start := time.Now()
+		text, err := callTool(ctx, cs, name, raw)
+		if err != nil {
+			text = "call error: " + err.Error()
+		}
+		fmt.Fprintf(out, "=== %s (%.1fs)\n%s\n=== end\n", line, time.Since(start).Seconds(), text)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+func callTool(ctx context.Context, cs *mcp.ClientSession, name, raw string) (string, error) {
+	var args map[string]any
+	if raw = strings.TrimSpace(raw); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			return "", fmt.Errorf("arguments: %w", err)
+		}
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return "", err
+	}
+	var parts []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			parts = append(parts, tc.Text)
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if res.IsError {
+		text = "tool error: " + text
+	}
+	return text, nil
+}
+
+func readerLines(r io.Reader) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc.Scan() {
+			if !yield(sc.Text()) {
+				return
+			}
+		}
+	}
+}
+
+// fifoLines reads a FIFO's lines; opening it waits for a writer, and a
+// writer closing it ends one batch, not the stream.
+func fifoLines(path string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for {
+			f, err := os.Open(path)
+			if err != nil {
+				return
+			}
+			stop := false
+			for line := range readerLines(f) {
+				if !yield(line) {
+					stop = true
+					break
+				}
+			}
+			f.Close()
+			if stop {
+				return
+			}
+		}
+	}
+}

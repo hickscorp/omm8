@@ -1,0 +1,635 @@
+// Package model is what omm8 knows about the project, kept up to date from
+// the screen.
+//
+// The M8 does not report button presses, but it draws every change,
+// whoever made it. The observer reads each settled screen and records what
+// it shows: the model is a set of snapshots (cell -> value, when it was
+// seen), never a replay of events, so the order in which edits arrive
+// cannot corrupt it. A newer observation of a cell replaces the older one.
+//
+// Each change is attributed:
+//   - "omm8" when the cell is one the editor said it would edit (or in the
+//     same row or instrument: inserting a command also writes its value);
+//   - "user" otherwise. Values only change through edits, so a change to a
+//     cell omm8 was not editing is the user's, even during an omm8 action.
+//     Cursor and view moves count as the user's only when omm8 has not
+//     pressed anything for a moment.
+//
+// What the model has not seen is unknown. What it saw before something that
+// can change cells off screen (a prompt: new or loaded project, clearing
+// unused items...; an unknown view: the file browser) is marked stale.
+package model
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"omm8/internal/profile"
+	"omm8/internal/view"
+)
+
+// Kinds of cells.
+const (
+	Song       = "song"
+	Chain      = "chain"
+	Phrase     = "phrase"
+	Table      = "table"
+	Instrument = "instrument"
+)
+
+// Key names one cell: a song cell (Row, Track), a grid cell of a chain,
+// phrase or table (Number, Row, Column), or an instrument parameter
+// (Number, Column).
+type Key struct {
+	Kind   string
+	Number int
+	Row    int
+	Track  int
+	Column string
+}
+
+// SongKey is the song cell at a song row and track (1-8).
+func SongKey(row, track int) Key { return Key{Kind: Song, Row: row, Track: track} }
+
+// GridKey is a cell of chain, phrase or table number.
+func GridKey(kind string, number, row int, column string) Key {
+	return Key{Kind: kind, Number: number, Row: row, Column: column}
+}
+
+// InstrumentKey is a parameter of an instrument.
+func InstrumentKey(number int, label string) Key {
+	return Key{Kind: Instrument, Number: number, Column: label}
+}
+
+// Name is how people and agents read a key: "phrase 0A row 3 note".
+func (k Key) Name() string {
+	switch k.Kind {
+	case Song:
+		return fmt.Sprintf("song row %02X track %d", k.Row, k.Track)
+	case Instrument:
+		return fmt.Sprintf("instrument %02X %s", k.Number, k.Column)
+	}
+	return fmt.Sprintf("%s %02X row %X %s", k.Kind, k.Number, k.Row, k.Column)
+}
+
+// group is what an edit of k may also change: its row, or its instrument.
+func (k Key) group() Key {
+	switch k.Kind {
+	case Instrument:
+		return Key{Kind: k.Kind, Number: k.Number}
+	case Song:
+		return k
+	}
+	return Key{Kind: k.Kind, Number: k.Number, Row: k.Row}
+}
+
+// Normalize turns screen text into a stored value: "" for empty cells
+// ("--", "---").
+func Normalize(text string) string {
+	t := strings.TrimSpace(text)
+	if strings.Trim(t, "-") == "" {
+		return ""
+	}
+	return t
+}
+
+// Change is a cell seen with a new value.
+// Entries are kept in order by seq, which ChangesSince and ChangesAfter use
+// as a bookmark.
+type Change struct {
+	At     time.Time
+	Cell   string
+	Before string
+	After  string
+	Source string // "omm8" or "user"
+	seq    int
+}
+
+// Report is a change for an agent, with its age in seconds.
+func (c Change) Report(now time.Time) map[string]any {
+	return map[string]any{
+		"cell": c.Cell, "before": c.Before, "after": c.After, "source": c.Source,
+		"ago_s": math.Round(now.Sub(c.At).Seconds()*10) / 10,
+	}
+}
+
+// Entry is a cell's value and when it was seen.
+type Entry struct {
+	Value string
+	Seen  time.Time
+}
+
+// UI is where the M8 is: view, cursor, playback, prompt.
+type UI struct {
+	Kind         string
+	Number       *int
+	CursorRow    *int
+	CursorColumn *string
+	CursorText   *string
+	Playing      []int
+	PlayRow      *int
+	NowPlaying   map[int]string
+	Prompt       *string
+	Message      string
+	Seen         time.Time
+}
+
+// Model is the project as omm8 has seen it. It is safe for concurrent use.
+type Model struct {
+	mu       sync.Mutex
+	now      func() time.Time
+	formats  map[string]*regexp.Regexp
+	columns  map[string][]string // grid columns in order, by kind
+	gridRows int                 // rows a whole grid view shows (the layout's GridRows)
+
+	cells       map[Key]Entry
+	ui          UI
+	changes     []Change
+	staleBefore time.Time
+	userActive  time.Time
+	userWhat    string
+	targets     map[Key]time.Time // cells the editor is editing, until when
+	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
+	written     map[Key]string    // values omm8 wrote, until seen again
+	seq         int
+	marks       map[string]int // per reader: the last seq ChangesSince returned
+}
+
+// maxChanges bounds the changes kept.
+const maxChanges = 500
+
+// forever is a target's expiry while its action runs.
+var forever = time.Unix(1<<40, 0)
+
+// New returns an empty model for the given layout.
+func New(lay *profile.Layout) *Model {
+	m := &Model{now: time.Now, cells: map[Key]Entry{}, targets: map[Key]time.Time{}, written: map[Key]string{}, marks: map[string]int{}}
+	m.SetLayout(lay)
+	return m
+}
+
+// SetLayout changes the layout (the M8 reported a new profile).
+func (m *Model) SetLayout(lay *profile.Layout) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.gridRows = lay.GridRows
+	m.formats = map[string]*regexp.Regexp{}
+	for k, f := range lay.CellFormats {
+		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
+	}
+	m.columns = map[string][]string{}
+	for kind, g := range map[string]profile.Grid{Chain: lay.Chain, Phrase: lay.Phrase, Table: lay.Table} {
+		for _, c := range g.Columns {
+			m.columns[kind] = append(m.columns[kind], c.Name)
+		}
+	}
+}
+
+// wellFormed tells whether a cell is fully drawn.
+func (m *Model) wellFormed(column, text string) bool {
+	family := column
+	switch {
+	case strings.HasSuffix(column, "_value"):
+		family = "fx_value"
+	case strings.HasPrefix(column, "fx"):
+		family = "fx"
+	}
+	re, ok := m.formats[family]
+	return !ok || re.MatchString(strings.TrimSpace(text))
+}
+
+// -- attribution ---------------------------------------------------------------
+
+// Expect says the editor will edit k: its change is omm8's until EndAction.
+func (m *Model) Expect(k Key) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.targets[k] = forever
+}
+
+// ExpectFor makes k omm8's for d from now (a CC sweep), without ending
+// other targets. A longer window already there is kept.
+func (m *Model) ExpectFor(k Key, d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	until := m.now().Add(d)
+	if until.After(m.targets[k]) {
+		m.targets[k] = until
+	}
+}
+
+// EndAction ends the editor's action: its cells (the targets Expect set)
+// stay omm8's for grace more, for the observer to see their last redraw.
+// Windows set by ExpectFor, such as a sweep still running, are left alone.
+func (m *Model) EndAction(grace time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	until := m.now().Add(grace)
+	for k, t := range m.targets {
+		if t.Equal(forever) {
+			m.targets[k] = until
+		}
+	}
+}
+
+// Wrote records that omm8 wrote value into k (seen later, the change is
+// omm8's). Grid cells take the value at once: it was checked on screen.
+func (m *Model) Wrote(k Key, value string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.written[k] = strings.TrimSpace(value)
+	if k.Kind != Instrument {
+		m.cells[k] = Entry{Normalize(value), m.now()}
+	}
+}
+
+// RawPresses says omm8 is pressing buttons without saying which cells they
+// edit: changes are omm8's for d.
+func (m *Model) RawPresses(d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rawUntil = m.now().Add(d)
+}
+
+// source says who changed cell k at time now: "omm8" when raw presses are
+// on, or when k (or its row or instrument) is a target of the editor's
+// current action; "user" otherwise. The caller holds the lock.
+func (m *Model) source(k Key, now time.Time) string {
+	if !now.After(m.rawUntil) {
+		return "omm8"
+	}
+	g := k.group()
+	for t, until := range m.targets {
+		if !until.Before(now) && (t == k || t.group() == g) {
+			return "omm8"
+		}
+	}
+	return "user"
+}
+
+// MarkStale says everything seen until now may have changed off screen
+// (a new connection, a prompt).
+func (m *Model) MarkStale() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.staleBefore = m.now()
+}
+
+// -- observations ----------------------------------------------------------------
+
+// put records one observation of cell k. When the value differs from the
+// last one seen (and that one was not stale), it adds a Change. The caller
+// holds the lock.
+func (m *Model) put(k Key, value string, now time.Time) {
+	old, had := m.cells[k]
+	m.cells[k] = Entry{value, now}
+	if had && old.Seen.Before(m.staleBefore) {
+		had = false // seen before a prompt or reconnect: not a basis for changes
+	}
+	mine, wrote := m.written[k]
+	delete(m.written, k)
+	if had && old.Value != value {
+		src := m.source(k, now)
+		if wrote && Normalize(mine) == value {
+			src = "omm8"
+		}
+		m.seq++
+		m.changes = append(m.changes, Change{now, k.Name(), old.Value, value, src, m.seq})
+		if len(m.changes) > maxChanges {
+			m.changes = m.changes[len(m.changes)-maxChanges:]
+		}
+		if src == "user" {
+			m.userActive = now
+			m.userWhat = "changed " + k.Name()
+		}
+	}
+}
+
+// eqPtr compares two optional values: equal when both are nil, or both set
+// to the same value.
+func eqPtr[T comparable](a, b *T) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
+
+// Observe records a settled screen. omm8Moving: omm8 pressed buttons just
+// now, so a cursor or view move is its own.
+func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, t := range m.targets {
+		if t.Before(now) {
+			delete(m.targets, k)
+		}
+	}
+	ui := &m.ui
+	moved := v.Kind != ui.Kind || !eqPtr(v.Number, ui.Number) || !eqPtr(v.CursorRow, ui.CursorRow) ||
+		!eqPtr(v.CursorColumn, ui.CursorColumn)
+	// A prompt opening or closing, and the effect picker, are the user's
+	// doing too, though neither has a cursor row.
+	prompted := (v.Prompt == nil) != (ui.Prompt == nil)
+	if !ui.Seen.IsZero() && !omm8Moving && (moved && (v.CursorRow != nil || v.Kind == "picker") || prompted) {
+		m.userActive = now
+		m.userWhat = "moved to " + v.Summary()
+		if prompted && v.Prompt != nil {
+			m.userWhat = "opened the prompt " + *v.Prompt
+		}
+	}
+	if v.Prompt != nil || v.Kind == "unknown" {
+		m.staleBefore = now // whatever is answered may change any cell
+	}
+	if v.CursorRow != nil || v.Kind != ui.Kind {
+		ui.Kind, ui.Number, ui.CursorRow, ui.CursorColumn = v.Kind, v.Number, v.CursorRow, v.CursorColumn
+		ui.CursorText = nil
+		if v.CursorText != nil {
+			if t := strings.TrimSpace(*v.CursorText); t != "" {
+				ui.CursorText = &t
+			}
+		}
+	}
+	// Copy the playback maps: the view's belong to the caller.
+	ui.Playing = append([]int(nil), v.PlayingTracks...)
+	ui.NowPlaying = map[int]string{}
+	for k, n := range v.NowPlaying {
+		ui.NowPlaying[k] = n
+	}
+	ui.PlayRow, ui.Prompt, ui.Message, ui.Seen = v.PlayRow, v.Prompt, v.Message, now
+	if v.Prompt != nil {
+		return // the prompt covers part of the view
+	}
+	m.observeCells(v, now)
+}
+
+// observeCells records the cells a view shows: song cells, grid cells, or
+// instrument parameters. Rows that are only partly drawn are skipped, so a
+// half-finished redraw never shows up as a change. The caller holds the lock.
+func (m *Model) observeCells(v view.View, now time.Time) {
+	switch {
+	case v.Kind == "song" || v.Kind == "live":
+		if len(v.Rows) != m.gridRows {
+			return
+		}
+		for _, r := range v.Rows {
+			ok := true
+			for _, t := range r.Tracks {
+				ok = ok && m.wellFormed("song", t)
+			}
+			if !ok {
+				continue
+			}
+			for i, t := range r.Tracks {
+				m.put(SongKey(r.Row, i+1), Normalize(t), now)
+			}
+		}
+	case m.columns[v.Kind] != nil && v.Number != nil:
+		if len(v.Rows) != m.gridRows {
+			return
+		}
+		cols := m.columns[v.Kind]
+		for _, r := range v.Rows {
+			ok := true
+			for _, c := range cols {
+				ok = ok && m.wellFormed(c, r.Cells[c])
+			}
+			if !ok {
+				continue
+			}
+			for _, c := range cols {
+				m.put(GridKey(v.Kind, *v.Number, r.Row, c), Normalize(r.Cells[c]), now)
+			}
+		}
+	case v.Kind == Instrument && v.Number != nil:
+		if _, ok := v.Params["TYPE"]; !ok {
+			return
+		}
+		labels := make([]string, 0, len(v.Params))
+		for l := range v.Params {
+			labels = append(labels, l)
+		}
+		slices.Sort(labels)
+		for _, l := range labels {
+			k := InstrumentKey(*v.Number, l)
+			value := strings.TrimSpace(v.Params[l])
+			m.put(k, value, now)
+		}
+		// Another type has other parameters: forget those of the old one.
+		for k := range m.cells {
+			if k.Kind == Instrument && k.Number == *v.Number {
+				if _, ok := v.Params[k.Column]; !ok {
+					delete(m.cells, k)
+				}
+			}
+		}
+	}
+}
+
+// -- queries -----------------------------------------------------------------------
+
+// Get returns a cell's entry, stale or not.
+func (m *Model) Get(k Key) (Entry, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.cells[k]
+	return e, ok
+}
+
+// Fresh returns a cell's value if it was seen since the last stale mark.
+func (m *Model) Fresh(k Key) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.cells[k]
+	if !ok || e.Seen.Before(m.staleBefore) {
+		return "", false
+	}
+	return e.Value, true
+}
+
+// FindSongCell returns the first song cell (row, track) holding chain.
+func (m *Model) FindSongCell(chain int) (row, track int, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.findSongCell(chain)
+}
+
+// findSongCell is FindSongCell for a caller that holds the lock: the first
+// fresh song cell (lowest row, then track) holding the chain.
+func (m *Model) findSongCell(chain int) (int, int, bool) {
+	want := fmt.Sprintf("%02X", chain)
+	best := Key{Row: math.MaxInt}
+	for k, e := range m.cells {
+		if k.Kind == Song && e.Value == want && !e.Seen.Before(m.staleBefore) &&
+			(k.Row < best.Row || k.Row == best.Row && k.Track < best.Track) {
+			best = k
+		}
+	}
+	return best.Row, best.Track, best.Row != math.MaxInt
+}
+
+// FindChainRow returns a chain row (chain, row) holding phrase, whose chain
+// is in the song as far as the model knows.
+func (m *Model) FindChainRow(phrase int) (chain, row int, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := fmt.Sprintf("%02X", phrase)
+	var hits []Key
+	for k, e := range m.cells {
+		if k.Kind == Chain && k.Column == "phrase" && e.Value == want && !e.Seen.Before(m.staleBefore) {
+			hits = append(hits, k)
+		}
+	}
+	// Lowest chain first, then lowest row, so the answer is stable.
+	slices.SortFunc(hits, func(a, b Key) int {
+		if a.Number != b.Number {
+			return a.Number - b.Number
+		}
+		return a.Row - b.Row
+	})
+	for _, h := range hits {
+		if _, _, ok := m.findSongCell(h.Number); ok {
+			return h.Number, h.Row, true
+		}
+	}
+	return 0, 0, false
+}
+
+// GridSnapshot is the known rows of a chain, phrase or table.
+type GridSnapshot struct {
+	Rows map[int]map[string]string
+	// Seen is the oldest time any of its cells was seen.
+	Seen  time.Time
+	Stale bool
+}
+
+// Grid returns what is known of a chain, phrase or table.
+func (m *Model) Grid(kind string, number int) (GridSnapshot, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g := GridSnapshot{Rows: map[int]map[string]string{}}
+	for k, e := range m.cells {
+		if k.Kind != kind || k.Number != number {
+			continue
+		}
+		if g.Rows[k.Row] == nil {
+			g.Rows[k.Row] = map[string]string{}
+		}
+		g.Rows[k.Row][k.Column] = e.Value
+		if g.Seen.IsZero() || e.Seen.Before(g.Seen) {
+			g.Seen = e.Seen
+		}
+	}
+	if len(g.Rows) == 0 {
+		return g, false
+	}
+	g.Stale = g.Seen.Before(m.staleBefore)
+	return g, true
+}
+
+// Instrument returns the known parameters of an instrument.
+func (m *Model) Instrument(number int) map[string]Entry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]Entry{}
+	for k, e := range m.cells {
+		if k.Kind == Instrument && k.Number == number {
+			out[k.Column] = e
+		}
+	}
+	return out
+}
+
+// ChangesSince returns the changes that no earlier call by the same reader
+// returned. Each reader (the agent, the web UI) has its own bookmark, so
+// one doesn't take changes away from the other.
+func (m *Model) ChangesSince(reader string) []Change {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.changesAfter(m.marks[reader])
+	m.marks[reader] = m.seq
+	return out
+}
+
+// Seq is the bookmark of the latest change, for ChangesAfter.
+func (m *Model) Seq() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.seq
+}
+
+// ChangesAfter returns the changes made after the bookmark seq (from Seq),
+// without moving any reader's bookmark.
+func (m *Model) ChangesAfter(seq int) []Change {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.changesAfter(seq)
+}
+
+// changesAfter is ChangesAfter with m.mu held. Changes older than the
+// ones kept (maxChanges) are gone.
+func (m *Model) changesAfter(seq int) []Change {
+	var out []Change
+	for _, c := range m.changes {
+		if c.seq > seq {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Recent returns the last n changes, newest last, without marking them
+// read.
+func (m *Model) Recent(n int) []Change {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n = max(0, min(n, len(m.changes))) // a negative or huge n must not panic
+	return append([]Change(nil), m.changes[len(m.changes)-n:]...)
+}
+
+// PlayerPressed records a press the player made through omm8 (the
+// bridge): it is seen, not inferred from the screen.
+func (m *Model) PlayerPressed(what string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.userActive, m.userWhat = m.now(), what
+}
+
+// UI returns where the M8 is.
+func (m *Model) UI() UI {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Copy the slice and the map, so the caller can't change the model's.
+	ui := m.ui
+	ui.Playing = slices.Clone(m.ui.Playing)
+	ui.NowPlaying = maps.Clone(m.ui.NowPlaying)
+	return ui
+}
+
+// UserActive is when the user was last seen acting, and what they did.
+func (m *Model) UserActive() (time.Time, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.userActive, m.userWhat
+}
+
+// Known lists the chains, phrases, tables and instruments omm8 has seen
+// cells of: "phrase 03", sorted.
+func (m *Model) Known() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	set := map[string]bool{}
+	for k := range m.cells {
+		if k.Kind != Song {
+			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for s := range set {
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return out
+}

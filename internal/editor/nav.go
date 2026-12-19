@@ -1,0 +1,488 @@
+package editor
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"omm8/internal/profile"
+	"omm8/internal/view"
+)
+
+// mainRow is the kinds of views the shift+left/right row goes through.
+func (e *Editor) mainRow() []string { return e.prof.Firmware.Nav.MainRow }
+
+// onMainRow tells whether kind is on the main row.
+func (e *Editor) onMainRow(kind string) bool { return slices.Contains(e.mainRow(), kind) }
+
+// Home goes from any screen to a view of the main row (song, chain, phrase,
+// instrument, table): it cancels a prompt, leaves live mode, and steps back
+// from the views above or below the main row (found in the view map) or
+// out of sub-views (OPTION).
+func (e *Editor) Home() (view.View, error) {
+	v := e.knownView(400 * time.Millisecond)
+	var err error
+	for range 8 {
+		if v.Prompt != nil {
+			was := *v.Prompt
+			if v, err = e.pressUntil("option", func(w view.View) bool { return w.Prompt == nil }, 600*time.Millisecond); err != nil {
+				return v, err
+			}
+			if v.Prompt != nil && *v.Prompt == was {
+				return v, errorf("the prompt %q ignores remote buttons (it does after a reconnect): "+
+					"ask the user to answer it on the M8", was)
+			}
+			continue
+		}
+		if e.onMainRow(v.Kind) {
+			return v, nil
+		}
+		was := v.Position()
+		chord, ok := e.prof.Firmware.Nav.BackToMain[v.Kind]
+		switch {
+		case ok:
+		case v.MapLevel != nil && *v.MapLevel < 0:
+			chord = "shift+down"
+		case v.MapLevel != nil && *v.MapLevel > 0:
+			chord = "shift+up"
+		default:
+			chord = "option" // sub-views (EQ, modulators, file browser...)
+		}
+		v, err = e.pressUntil(chord, func(w view.View) bool {
+			p := w.Position()
+			return (p.Kind != was.Kind || p.Number != was.Number) && w.Kind != "unknown" || w.Prompt != nil
+		}, 500*time.Millisecond)
+		if err != nil {
+			return v, err
+		}
+	}
+	if !e.onMainRow(v.Kind) {
+		return v, errorf("could not find the way back from %s; see the screen", v.Summary())
+	}
+	return v, nil
+}
+
+// GotoView moves along the main row (song, chain, phrase, instrument,
+// table), from wherever the M8 is.
+func (e *Editor) GotoView(kind string) (view.View, error) {
+	if !e.onMainRow(kind) {
+		return view.View{}, errorf("can only go to %v, not %q", e.mainRow(), kind)
+	}
+	e.at = nil
+	v, err := e.Home()
+	if err != nil {
+		return v, err
+	}
+	row := e.mainRow()
+	for range 8 {
+		if v.Kind == kind {
+			return v, nil
+		}
+		if !e.onMainRow(v.Kind) {
+			if v, err = e.Home(); err != nil {
+				return v, err
+			}
+			continue
+		}
+		d := slices.Index(row, kind) - slices.Index(row, v.Kind)
+		was := v.Kind
+		chord := "shift+left"
+		if d > 0 {
+			chord = "shift+right"
+		}
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind != was && w.Kind != "unknown" }, 500*time.Millisecond); err != nil {
+			return v, err
+		}
+		if v.Kind == was {
+			v = e.knownView(400 * time.Millisecond)
+		}
+		if v.Message != "" && v.Kind == was && d > 0 {
+			return v, errorf("cannot enter %s: %s", row[slices.Index(row, was)+1], v.Message)
+		}
+	}
+	if v.Kind != kind {
+		return v, errorf("could not reach %s view (at %s)", kind, v.Summary())
+	}
+	return v, nil
+}
+
+// cursorHex reads the hex number under the cursor.
+func cursorHex(v view.View) (int, bool) {
+	if v.CursorText == nil {
+		return 0, false
+	}
+	return hex(*v.CursorText)
+}
+
+// reachInstruments gets to the phrase view through cells that hold
+// something: the M8 refuses to go right from an empty song cell or chain row.
+func (e *Editor) reachInstruments() (view.View, error) {
+	v, err := e.GotoView("song")
+	if err != nil {
+		return v, err
+	}
+	if _, ok := cursorHex(v); !ok {
+		type cell struct{ row, track int }
+		var cells []cell
+		for _, r := range v.Rows {
+			for t, c := range r.Tracks {
+				if _, ok := hex(c); ok {
+					cells = append(cells, cell{r.Row, t + 1})
+				}
+			}
+		}
+		if len(cells) == 0 {
+			return v, errorf("the song has no chain on screen: write a phrase first " +
+				"(the M8 only opens instruments from a phrase)")
+		}
+		here := 0
+		if v.CursorRow != nil {
+			here = *v.CursorRow
+		}
+		best := cells[0]
+		for _, c := range cells[1:] {
+			if abs(c.row-here) < abs(best.row-here) {
+				best = c
+			}
+		}
+		if _, err := e.MoveCursor(&best.row, fmt.Sprintf("track%d", best.track)); err != nil {
+			return v, err
+		}
+	}
+	if v, err = e.GotoView("chain"); err != nil {
+		return v, err
+	}
+	if _, ok := cursorHex(v); !ok {
+		var rows []int
+		for _, r := range v.Rows {
+			if _, ok := hex(r.Cells["phrase"]); ok {
+				rows = append(rows, r.Row)
+			}
+		}
+		if len(rows) == 0 {
+			return v, errorf("chain %02X has no phrase: write a phrase first", deref(v.Number))
+		}
+		if _, err := e.MoveCursor(&rows[0], "phrase"); err != nil {
+			return v, err
+		}
+	}
+	return e.GotoView("phrase")
+}
+
+// abs is the absolute value of n.
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// deref is *n, or -1 for nil (for messages).
+func deref(n *int) int {
+	if n == nil {
+		return -1
+	}
+	return *n
+}
+
+// columns is a grid view's columns in cursor order.
+// It is nil for views without a grid.
+func (e *Editor) columns(kind string) []string {
+	lay := e.layout()
+	switch kind {
+	case "song", "live":
+		var cols []string
+		for t := 1; t <= lay.Song.Tracks; t++ {
+			cols = append(cols, fmt.Sprintf("track%d", t))
+		}
+		return cols
+	case "chain":
+		return columnNames(lay.Chain.Columns)
+	case "phrase":
+		return columnNames(lay.Phrase.Columns)
+	case "table":
+		return columnNames(lay.Table.Columns)
+	}
+	return nil
+}
+
+// columnNames lists the names of a grid's columns.
+func columnNames(cols []profile.Column) []string {
+	names := make([]string, 0, len(cols))
+	for _, c := range cols {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
+// signedDir picks neg for d < 0 and pos otherwise.
+func signedDir(d int, neg, pos string) string {
+	if d < 0 {
+		return neg
+	}
+	return pos
+}
+
+// rowMoves is the chords that move the cursor d rows (negative: up). In the
+// song view OPTION+up/down jumps 16 rows, which saves presses on long trips.
+func rowMoves(d int, jump16 bool) []string {
+	var moves []string
+	if jump16 && abs(d) >= 16 {
+		n := abs(d) / 16
+		moves = append(moves, fmt.Sprintf("option+%s*%d", signedDir(d, "up", "down"), n))
+		d -= signedStep(d) * 16 * n
+	}
+	if d != 0 {
+		moves = append(moves, fmt.Sprintf("%s*%d", signedDir(d, "up", "down"), abs(d)))
+	}
+	return moves
+}
+
+// signedStep is -1 for negative n and 1 otherwise.
+func signedStep(n int) int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+// MoveCursor puts the grid cursor on row (the song row in the song view)
+// and column; nil row or "" column leave that coordinate alone.
+func (e *Editor) MoveCursor(row *int, column string) (view.View, error) {
+	v := e.View()
+	order := e.columns(v.Kind)
+	if order == nil {
+		return v, errorf("no grid in %s view", v.Kind)
+	}
+	var err error
+	for range 6 {
+		if v.CursorRow == nil || v.CursorColumn == nil || !slices.Contains(order, *v.CursorColumn) {
+			return v, errorf("cursor not found on %s", v.Summary())
+		}
+		var moves []string
+		if row != nil {
+			moves = rowMoves(*row-*v.CursorRow, v.Kind == "song" || v.Kind == "live")
+		}
+		if column != "" && column != *v.CursorColumn {
+			d := slices.Index(order, column) - slices.Index(order, *v.CursorColumn)
+			moves = append(moves, fmt.Sprintf("%s*%d", signedDir(d, "left", "right"), abs(d)))
+		}
+		if len(moves) == 0 {
+			return e.placed(v), nil
+		}
+		if v, err = e.Press(strings.Join(moves, " ")); err != nil {
+			return v, err
+		}
+	}
+	r := "None"
+	if row != nil {
+		r = fmt.Sprint(*row)
+	}
+	return v, errorf("could not move the cursor to row %s %s (%s)", r, column, v.Summary())
+}
+
+// GotoNumbered shows instrument or table number, stepping with
+// the profile's step chords (by one, or by 16).
+func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
+	v, err := e.Home()
+	if err != nil {
+		return v, err
+	}
+	if v.Kind != "phrase" && v.Kind != "instrument" && v.Kind != "table" {
+		if _, err := e.reachInstruments(); err != nil {
+			return v, err
+		}
+	}
+	if v, err = e.GotoView(kind); err != nil {
+		return v, err
+	}
+	for range 140 {
+		if v.Number == nil {
+			return v, errorf("no number in the title (%s)", v.Summary())
+		}
+		d := number - *v.Number
+		if d == 0 {
+			e.at = nil
+			return v, nil
+		}
+		step := "-1"
+		switch {
+		case d >= 16:
+			step = "+16"
+		case d <= -16:
+			step = "-16"
+		case d > 0:
+			step = "+1"
+		}
+		chord := e.prof.Firmware.Nav.Step[step]
+		was := *v.Number
+		moved := false
+		for range 2 { // presses are sometimes dropped during playback
+			if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Number == nil || *w.Number != was }, 500*time.Millisecond); err != nil {
+				return v, err
+			}
+			if v.Number == nil || *v.Number != was {
+				moved = true
+				break
+			}
+		}
+		if !moved {
+			return v, errorf("cannot step from %s %02X toward %02X", kind, was, number)
+		}
+	}
+	return v, errorf("could not reach %s %02X", kind, number)
+}
+
+// MoveToParam puts the cursor on the value of a parameter (its label on
+// screen).
+func (e *Editor) MoveToParam(label string) (view.View, error) {
+	v := e.View()
+	params := e.params()
+	p, ok := params[label]
+	if !ok {
+		var have []string
+		for k := range params {
+			have = append(have, k)
+		}
+		slices.Sort(have)
+		return v, errorf("no parameter %q here; have: %s", label, strings.Join(have, ", "))
+	}
+	var err error
+	for range 30 {
+		if v.CursorColumn != nil && *v.CursorColumn == label {
+			return e.placed(v), nil
+		}
+		if v.CursorRow == nil {
+			return v, errorf("cursor not found (%s)", v.Summary())
+		}
+		chord := ""
+		switch {
+		case *v.CursorRow < p.Row:
+			chord = "down"
+		case *v.CursorRow > p.Row:
+			chord = "up"
+		default:
+			cur := 0
+			if v.CursorColumn != nil {
+				cur = e.params()[*v.CursorColumn].Col
+			}
+			chord = "left"
+			if p.Col > cur {
+				chord = "right"
+			}
+		}
+		if v, err = e.Press(chord); err != nil {
+			return v, err
+		}
+	}
+	return v, errorf("could not reach parameter %q (%s)", label, v.Summary())
+}
+
+// gotoProjectItem puts the cursor on item of the project view's row label
+// (PROJECT / NEW), found by reading the cursor, never by blind moves.
+func (e *Editor) gotoProjectItem(label, item string) (view.View, error) {
+	if _, err := e.GotoView("song"); err != nil {
+		return view.View{}, err
+	}
+	v, err := e.pressUntil("shift+up", func(w view.View) bool { return w.Kind == "project" }, 500*time.Millisecond)
+	if err != nil {
+		return v, err
+	}
+	if v.Kind != "project" {
+		return v, errorf("could not open the project view (%s)", v.Summary())
+	}
+	target := -1
+	for r, l := range e.lines() {
+		if strings.HasPrefix(strings.TrimSpace(l), label+" ") {
+			target = r
+			break
+		}
+	}
+	if target < 0 {
+		return v, errorf("no %q row in the project view", label)
+	}
+	reached := false
+	for range 24 {
+		if v.CursorRow != nil && *v.CursorRow == target {
+			reached = true
+			break
+		}
+		if v.CursorRow == nil {
+			return v, errorf("cursor not found (%s)", v.Summary())
+		}
+		chord := "up"
+		if target > *v.CursorRow {
+			chord = "down"
+		}
+		if v, err = e.Press(chord); err != nil {
+			return v, err
+		}
+	}
+	if !reached {
+		return v, errorf("could not reach the %q row", label)
+	}
+	for range 6 {
+		if v.CursorText != nil && strings.TrimSpace(*v.CursorText) == item {
+			return v, nil
+		}
+		if v, err = e.Press("right"); err != nil {
+			return v, err
+		}
+		if v.CursorRow == nil || *v.CursorRow != target {
+			break
+		}
+	}
+	return v, errorf("no %q on the %q row", item, label)
+}
+
+// Where is the cursor's place, to put it back later.
+func (e *Editor) Where() view.Position { return e.knownView(400 * time.Millisecond).Position() }
+
+// Restore puts the cursor back where the user had it. It is best effort:
+// when a step fails it gives up quietly, since the action already finished
+// and the cursor's place is only a courtesy.
+func (e *Editor) Restore(p view.Position) {
+	if !e.onMainRow(p.Kind) && p.Kind != "live" {
+		return
+	}
+	row := func() *int {
+		if p.Row < 0 {
+			return nil
+		}
+		r := p.Row
+		return &r
+	}
+	var err error
+	switch {
+	case p.Kind == "song" || p.Kind == "live":
+		if _, err = e.GotoView("song"); err != nil {
+			return
+		}
+		if r := row(); r != nil {
+			if _, err = e.MoveCursor(r, p.Column); err != nil {
+				return
+			}
+		}
+		if p.Kind == "live" {
+			e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 500*time.Millisecond)
+		}
+		return
+	case p.Kind == "chain" && p.Number >= 0:
+		_, err = e.OpenChainNumber(p.Number)
+	case p.Kind == "phrase" && p.Number >= 0:
+		_, err = e.OpenPhraseNumber(p.Number)
+	case (p.Kind == "instrument" || p.Kind == "table") && p.Number >= 0:
+		_, err = e.GotoNumbered(p.Kind, p.Number)
+	default:
+		_, err = e.GotoView(p.Kind)
+	}
+	if err != nil {
+		return
+	}
+	if r := row(); r != nil && p.Column != "" && p.Kind != "instrument" {
+		e.MoveCursor(r, p.Column)
+	} else if p.Kind == "instrument" && p.Column != "" {
+		e.MoveToParam(p.Column)
+	}
+}

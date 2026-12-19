@@ -1,0 +1,230 @@
+package device
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"omm8/internal/wire"
+)
+
+// SetButtons sends a button state: omm8's own press.
+func (c *Conn) SetButtons(b wire.Buttons) error {
+	c.mu.Lock()
+	c.buttons = b
+	c.state.LastPress = time.Now()
+	c.mu.Unlock()
+	return c.send(wire.Controller(b))
+}
+
+// SetPlayerButtons sends the player's button state, from the bridge: the
+// screen changes it causes are the player's, not omm8's.
+func (c *Conn) SetPlayerButtons(b wire.Buttons) error {
+	c.mu.Lock()
+	c.buttons = b
+	c.state.LastPlayerPress = time.Now()
+	c.state.PlayerPresses++
+	c.notify()
+	c.mu.Unlock()
+	return c.send(wire.Controller(b))
+}
+
+// timing is the press timing of the connected hardware.
+func (c *Conn) timing() (hold, gap time.Duration) {
+	t := c.Profile().Hardware.Press
+	return t.Hold, t.Gap
+}
+
+// Press presses and releases a chord. Modifiers (shift, edit, option) go
+// down first and come up last, as a hand does.
+func (c *Conn) Press(ctx context.Context, b wire.Buttons) error {
+	hold, gap := c.timing()
+	return c.press(ctx, b, hold, gap)
+}
+
+// press is one chord, once, with the given timing.
+func (c *Conn) press(ctx context.Context, b wire.Buttons, hold, gap time.Duration) error {
+	mods, main := b&wire.Modifiers, b&^wire.Modifiers
+	steps := []pressStep{{b, hold}, {0, gap}}
+	if mods != 0 && main != 0 {
+		// Modifiers first, then the whole chord, then back to the
+		// modifiers alone, so the M8 never sees the main key without them.
+		steps = []pressStep{{mods, gap}, {b, hold}, {mods, gap}, {0, gap}}
+	}
+	return c.run(ctx, steps)
+}
+
+// pressStep is a button state held for a while.
+type pressStep struct {
+	buttons wire.Buttons
+	hold    time.Duration
+}
+
+// run sends each step's state and waits for its time. If ctx ends, it
+// releases every button before returning the error.
+func (c *Conn) run(ctx context.Context, steps []pressStep) error {
+	for _, s := range steps {
+		if err := c.SetButtons(s.buttons); err != nil {
+			return err
+		}
+		if err := sleep(ctx, s.hold); err != nil {
+			_ = c.SetButtons(0)
+			return err
+		}
+	}
+	return nil
+}
+
+// Tap presses a chord count times. With modifiers and a direction, the
+// modifiers stay down in between: edit+right*5 holds EDIT and taps RIGHT
+// five times. A lone EDIT twice is a quick double tap.
+func (c *Conn) Tap(ctx context.Context, b wire.Buttons, count int, hold, gap time.Duration) error {
+	c.mu.Lock()
+	held := c.held
+	c.mu.Unlock()
+	if held != 0 {
+		return c.tapHeld(ctx, b, count, hold, gap)
+	}
+	mods, main := b&wire.Modifiers, b&^wire.Modifiers
+	if count <= 1 || mods == 0 || main == 0 {
+		for range count {
+			if err := c.press(ctx, b, hold, gap); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// The modifiers go down once, the main key taps count times, and the
+	// modifiers come up at the end.
+	steps := []pressStep{{mods, gap}}
+	for range count {
+		steps = append(steps, pressStep{b, hold}, pressStep{mods, gap})
+	}
+	steps = append(steps, pressStep{0, gap})
+	return c.run(ctx, steps)
+}
+
+// tapHeld taps while modifiers are held by an earlier 'chord~'.
+func (c *Conn) tapHeld(ctx context.Context, b wire.Buttons, count int, hold, gap time.Duration) error {
+	c.mu.Lock()
+	base := c.held | b&wire.Modifiers
+	c.mu.Unlock()
+	if err := c.SetButtons(base); err != nil {
+		return err
+	}
+	if err := sleep(ctx, gap); err != nil {
+		return err
+	}
+	for range count {
+		if err := c.SetButtons(base | b); err != nil {
+			return err
+		}
+		if err := sleep(ctx, hold); err != nil {
+			return err
+		}
+		if err := c.SetButtons(base); err != nil {
+			return err
+		}
+		if err := sleep(ctx, gap); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Hold presses a chord count times and keeps its modifiers down
+// ('edit+down~', 'down*3~'): pickers (effect commands, characters) only
+// show while EDIT is held.
+func (c *Conn) Hold(ctx context.Context, b wire.Buttons, count int) error {
+	hold, gap := c.timing()
+	c.mu.Lock()
+	c.held |= b & wire.Modifiers
+	c.mu.Unlock()
+	n := 0
+	if b&^wire.Modifiers != 0 {
+		n = max(count, 1)
+	}
+	return c.tapHeld(ctx, b&^wire.Modifiers, n, hold, gap)
+}
+
+// Release lets go of every button.
+func (c *Conn) Release(ctx context.Context) error {
+	c.mu.Lock()
+	c.held = 0
+	c.mu.Unlock()
+	if err := c.SetButtons(0); err != nil {
+		return err
+	}
+	_, gap := c.timing()
+	return sleep(ctx, gap)
+}
+
+// Token is one step of a press sequence: a chord, how many times, and
+// whether to keep its modifiers down afterwards.
+type Token struct {
+	Chord wire.Buttons
+	Count int
+	Hold  bool
+	Text  string // the word as written, for messages
+}
+
+// ParseSequence reads space-separated chords: 'shift+right down*4 edit*2'.
+// 'x*N' taps the chord N times (modifiers stay down in between); a chord
+// ending in '~' keeps its modifiers down until the next chord without '~'.
+func ParseSequence(s string) ([]Token, error) {
+	var out []Token
+	for _, word := range strings.Fields(s) {
+		t := Token{Count: 1, Text: word}
+		name := word
+		if strings.HasSuffix(name, "~") {
+			t.Hold, name = true, strings.TrimSuffix(name, "~")
+		}
+		if base, count, ok := strings.Cut(name, "*"); ok {
+			n, err := strconv.Atoi(count)
+			if err != nil || n < 1 {
+				return nil, fmt.Errorf("bad count in %q", word)
+			}
+			name, t.Count = base, n
+		}
+		b, err := wire.ParseChord(name)
+		if err != nil {
+			return nil, err
+		}
+		t.Chord = b
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// PressToken presses one token of a sequence.
+func (c *Conn) PressToken(ctx context.Context, t Token) error {
+	if t.Hold {
+		return c.Hold(ctx, t.Chord, t.Count)
+	}
+	hold, gap := c.timing()
+	if err := c.Tap(ctx, t.Chord, t.Count, hold, gap); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	held := c.held
+	c.mu.Unlock()
+	if held != 0 {
+		return c.Release(ctx)
+	}
+	return nil
+}
+
+// Keyjazz plays a note with the instrument under the cursor.
+func (c *Conn) Keyjazz(note, velocity uint8) error { return c.send(wire.Keyjazz(note, velocity)) }
+
+// KeyjazzOff stops the keyjazz note.
+func (c *Conn) KeyjazzOff() error { return c.send(wire.KeyjazzOff()) }
+
+// Held is the modifiers kept down by an earlier 'chord~'.
+func (c *Conn) Held() wire.Buttons {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.held
+}

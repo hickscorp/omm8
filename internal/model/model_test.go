@@ -1,0 +1,282 @@
+package model
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"omm8/internal/profile"
+	"omm8/internal/view"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+var t0 = time.Unix(1000, 0)
+
+func at(s float64) time.Time { return t0.Add(time.Duration(s * float64(time.Second))) }
+
+func newModel() *Model {
+	lay := profile.Fallback().Firmware.Layout
+	return New(&lay)
+}
+
+func phraseView(number int, notes map[int]string, cursorRow int) view.View {
+	v := view.View{Kind: "phrase", Number: ptr(number), CursorRow: ptr(cursorRow), CursorColumn: ptr("note")}
+	text := "---"
+	if n, ok := notes[cursorRow]; ok {
+		text = n
+	}
+	v.CursorText = ptr(text)
+	for r := range 16 {
+		note := "---"
+		if n, ok := notes[r]; ok {
+			note = n
+		}
+		v.Rows = append(v.Rows, view.Row{Row: r, Cells: map[string]string{
+			"note": note, "volume": "--", "instrument": "--",
+			"fx1": "---", "fx1_value": "00", "fx2": "---", "fx2_value": "00", "fx3": "---", "fx3_value": "00",
+		}})
+	}
+	return v
+}
+
+func songView(cells map[[2]int]string, first, cursorRow int, cursorCol string) view.View {
+	v := view.View{Kind: "song", CursorRow: ptr(cursorRow), CursorColumn: ptr(cursorCol), CursorText: ptr("--"), FirstRow: first}
+	for i := range 16 {
+		r := view.Row{Row: first + i}
+		for t := 1; t <= 8; t++ {
+			c := "--"
+			if x, ok := cells[[2]int{first + i, t}]; ok {
+				c = x
+			}
+			r.Tracks = append(r.Tracks, c)
+		}
+		v.Rows = append(v.Rows, r)
+	}
+	return v
+}
+
+type change struct{ cell, before, after, source string }
+
+func changes(cs []Change) []change {
+	var out []change
+	for _, c := range cs {
+		out = append(out, change{c.Cell, c.Before, c.After, c.Source})
+	}
+	return out
+}
+
+func TestSnapshotsReplaceAndAttribute(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2.5) }
+	m.Observe(phraseView(10, map[int]string{0: "C-4"}, 0), at(1), false)
+	if v, _ := m.Fresh(GridKey(Phrase, 10, 0, "note")); v != "C-4" {
+		t.Fatalf("row 0: %q", v)
+	}
+	if v, ok := m.Fresh(GridKey(Phrase, 10, 1, "note")); !ok || v != "" {
+		t.Fatalf("row 1: %q %v", v, ok)
+	}
+	if len(m.changes) != 0 {
+		t.Fatal("first sight is not a change")
+	}
+	// The user edits row 0, then omm8 edits row 1 (announced).
+	m.Observe(phraseView(10, map[int]string{0: "D-4"}, 0), at(2), false)
+	m.Expect(GridKey(Phrase, 10, 1, "note"))
+	m.Observe(phraseView(10, map[int]string{0: "D-4", 1: "E-4"}, 0), at(3), true)
+	want := []change{
+		{"phrase 0A row 0 note", "C-4", "D-4", "user"},
+		{"phrase 0A row 1 note", "", "E-4", "omm8"},
+	}
+	if got := changes(m.ChangesSince("test")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	if len(m.ChangesSince("test")) != 0 {
+		t.Fatal("changes returned twice")
+	}
+	// Another reader has its own bookmark: it still gets both.
+	if got := changes(m.ChangesSince("ui")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("second reader: %v", got)
+	}
+	// ChangesAfter reads without moving a bookmark.
+	if got := m.ChangesAfter(0); len(got) != 2 || len(m.ChangesAfter(m.Seq())) != 0 {
+		t.Fatalf("after: %v", got)
+	}
+	if ua, _ := m.UserActive(); !ua.Equal(at(2)) {
+		t.Fatalf("user active %v", ua)
+	}
+}
+
+func TestHalfDrawnRowsAreIgnored(t *testing.T) {
+	m := newModel()
+	m.Observe(phraseView(1, map[int]string{0: "C-4"}, 0), at(1), false)
+	half := phraseView(1, map[int]string{0: "D-4", 5: "E"}, 0)
+	half.Rows[6].Cells["volume"] = "0"
+	m.Observe(half, at(2), false)
+	if v, _ := m.Fresh(GridKey(Phrase, 1, 0, "note")); v != "D-4" {
+		t.Fatalf("complete row: %q", v)
+	}
+	if v, _ := m.Fresh(GridKey(Phrase, 1, 5, "note")); v != "" {
+		t.Fatalf("half-drawn row kept: %q", v)
+	}
+	if e, _ := m.Get(GridKey(Phrase, 1, 6, "volume")); !e.Seen.Equal(at(1)) {
+		t.Fatalf("seen %v", e.Seen)
+	}
+}
+
+func TestUserMovesAndStaleMarks(t *testing.T) {
+	m := newModel()
+	cells := map[[2]int]string{{0, 1}: "00"}
+	m.Observe(songView(cells, 0, 0, "track1"), at(1), false)
+	m.Observe(songView(cells, 0, 3, "track2"), at(2), true)
+	if ua, _ := m.UserActive(); !ua.IsZero() {
+		t.Fatal("omm8's move counted as the user's")
+	}
+	m.Observe(songView(cells, 0, 4, "track2"), at(3), false)
+	if ua, _ := m.UserActive(); !ua.Equal(at(3)) {
+		t.Fatal("the user's move not seen")
+	}
+	if r, tr, ok := m.FindSongCell(0); !ok || r != 0 || tr != 1 {
+		t.Fatal("song cell")
+	}
+	prompt := songView(cells, 0, 4, "track2")
+	prompt.Prompt = ptr("NEW PROJECT?")
+	m.Observe(prompt, at(4), false)
+	if _, ok := m.Fresh(SongKey(0, 1)); ok {
+		t.Fatal("anything may have changed after a prompt")
+	}
+	if _, _, ok := m.FindSongCell(0); ok {
+		t.Fatal("stale song cell found")
+	}
+}
+
+func TestFindChainRowNeedsTheChainInTheSong(t *testing.T) {
+	m := newModel()
+	chain := view.View{Kind: "chain", Number: ptr(2), CursorRow: ptr(0), CursorColumn: ptr("phrase"), CursorText: ptr("05")}
+	for r := range 16 {
+		p := "--"
+		if r == 3 {
+			p = "05"
+		}
+		chain.Rows = append(chain.Rows, view.Row{Row: r, Cells: map[string]string{"phrase": p, "transpose": "00"}})
+	}
+	m.Observe(chain, at(1), false)
+	if _, _, ok := m.FindChainRow(5); ok {
+		t.Fatal("chain not in the song yet")
+	}
+	m.Observe(songView(map[[2]int]string{{7, 4}: "02"}, 0, 0, "track1"), at(2), false)
+	if c, r, ok := m.FindChainRow(5); !ok || c != 2 || r != 3 {
+		t.Fatalf("%d %d %v", c, r, ok)
+	}
+}
+
+func TestInstrumentTypeChange(t *testing.T) {
+	m := newModel()
+	inst := view.View{Kind: "instrument", Number: ptr(0), Params: map[string]string{"TYPE": "WAVSYNTH", "SHAPE": "00PULSE"}}
+	m.Observe(inst, at(1), false)
+	inst.Params = map[string]string{"TYPE": "HYPERSYN", "CHORD": "00"}
+	m.Observe(inst, at(2), false)
+	got := m.Instrument(0)
+	if _, ok := got["SHAPE"]; ok || got["TYPE"].Value != "HYPERSYN" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestWroteIsOmm8s(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(1.5) }
+	m.Observe(phraseView(1, nil, 0), at(1), false)
+	k := GridKey(Phrase, 1, 0, "note")
+	m.Wrote(k, "C-4")
+	// Seen later, with no target left: still omm8's, by its value.
+	m.Observe(phraseView(1, map[int]string{0: "C-4"}, 0), at(5), false)
+	if v, _ := m.Fresh(k); v != "C-4" {
+		t.Fatal(v)
+	}
+	for _, c := range m.ChangesSince("test") {
+		if c.Source != "omm8" {
+			t.Fatalf("%+v", c)
+		}
+	}
+}
+
+func TestKnown(t *testing.T) {
+	p := profile.Fallback()
+	m := New(&p.Firmware.Layout)
+	m.Wrote(GridKey(Phrase, 3, 0, "note"), "C-4")
+	m.Wrote(GridKey(Chain, 0x1A, 0, "phrase"), "03")
+	m.Wrote(SongKey(0, 1), "1A")
+	if got := strings.Join(m.Known(), ","); got != "chain 1A,phrase 03" {
+		t.Fatalf("known %s", got)
+	}
+}
+
+// Recent must not panic on a negative or oversized count.
+func TestRecentBounds(t *testing.T) {
+	p := profile.Fallback()
+	m := New(&p.Firmware.Layout)
+	if got := m.Recent(-1); len(got) != 0 {
+		t.Fatalf("Recent(-1) = %v", got)
+	}
+	if got := m.Recent(1000); len(got) != 0 {
+		t.Fatalf("Recent(1000) = %v", got)
+	}
+}
+
+func TestUIIsACopy(t *testing.T) {
+	m := newModel()
+	v := phraseView(3, nil, 0)
+	v.NowPlaying = map[int]string{1: "C-4"}
+	v.PlayingTracks = []int{1}
+	m.Observe(v, at(1), false)
+	ui := m.UI()
+	ui.NowPlaying[1] = "D-5"
+	ui.Playing[0] = 8
+	if again := m.UI(); again.NowPlaying[1] != "C-4" || again.Playing[0] != 1 {
+		t.Fatalf("the caller changed the model: %v %v", again.NowPlaying, again.Playing)
+	}
+}
+
+// A value that is the start of the one before is a real change: the name
+// words of a value are read with it (view.ParamLayout), so a parameter is
+// never seen half drawn.
+func TestShorterValueIsAChange(t *testing.T) {
+	m := newModel()
+	inst := view.View{Kind: "instrument", Number: ptr(2), Params: map[string]string{"TYPE": "WAVSYNTH", "FINE": "100"}}
+	m.Observe(inst, at(1), false)
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "FINE": "10"}
+	m.Observe(inst, at(2), false)
+	if got := m.Instrument(2)["FINE"].Value; got != "10" {
+		t.Fatalf("FINE %q", got)
+	}
+	if cs := m.ChangesSince("test"); len(cs) != 1 {
+		t.Fatalf("changes %+v", cs)
+	}
+}
+
+func TestSweepsKeepTheirWindows(t *testing.T) {
+	// Two sweeps: the shorter one ending, or an editor action ending, must
+	// not end the longer sweep's window.
+	m := newModel()
+	now := at(0)
+	m.now = func() time.Time { return now }
+	cutoff := InstrumentKey(0, "CUTOFF")
+	inst := func(value string) view.View {
+		return view.View{Kind: "instrument", Number: ptr(0), Params: map[string]string{"TYPE": "WAVSYNTH", "CUTOFF": value}}
+	}
+	m.Observe(inst("20"), at(0), false)
+	m.ExpectFor(cutoff, 33*time.Second)
+	m.ExpectFor(InstrumentKey(2, "CUTOFF"), 17*time.Second)
+	m.Expect(GridKey(Phrase, 1, 0, "note")) // an editor action...
+	m.EndAction(time.Second)                // ...that ends
+	now = at(25)
+	m.Observe(inst("60"), at(25), false)
+	for _, c := range m.ChangesSince("test") {
+		if c.Source != "omm8" {
+			t.Fatalf("the sweep's change was taken for the user's: %+v", c)
+		}
+	}
+	if at, _ := m.UserActive(); !at.IsZero() {
+		t.Fatalf("user active at %v", at)
+	}
+}

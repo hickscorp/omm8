@@ -1,0 +1,890 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/device"
+	"omm8/internal/editor"
+	"omm8/internal/midi"
+	"omm8/internal/model"
+	"omm8/internal/observer"
+	"omm8/internal/reference"
+	"omm8/internal/safety"
+	"omm8/internal/turns"
+	"omm8/internal/view"
+)
+
+// none is the input of tools without arguments.
+type none struct{}
+
+// tool adds a tool whose answer is text.
+func tool[In any](srv *mcp.Server, name, description string, h func(context.Context, In) (*mcp.CallToolResult, error)) {
+	mcp.AddTool(srv, &mcp.Tool{Name: name, Description: description},
+		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+			// Handlers can tell who called (Server.reader).
+			ctx = context.WithValue(ctx, sessionKey{}, req.Session)
+			res, err := h(ctx, in)
+			return res, nil, err
+		})
+}
+
+// edit runs an editor action taking turns with the user, and answers with
+// its status, value, receipts, the user's changes and, if needed, the screen.
+func (s *Server) edit(ctx context.Context, opt turns.Options, action func(*editor.Editor) (any, error)) (*mcp.CallToolResult, error) {
+	res := s.turns.Do(ctx, opt, action)
+	return text(res.Text()), nil
+}
+
+// Hex arguments are parsed inside actions, so a bad one is a FAILED answer.
+// must panics with a badArg to leave the action at once; guarded turns the
+// panic back into the action's error.
+type badArg struct{ error }
+
+// must returns n, or ends the guarded action with err.
+func must(n int, err error) int {
+	if err != nil {
+		panic(badArg{err})
+	}
+	return n
+}
+
+// guarded turns a bad argument (must) into an error.
+func guarded(action func(*editor.Editor) (any, error)) func(*editor.Editor) (any, error) {
+	return func(ed *editor.Editor) (v any, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				b, ok := r.(badArg)
+				if !ok {
+					panic(r)
+				}
+				v, err = nil, b.error
+			}
+		}()
+		return action(ed)
+	}
+}
+
+// PhraseStep is a phrase step as agents give it.
+type PhraseStep struct {
+	Row        string  `json:"row" jsonschema:"Step 0-F (hex)"`
+	Note       *string `json:"note,omitempty" jsonschema:"'C-4', 'D#5', 'OFF' (note-off), '' to clear; omit to keep"`
+	Volume     *string `json:"volume,omitempty" jsonschema:"Hex 00-7F, '' to clear; omit to keep"`
+	Instrument *string `json:"instrument,omitempty" jsonschema:"Hex instrument number, '' to clear; omit to keep"`
+	FX1        *string `json:"fx1,omitempty" jsonschema:"Effect like 'ARP37' (command + hex value), '' to clear"`
+	FX2        *string `json:"fx2,omitempty" jsonschema:"Effect in slot 2, like fx1"`
+	FX3        *string `json:"fx3,omitempty" jsonschema:"Effect in slot 3, like fx1"`
+}
+
+// TableStep is a table row as agents give it.
+type TableStep struct {
+	Row       string  `json:"row" jsonschema:"Table row 0-F (hex)"`
+	Transpose *string `json:"transpose,omitempty" jsonschema:"Hex semitones added to the note (00 = none)"`
+	Volume    *string `json:"volume,omitempty" jsonschema:"Hex volume (multiplies the phrase volume)"`
+	FX1       *string `json:"fx1,omitempty" jsonschema:"Effect like 'THO00' or 'PVB44', '' to clear"`
+	FX2       *string `json:"fx2,omitempty" jsonschema:"Effect in slot 2"`
+	FX3       *string `json:"fx3,omitempty" jsonschema:"Effect in slot 3"`
+}
+
+// SongCell is a song cell as agents give it.
+type SongCell struct {
+	Row   string `json:"row" jsonschema:"Song row 00-FF (hex)"`
+	Track int    `json:"track" jsonschema:"Track 1-8"`
+	Chain string `json:"chain" jsonschema:"Chain number (hex), '' to empty the cell"`
+}
+
+// ChainStep is a chain row as agents give it.
+type ChainStep struct {
+	Row       string  `json:"row" jsonschema:"Chain row 0-F (hex)"`
+	Phrase    *string `json:"phrase,omitempty" jsonschema:"Phrase number (hex), '' to clear; omit to keep"`
+	Transpose *string `json:"transpose,omitempty" jsonschema:"Hex semitones for this phrase; omit to keep"`
+}
+
+// fx reads effect slots: nil keeps, "" clears, "ARP37" sets.
+func fx(slots ...*string) ([]*editor.FX, error) {
+	out := make([]*editor.FX, len(slots))
+	given := false
+	for i, f := range slots {
+		if f == nil {
+			continue
+		}
+		given = true
+		v := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(*f), " ", ""))
+		if v == "" {
+			out[i] = &editor.FX{Command: "", Value: "00"}
+			continue
+		}
+		if len(v) != 5 {
+			return nil, fmt.Errorf("effect %s must be a 3-letter command and 2 hex digits, like ARP37", quote(*f))
+		}
+		out[i] = &editor.FX{Command: v[:3], Value: v[3:]}
+	}
+	if !given {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// steps turns phrase steps into the editor's, by row. A bad value ends the
+// guarded action.
+func steps(in []PhraseStep) map[int]editor.Step {
+	out := map[int]editor.Step{}
+	for _, s := range in {
+		f, err := fx(s.FX1, s.FX2, s.FX3)
+		if err != nil {
+			panic(badArg{err})
+		}
+		r := must(rowArg(s.Row, "row"))
+		if _, dup := out[r]; dup {
+			panic(badArg{fmt.Errorf("row %X is given twice", r)})
+		}
+		out[r] = editor.Step{Note: s.Note, Volume: s.Volume, Instrument: s.Instrument, FX: f}
+	}
+	return out
+}
+
+// force is the turns option of a tool's force argument.
+func force(f bool) turns.Options { return turns.Options{Force: f} }
+
+func (s *Server) addTools(srv *mcp.Server) {
+	// -- low level ----------------------------------------------------------------
+
+	tool(srv, "m8_screen", "Return the current M8 screen as text, with the highlighted (cursor) cells.",
+		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
+			var out string
+			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+				c.WaitSettled(ctx, 50*time.Millisecond, 500*time.Millisecond)
+				out = screen(c)
+				return nil
+			})
+			return text(out), err
+		})
+
+	type pressIn struct {
+		Chords         string `json:"chords" jsonschema:"Space-separated chords, such as 'down*4', 'shift+right', 'edit+up*2'"`
+		AllowDangerous bool   `json:"allow_dangerous,omitempty" jsonschema:"Only when the user explicitly asked for that action"`
+	}
+	tool(srv, "m8_press", `Press buttons, then return the screen.
+
+`+"`chords`"+` is a space-separated sequence; each item is a button or a
+'+'-combination, optionally repeated with '*N' (modifiers stay held, so
+'edit+up*3' raises a value 3 steps and 'edit*2' is a double tap).
+Buttons: up, down, left, right, edit, option, shift, play.
+Examples: 'down*4', 'shift+right', 'edit+up*2', 'edit+option' (deletes
+the value under the cursor).
+A trailing '~' keeps that item's modifiers held, and the screen is
+returned mid-gesture: 'edit+up~' on an effect command shows the picker,
+which only exists while EDIT is held. Following items are pressed with
+EDIT still down ('right~', ...), even in a later call: the first item
+without '~' is pressed with it down too, then everything is released
+(a plain 'edit' only lets go). Letting go in a picker writes its choice.
+
+Unlike the writes, m8_press doesn't wait for the user to leave the
+buttons alone: read the screen (m8_state) right before.
+
+Any chord with EDIT (counting EDIT held from an earlier call) is refused
+on PROJECT > NEW/LOAD/SAVE/USB-DRIVE/SETTINGS/CLEAR UNUSED/RENDER/BUNDLE,
+on a confirmation prompt (except a lone EDIT on its cancel button), and
+on views omm8 doesn't know, such as file browsers and system settings.
+edit+option, and a lone EDIT repeated ('edit*2'), are allowed on song,
+chain, phrase and table views only. Set allow_dangerous only when the
+user explicitly asked for that action.`,
+		func(ctx context.Context, in pressIn) (*mcp.CallToolResult, error) {
+			var out string
+			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+				end := c.BeginAction()
+				defer end()
+				// Changes are omm8's while it presses, and a moment after,
+				// whatever way the call ends.
+				s.model.RawPresses(60 * time.Second)
+				defer s.model.RawPresses(300 * time.Millisecond)
+				status := ""
+				err := safety.Press(ctx, c, in.Chords, in.AllowDangerous)
+				var refused *safety.Error
+				switch {
+				case errors.As(err, &refused):
+					status = "REFUSED: " + err.Error() + "\n"
+				case err != nil:
+					return err
+				}
+				c.WaitSettled(ctx, 80*time.Millisecond, time.Second)
+				out = status + screen(c)
+				return nil
+			})
+			return text(out), err
+		})
+
+	type keyjazzIn struct {
+		Note       int  `json:"note" jsonschema:"MIDI note 0-127"`
+		Velocity   *int `json:"velocity,omitempty" jsonschema:"0-127, default 100"`
+		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
+	}
+	tool(srv, "m8_keyjazz", "Audition a note (0-127) on the current instrument for `duration_ms`.\nNothing is written to the song.",
+		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
+			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
+			bad := firstFailed(
+				outOfRange("note", in.Note, 0, 127),
+				outOfRange("velocity", velocity, 0, 127),
+				outOfRange("duration_ms", duration, 0, maxNoteMS),
+			)
+			if bad != nil {
+				return bad, nil
+			}
+			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+				if err := c.Keyjazz(uint8(in.Note), uint8(velocity)); err != nil {
+					return err
+				}
+				select {
+				case <-time.After(time.Duration(duration) * time.Millisecond):
+				case <-ctx.Done():
+				}
+				return c.KeyjazzOff()
+			})
+			return text("ok"), err
+		})
+
+	tool(srv, "m8_redraw", "Ask the M8 to redraw the whole screen (use if the text looks stale).",
+		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
+			var out string
+			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+				if err := c.Redraw(ctx); err != nil {
+					return err
+				}
+				c.WaitSettled(ctx, 150*time.Millisecond, 2*time.Second)
+				out = screen(c)
+				return nil
+			})
+			return text(out), err
+		})
+
+	// -- writes ---------------------------------------------------------------------
+
+	type writePhraseIn struct {
+		Track       int          `json:"track" jsonschema:"Track 1-8"`
+		SongRow     string       `json:"song_row" jsonschema:"Song row 00-FF (hex)"`
+		ChainRow    string       `json:"chain_row" jsonschema:"Chain row 0-F (hex)"`
+		Steps       []PhraseStep `json:"steps"`
+		AllowShared bool         `json:"allow_shared,omitempty"`
+		Force       bool         `json:"force,omitempty"`
+	}
+	tool(srv, "m8_write_phrase", `Write notes into the phrase played by `+"`track`"+` (1-8) at song row `+"`song_row`"+`
+(hex 00-FF), chain row `+"`chain_row`"+` (hex 0-F). A missing chain or phrase is
+created (new unused numbers). While the song plays, a new chain is built
+out of the way and put in its song cell once its phrase is written, so the
+track never plays it empty. A chain shorter than the others of its song
+row still makes its track run ahead: write its other rows before the song
+reaches it, or restart playback. Only the given fields of the given steps
+change. A phrase used elsewhere (title mark) is refused unless
+allow_shared, since the change would apply to every use. Every value is
+checked on screen. Returns 'ok' and the receipts of the cells written
+('FAILED: why' or 'STOPPED: ...' with the screen otherwise).`,
+		func(ctx context.Context, in writePhraseIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				_, err := ed.WritePhraseAt(must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track)), must(rowArg(in.ChainRow, "chain_row")),
+					steps(in.Steps), in.AllowShared)
+				return nil, err
+			}))
+		})
+
+	type gotoIn struct {
+		View     string  `json:"view" jsonschema:"song, chain, phrase, instrument or table"`
+		SongRow  *string `json:"song_row,omitempty" jsonschema:"Song row 00-FF (hex)"`
+		Track    *int    `json:"track,omitempty" jsonschema:"Track 1-8"`
+		ChainRow *string `json:"chain_row,omitempty" jsonschema:"Chain row 0-F (hex), for a phrase"`
+		Force    bool    `json:"force,omitempty"`
+	}
+	tool(srv, "m8_goto", `Go to a view: 'song', 'chain', 'phrase', 'instrument' or 'table'.
+With song_row + track (and chain_row for phrase), first puts the song
+cursor there and follows the chain (and phrase) in it. Never creates
+anything: an empty cell is an error (m8_write_phrase creates).`,
+		func(ctx context.Context, in gotoIn) (*mcp.CallToolResult, error) {
+			opt := turns.Options{Force: in.Force, Restore: new(bool), ShowScreen: true}
+			return s.edit(ctx, opt, guarded(func(ed *editor.Editor) (any, error) {
+				if in.SongRow != nil && in.Track != nil {
+					row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
+					var chainRow *int
+					if in.View == "phrase" {
+						chainRow = new(must(rowArg(or(in.ChainRow, "0"), "chain_row")))
+					}
+					_, err := ed.OpenExisting(row, track, chainRow)
+					if err != nil || in.View == "phrase" {
+						return nil, err
+					}
+				}
+				_, err := ed.GotoView(in.View)
+				return nil, err
+			}))
+		})
+
+	type instrumentIn struct {
+		Number string            `json:"number" jsonschema:"Instrument 00-7F (hex)"`
+		Type   *string           `json:"type,omitempty" jsonschema:"WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL"`
+		Params map[string]string `json:"params,omitempty" jsonschema:"Parameters by on-screen label, such as {\"CUTOFF\": \"60\"}"`
+		Force  bool              `json:"force,omitempty"`
+	}
+	tool(srv, "m8_instrument", `Set up instrument `+"`number`"+` (hex 00-7F): optionally its TYPE (e.g.
+WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL; the
+type changes which parameters exist), then parameters by their on-screen
+label, e.g. {"CUTOFF": "60", "RES": "40", "SHAPE": "05", "FILTER": "01"}.
+Hex values are set exactly; named values (ON/OFF, types) are stepped until
+the screen shows them. NAME is text and is refused (nothing is
+written). Returns 'ok', the receipts, and all parameters of the
+instrument as they are now (they depend on the type).`,
+		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				n := must(instrumentArg(in.Number, "number"))
+				if _, err := ed.SetInstrument(n, or(in.Type, ""), in.Params); err != nil {
+					return nil, err
+				}
+				return ed.ReadInstrument(n)
+			}))
+		})
+
+	type setSongIn struct {
+		Cells []SongCell `json:"cells"`
+		Force bool       `json:"force,omitempty"`
+	}
+	tool(srv, "m8_set_song", `Put chains into song cells (or empty them). Idempotent: cells that
+already hold the chain are not touched. Typing an existing chain number
+reuses that chain (same phrases); use m8_write_phrase to create new ones.
+Each track goes down the song on its own, and an empty cell is that
+track's loop point: it jumps back to the first row after the empty cell
+above. A track that is empty on the starting row never plays. To rest a
+track for a section, give it a chain of empty phrases (same length as
+the other chains in the row), not an empty cell.`,
+		func(ctx context.Context, in setSongIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				cells := map[editor.SongCell]*int{}
+				for _, c := range in.Cells {
+					var chain *int
+					if strings.TrimSpace(c.Chain) != "" {
+						n := must(hexArg(c.Chain, "chain"))
+						chain = &n
+					}
+					cells[editor.SongCell{Row: must(hexArg(c.Row, "row")), Track: must(trackArg(c.Track))}] = chain
+				}
+				_, err := ed.SetSong(cells)
+				return nil, err
+			}))
+		})
+
+	type setChainIn struct {
+		Chain string      `json:"chain" jsonschema:"Chain number (hex)"`
+		Rows  []ChainStep `json:"rows"`
+		Exact bool        `json:"exact,omitempty"`
+		Force bool        `json:"force,omitempty"`
+	}
+	tool(srv, "m8_set_chain", `Set the rows of chain `+"`chain`"+` (hex): phrase numbers and transposes.
+Idempotent. exact=true makes the chain exactly `+"`rows`"+` (other rows
+emptied). The chain must be in a song cell omm8 has seen.`,
+		func(ctx context.Context, in setChainIn) (*mcp.CallToolResult, error) {
+			if in.Exact && in.Rows == nil {
+				return failed("exact=true without rows would empty chain %s: pass rows: [] to empty it on purpose", in.Chain), nil
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				rows := map[int]editor.ChainRow{}
+				for _, r := range in.Rows {
+					n := must(rowArg(r.Row, "row"))
+					if _, dup := rows[n]; dup {
+						return nil, fmt.Errorf("row %X is given twice", n)
+					}
+					rows[n] = editor.ChainRow{Phrase: r.Phrase, Transpose: r.Transpose}
+				}
+				_, err := ed.SetChain(must(hexArg(in.Chain, "chain")), rows, in.Exact)
+				return nil, err
+			}))
+		})
+
+	type setPhraseIn struct {
+		Phrase      string       `json:"phrase" jsonschema:"Phrase number (hex)"`
+		Steps       []PhraseStep `json:"steps"`
+		Exact       bool         `json:"exact,omitempty"`
+		AllowShared bool         `json:"allow_shared,omitempty"`
+		Force       bool         `json:"force,omitempty"`
+	}
+	tool(srv, "m8_set_phrase", `Set the steps of phrase `+"`phrase`"+` (hex), wherever the M8 is. Idempotent:
+only cells that differ are touched. exact=true makes the phrase exactly
+`+"`steps`"+` (steps and fields not given are cleared). The phrase must be in a
+chain omm8 has seen (m8_read it, or create it with m8_write_phrase).`,
+		func(ctx context.Context, in setPhraseIn) (*mcp.CallToolResult, error) {
+			if in.Exact && in.Steps == nil {
+				return failed("exact=true without steps would empty phrase %s: pass steps: [] to empty it on purpose", in.Phrase), nil
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				_, err := ed.SetPhrase(must(hexArg(in.Phrase, "phrase")), steps(in.Steps), in.Exact, in.AllowShared)
+				return nil, err
+			}))
+		})
+
+	type setTableIn struct {
+		Instrument string      `json:"instrument" jsonschema:"Instrument number (hex)"`
+		Rows       []TableStep `json:"rows"`
+		Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex)"`
+		Exact      bool        `json:"exact,omitempty"`
+		Force      bool        `json:"force,omitempty"`
+	}
+	tool(srv, "m8_set_table", `Set the table of instrument `+"`instrument`"+` (hex): per row a transpose,
+volume and up to 3 effects. Tables run alongside every note of the
+instrument, one row per `+"`tic`"+` ticks (the instrument's TBL.TIC, hex; 01 is
+fastest, 06 = one 16th note at the default groove) and loop at the end;
+use THO00 on a row to loop back early (HOP only moves its own column).
+Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
+		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
+			if in.Exact && in.Rows == nil {
+				return failed("exact=true without rows would empty the table of instrument %s: pass rows: [] to empty it on purpose",
+					in.Instrument), nil
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				n := must(instrumentArg(in.Instrument, "instrument"))
+				// Every row is checked before TIC changes, so a typo writes nothing.
+				rows := map[int]editor.TableRow{}
+				for _, r := range in.Rows {
+					f, err := fx(r.FX1, r.FX2, r.FX3)
+					if err != nil {
+						return nil, err
+					}
+					row := must(rowArg(r.Row, "row"))
+					if _, dup := rows[row]; dup {
+						return nil, fmt.Errorf("row %X is given twice", row)
+					}
+					rows[row] = editor.TableRow{Transpose: r.Transpose, Volume: r.Volume, FX: f}
+				}
+				if err := editor.CheckTableRows(rows); err != nil {
+					return nil, err
+				}
+				if in.Tic != nil {
+					if _, err := hexArg(*in.Tic, "tic"); err != nil {
+						return nil, err
+					}
+					if _, err := ed.SetInstrument(n, "", map[string]string{"TBL.TIC": *in.Tic}); err != nil {
+						return nil, err
+					}
+				}
+				_, err := ed.SetTable(n, rows, in.Exact)
+				return nil, err
+			}))
+		})
+
+	// -- reads -----------------------------------------------------------------------
+
+	type readIn struct {
+		What     string  `json:"what" jsonschema:"song, chain, phrase, table or instrument"`
+		Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table or instrument number (hex)"`
+		FirstRow *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
+		Rows     *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
+		Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
+		Force    bool    `json:"force,omitempty"`
+	}
+	tool(srv, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
++rows: {row: {track: chain}}), 'chain', 'phrase', 'table' (non-empty rows)
+or 'instrument' (parameters), with `+"`number`"+` (hex). Answers from what omm8
+has already seen when it is up to date, otherwise visits the screen (and
+puts the user's cursor back). refresh=true always visits.`,
+		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) {
+			what := strings.ToLower(strings.TrimSpace(in.What))
+			grid := what == "chain" || what == "phrase" || what == "table"
+			if (grid || what == "instrument") && in.Number == nil {
+				return failed("a number is needed"), nil
+			}
+			n := 0
+			if in.Number != nil {
+				var err error
+				if n, err = hexArg(*in.Number, "number"); err != nil {
+					return failed("%v", err), nil
+				}
+			}
+			if what == "song" {
+				if bad := outOfRange("rows", or(in.Rows, 16), 1, 256); bad != nil {
+					return bad, nil
+				}
+				if _, err := hexArg(or(in.FirstRow, "00"), "first_row"); err != nil {
+					return failed("%v", err), nil
+				}
+			}
+			if !in.Refresh && grid {
+				if known, ok := s.model.Grid(what, n); ok && !known.Stale && len(known.Rows) == 16 {
+					b, _ := json.MarshalIndent(map[string]any{"source": "seen", "rows": s.seenRows(what, known)}, "", " ")
+					return text(string(b)), nil
+				}
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				switch what {
+				case "song":
+					first := must(hexArg(or(in.FirstRow, "00"), "first_row"))
+					rows, err := ed.ReadSong(first, or(in.Rows, 16))
+					out := map[string]map[int]string{}
+					for r, t := range rows {
+						out[fmt.Sprintf("%02X", r)] = t
+					}
+					return out, err
+				case "instrument":
+					return ed.ReadInstrument(n)
+				}
+				return ed.ReadGrid(what, n)
+			}))
+		})
+
+	tool(srv, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
+cursor, what plays, an open prompt, whether the user is using the M8,
+and every change seen since the last m8_state call (by the user or by
+omm8), as JSON. Call it to follow what the user does.`,
+		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
+			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
+				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)
+				obs.ObserveNow()
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			return text(s.state(s.reader(ctx))), nil
+		})
+
+	// -- playback --------------------------------------------------------------------
+
+	type playIn struct {
+		SongRow *string `json:"song_row,omitempty" jsonschema:"Song row (hex), default 00"`
+		Force   bool    `json:"force,omitempty"`
+	}
+	tool(srv, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing.",
+		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				_, err := ed.Play(must(hexArg(or(in.SongRow, "00"), "song_row")))
+				return nil, err
+			}))
+		})
+
+	type stopIn struct {
+		Force bool `json:"force,omitempty"`
+	}
+	tool(srv, "m8_stop", "Stop playback (does nothing if stopped).",
+		func(ctx context.Context, in stopIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				_, err := ed.Stop()
+				return nil, err
+			})
+		})
+
+	// -- MIDI ------------------------------------------------------------------------
+
+	type midiMapIn struct {
+		CC         int    `json:"cc" jsonschema:"CC 0-119"`
+		Instrument string `json:"instrument" jsonschema:"Instrument number (hex)"`
+		Parameter  string `json:"parameter" jsonschema:"On-screen label, such as CUTOFF"`
+		Force      bool   `json:"force,omitempty"`
+	}
+	tool(srv, "m8_midi_map", `Map MIDI CC `+"`cc`"+` (0-119) to an instrument parameter by its on-screen label
+(e.g. instrument '00', parameter 'CUTOFF'), so that m8_midi_cc can then set
+it without moving the cursor. Setup step: it navigates (taking turns with
+the user). The mapping is stored in the song; the M8 lists mappings in
+PROJECT > MIDI MAPPINGS. CC values 0-127 cover the parameter's 00-FF.
+Mapping again is safe: the M8 keeps one mapping per parameter, and an
+existing one is checked (the parameter moves a step and back). omm8
+forgets its mappings when it restarts: map again to tell it.`,
+		func(ctx context.Context, in midiMapIn) (*mcp.CallToolResult, error) {
+			if bad := outOfRange("cc", in.CC, 0, 119); bad != nil {
+				return bad, nil
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				n := must(instrumentArg(in.Instrument, "instrument"))
+				out, err := s.midiOut()
+				if err != nil {
+					return nil, err
+				}
+				label := strings.ToUpper(strings.TrimSpace(in.Parameter))
+				msg, err := ed.MIDIMap(out, n, label, in.CC, 1)
+				if err != nil {
+					return nil, err
+				}
+				s.mu.Lock()
+				s.midiMaps[in.CC] = model.InstrumentKey(n, label)
+				s.mu.Unlock()
+				return msg, nil
+			}))
+		})
+
+	type midiCCIn struct {
+		CC         int  `json:"cc" jsonschema:"CC 0-119"`
+		Value      int  `json:"value" jsonschema:"0-127"`
+		FromValue  *int `json:"from_value,omitempty" jsonschema:"Start of a sweep"`
+		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep"`
+		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
+	}
+	tool(srv, "m8_midi_cc", `Send MIDI CC `+"`cc` = `value`"+` (0-127) to the M8. A mapped CC sets its
+parameter instantly, whatever view the M8 shows: safe while the user edits.
+With from_value and duration_ms: a sweep from from_value to value, run in
+the background (a new sweep on the same CC replaces it).`,
+		func(ctx context.Context, in midiCCIn) (*mcp.CallToolResult, error) {
+			channel := or(in.Channel, 1)
+			bad := firstFailed(
+				// 120-127 are channel mode messages (all notes off, reset...).
+				outOfRange("cc", in.CC, 0, 119),
+				outOfRange("value", in.Value, 0, 127),
+				outOfRange("channel", channel, 1, 16),
+			)
+			if bad == nil && in.FromValue != nil {
+				bad = outOfRange("from_value", *in.FromValue, 0, 127)
+			}
+			if bad != nil {
+				return bad, nil
+			}
+			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, channel)
+		})
+
+	type midiCueIn struct {
+		SongRow string `json:"song_row" jsonschema:"Song row 00-7F (hex)"`
+		Channel *int   `json:"channel,omitempty" jsonschema:"SONGROW CUE CH, default 11"`
+	}
+	tool(srv, "m8_midi_cue", `Cue a song row by MIDI (note number = row; the M8's SONGROW CUE CH,
+11 by default). In live mode the row starts at the next quantize point
+(LIVE QUANTIZ in the project view); this also starts playback. Use in live
+mode (m8_press 'shift+left' in the song view toggles it).`,
+		func(ctx context.Context, in midiCueIn) (*mcp.CallToolResult, error) {
+			row, err := hexArg(in.SongRow, "song_row")
+			if err != nil {
+				return failed("%v", err), nil
+			}
+			if row > 127 {
+				return failed("MIDI notes reach song rows 00-7F"), nil
+			}
+			ch := or(in.Channel, 11)
+			if bad := outOfRange("channel", ch, 1, 16); bad != nil {
+				return bad, nil
+			}
+			out, err := s.midiOut()
+			if err != nil {
+				return nil, err
+			}
+			if err := out.NoteOn(ch, row, 100); err != nil {
+				return nil, err
+			}
+			select { // a short note is enough to cue
+			case <-time.After(30 * time.Millisecond):
+			case <-ctx.Done():
+			}
+			if err := out.NoteOff(ch, row); err != nil {
+				return nil, err
+			}
+			return text(fmt.Sprintf("ok: cued song row %02X", row)), nil
+		})
+
+	type midiNoteIn struct {
+		Note       int  `json:"note" jsonschema:"MIDI note 0-127"`
+		Velocity   *int `json:"velocity,omitempty" jsonschema:"default 100"`
+		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
+		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
+	}
+	tool(srv, "m8_midi_note", `Play a note through the M8's track MIDI input (MIDI settings: track N
+listens on channel N by default, with its INST#). Nothing is written.`,
+		func(ctx context.Context, in midiNoteIn) (*mcp.CallToolResult, error) {
+			ch, velocity, duration := or(in.Channel, 1), or(in.Velocity, 100), or(in.DurationMS, 300)
+			bad := firstFailed(
+				outOfRange("note", in.Note, 0, 127),
+				outOfRange("velocity", velocity, 0, 127),
+				outOfRange("channel", ch, 1, 16),
+				outOfRange("duration_ms", duration, 0, maxNoteMS),
+			)
+			if bad != nil {
+				return bad, nil
+			}
+			out, err := s.midiOut()
+			if err != nil {
+				return nil, err
+			}
+			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
+				return nil, err
+			}
+			s.noteOff(time.Duration(duration)*time.Millisecond, func() { out.NoteOff(ch, in.Note) })
+			return text("ok"), nil
+		})
+
+	type docsIn struct {
+		Topic string `json:"topic,omitempty" jsonschema:"Topic; none lists them"`
+	}
+	tool(srv, "m8_docs", `M8 reference, from the official manual. Without a topic: the list of
+topics. Topics include overview, effects, instruments, modulation,
+tables, shortcuts, live-performance. Read 'tables' before using tables.`,
+		func(ctx context.Context, in docsIn) (*mcp.CallToolResult, error) {
+			topics := strings.Join(reference.Topics(), ", ")
+			if in.Topic == "" {
+				return text("Topics: " + topics), nil
+			}
+			t, ok := reference.Topic(in.Topic)
+			if !ok {
+				return text(fmt.Sprintf("Unknown topic %s. Topics: %s", quote(in.Topic), topics)), nil
+			}
+			return text(t), nil
+		})
+}
+
+// seenRows is a grid the model knows, as m8_read gives it.
+func (s *Server) seenRows(kind string, g model.GridSnapshot) map[string]map[string]string {
+	cols := s.columns(kind)
+	var rows []view.Row
+	for r := range 16 {
+		cells := map[string]string{}
+		for _, c := range cols {
+			v := g.Rows[r][c]
+			if v == "" {
+				v = "--"
+			}
+			cells[c] = v
+		}
+		rows = append(rows, view.Row{Row: r, Cells: cells})
+	}
+	return editor.GridRows(cols, rows)
+}
+
+// state is m8_state's answer, with the changes since reader's last call.
+func (s *Server) state(reader string) string {
+	now := time.Now()
+	ui := s.model.UI()
+	var changes []map[string]any
+	for _, c := range s.model.ChangesSince(reader) {
+		changes = append(changes, c.Report(now))
+	}
+	if changes == nil {
+		changes = []map[string]any{}
+	}
+	var number any
+	if ui.Number != nil {
+		number = fmt.Sprintf("%02X", *ui.Number)
+	}
+	active, what := s.model.UserActive()
+	var ago, last any
+	if !active.IsZero() {
+		ago = math.Round(now.Sub(active).Seconds()*10) / 10
+	}
+	if what != "" {
+		last = what
+	}
+	var message any
+	if ui.Message != "" {
+		message = ui.Message
+	}
+	isPlaying, playing := playback(ui)
+	// The CCs omm8 mapped, or null when there are none.
+	s.mu.Lock()
+	var maps map[string]string
+	for cc, k := range s.midiMaps {
+		if maps == nil {
+			maps = map[string]string{}
+		}
+		maps[fmt.Sprint(cc)] = k.Name()
+	}
+	s.mu.Unlock()
+	state := map[string]any{
+		"view": ui.Kind, "number": number,
+		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
+		"playing":           isPlaying,
+		"playing_tracks":    playing,
+		"play_row":          ui.PlayRow,
+		"track_notes":       ui.NowPlaying,
+		"prompt":            ui.Prompt,
+		"message":           message,
+		"user_active_s_ago": ago,
+		"user_last_action":  last,
+		"changes":           changes,
+		"known":             s.model.Known(),
+		"midi_maps":         maps,
+	}
+	b, _ := json.MarshalIndent(state, "", " ")
+	return string(b)
+}
+
+// playback is m8_state's playing and playing_tracks. A prompt covers the
+// track display, which is how playback shows: then whether the song plays is
+// unknown (null), not false.
+func playback(ui model.UI) (playing, tracks any) {
+	if ui.Prompt != nil {
+		return nil, nil
+	}
+	if len(ui.Playing) > 0 {
+		tracks = ui.Playing
+	}
+	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.NowPlaying) > 0, tracks
+}
+
+// midiCC sends a CC, or sweeps it in the background.
+func (s *Server) midiCC(cc, value int, from *int, durationMS, channel int) (*mcp.CallToolResult, error) {
+	out, err := s.midiOut()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if stop, ok := s.ramps[cc]; ok {
+		stop()
+		delete(s.ramps, cc)
+	}
+	key, mapped := s.midiMaps[cc]
+	s.mu.Unlock()
+	target, note := "", ""
+	if mapped { // what the CC changes on screen is omm8's doing
+		s.model.ExpectFor(key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
+		target = " (" + key.Name() + ")"
+	} else {
+		// omm8 keeps its mappings in memory only: after a restart, a CC
+		// mapped in the song still works, but omm8 can't tell what it moves.
+		note = fmt.Sprintf("\nnote: omm8 did not map CC %d since it started, so what it changes on screen counts as the user's. "+
+			"If it is mapped, m8_midi_map it again (safe: an existing mapping is checked, not changed).", cc)
+	}
+	if from == nil || durationMS <= 0 {
+		if err := out.CC(channel, cc, value); err != nil {
+			return nil, err
+		}
+		return text(fmt.Sprintf("ok: CC %d = %d%s", cc, value, target) + note), nil
+	}
+	ctx, stop := context.WithCancel(s.ctx)
+	s.mu.Lock()
+	s.ramps[cc] = stop
+	s.mu.Unlock()
+	go s.sweep(ctx, stop, out, channel, cc, *from, value, durationMS)
+	return text(fmt.Sprintf("ok: sweeping CC %d%s from %d to %d over %d ms", cc, target, *from, value, durationMS) + note), nil
+}
+
+// sweep sends CC values from start to end over durationMS, in steps of at
+// least 10 ms, until done or ctx ends. stop is ctx's cancel function.
+func (s *Server) sweep(ctx context.Context, stop context.CancelFunc, out midi.Out, channel, cc, start, end, durationMS int) {
+	defer func() {
+		// Forget this sweep, unless a newer one has replaced it (which
+		// cancelled ctx).
+		s.mu.Lock()
+		if ctx.Err() == nil {
+			delete(s.ramps, cc)
+		}
+		s.mu.Unlock()
+		stop()
+	}()
+	count := max(1, min(abs(end-start), durationMS/10))
+	every := time.Duration(durationMS) * time.Millisecond / time.Duration(count)
+	for i := 0; i <= count; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		fraction := float64(i) / float64(count)
+		value := int(math.RoundToEven(float64(start) + float64(end-start)*fraction))
+		if out.CC(channel, cc, value) != nil {
+			return // the port closed
+		}
+		select {
+		case <-time.After(every):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// abs is the absolute value of n.
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}

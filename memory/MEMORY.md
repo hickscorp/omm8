@@ -1,0 +1,2 @@
+- [omm8 direction](omm8-direction.md): design principles: shared M8, snapshots not events, declarative writes, MIDI for live moves, macros checked on screen, model profiles, pure Go
+- [Repository audiences](repo-audiences.md): the repo is for development; users start from the README with a release binary, no checkout; all tooling in the dev container

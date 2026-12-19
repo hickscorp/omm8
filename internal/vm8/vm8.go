@@ -1,0 +1,777 @@
+// Package vm8 is a virtual M8 for tests: a transport.Port that speaks the
+// remote display protocol and edits a small project (song, chains,
+// phrases) with the M8's own button gestures.
+//
+// It is not an emulator. It draws its screens from the profile's layout,
+// so the editor can be tested offline against what the parser expects:
+// moves, edit+arrows, inserting, deleting, the double tap that creates a
+// chain or phrase, and a user pressing buttons in the middle of a write.
+package vm8
+
+import (
+	"encoding/binary"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"omm8/internal/profile"
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+// empty marks an unset cell.
+const empty = -1
+
+// Step is a phrase step; empty fields are -1.
+type Step struct {
+	Note, Volume, Instrument int // note: 0-119, or Off
+	FX                       [3]FX
+}
+
+// Off is a note-off.
+const Off = 0x100
+
+// FX is an effect: an index in the profile's FX list, or -1, and a value.
+type FX struct{ Command, Value int }
+
+// ChainRow is a chain row.
+type ChainRow struct{ Phrase, Transpose int }
+
+// cell is one character on the virtual screen, with its colours.
+type cell struct {
+	ch     byte
+	fg, bg wire.Color
+}
+
+// Colours of the virtual screen: the cursor cell is drawn in the accent.
+var (
+	white  = wire.Color{R: 0xFF, G: 0xFF, B: 0xFF}
+	black  = wire.Color{}
+	accent = wire.Color{R: 0xF0, G: 0x68, B: 0xC8}
+	cursor = wire.Color{R: 0x40, G: 0x40, B: 0x48}
+)
+
+// M8 is a virtual M8 on a USB port. It is safe for concurrent use.
+type M8 struct {
+	mu    sync.Mutex
+	prof  profile.Profile
+	lay   *profile.Layout
+	out   chan []byte
+	close chan struct{}
+	once  sync.Once
+
+	// The project.
+	Song    [256][8]int
+	Chains  [256][16]ChainRow
+	Phrases [256][16]Step
+
+	kind               string // song, chain, phrase
+	chain, phrase      int    // shown in the chain and phrase views
+	songRow, songTrack int
+	songTop            int
+	chainRow, chainCol int
+	phraseRow, phrCol  int
+	last               map[string]int // last value inserted, by column
+
+	buttons  wire.Buttons
+	editOnly bool // EDIT is down and nothing else was pressed with it
+	tapAt    time.Time
+	tapCell  string
+
+	drawn   [][]cell
+	enabled bool
+
+	// DropEvery drops every Nth button press, as a busy M8 does.
+	DropEvery int
+	presses   int
+	interrupt map[int]wire.Buttons
+
+	// PlayRows has tracks play (track 1-8 -> song row): the song view draws a
+	// play marker left of that cell. The rows don't advance.
+	PlayRows map[int]int
+	// AfterPress runs after each of omm8's presses, with the lock held.
+	AfterPress func(m *M8)
+
+	picking bool // the effect picker is open (EDIT held on a command)
+	pickAt  int  // the command under its cursor
+}
+
+// New returns a virtual M8 with an empty project, for profile p.
+func New(p profile.Profile) *M8 {
+	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
+		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F}}
+	for r := range m.Song {
+		for t := range m.Song[r] {
+			m.Song[r][t] = empty
+		}
+	}
+	for c := range m.Chains {
+		for r := range m.Chains[c] {
+			m.Chains[c][r] = ChainRow{empty, 0}
+		}
+	}
+	for p := range m.Phrases {
+		for r := range m.Phrases[p] {
+			m.Phrases[p][r] = emptyStep()
+		}
+	}
+	return m
+}
+
+// emptyStep is a phrase step with nothing in it.
+func emptyStep() Step {
+	return Step{empty, empty, empty, [3]FX{{empty, 0}, {empty, 0}, {empty, 0}}}
+}
+
+// Name is the port's name.
+func (m *M8) Name() string { return "virtual M8" }
+
+// Read returns what the M8 sends.
+func (m *M8) Read(b []byte) (int, error) {
+	select {
+	case d := <-m.out:
+		return copy(b, d), nil // packets are queued whole, and fit the reader's buffer
+	case <-m.close:
+		return 0, io.EOF
+	}
+}
+
+// Close disconnects the M8.
+func (m *M8) Close() error {
+	m.once.Do(func() { close(m.close) })
+	return nil
+}
+
+// Write takes a message from omm8.
+func (m *M8) Write(b []byte) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case len(b) == 1 && b[0] == 'E':
+		h, f := m.prof.Hardware, m.prof.Firmware.Versions.To
+		font := byte(0)
+		if len(h.Fonts) > 0 {
+			font = h.Fonts[0].ID
+		}
+		m.send(append([]byte{0xFF, byte(h.ID)}, f.Major, f.Minor, f.Patch, font))
+		m.enabled = true
+	case len(b) == 1 && b[0] == 'R':
+		m.drawn = nil
+		m.redraw()
+	case len(b) == 2 && b[0] == 'C':
+		m.setButtons(wire.Buttons(b[1]))
+		if m.AfterPress != nil {
+			m.AfterPress(m)
+		}
+		m.redraw()
+	}
+	return len(b), nil
+}
+
+// UserPress presses a chord on the M8 itself, as the user would: omm8 does
+// not see the press, only the screen.
+func (m *M8) UserPress(chord wire.Buttons) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.setButtons(chord)
+	m.setButtons(0)
+	m.redraw()
+}
+
+// Interrupt has the user press chord on the M8 right after omm8's press
+// number n from now.
+func (m *M8) Interrupt(n int, chord wire.Buttons) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.interrupt == nil {
+		m.interrupt = map[int]wire.Buttons{}
+	}
+	m.interrupt[m.presses+n] = chord
+}
+
+// Presses counts the button presses received.
+func (m *M8) Presses() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.presses
+}
+
+// Do changes the project as the user would, and redraws.
+func (m *M8) Do(f func(m *M8)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f(m)
+	m.redraw()
+}
+
+// send queues a packet for omm8 to read; it is dropped when nobody reads.
+func (m *M8) send(p []byte) {
+	select {
+	case m.out <- wire.SLIPEncode(p):
+	default: // a reader that went away
+	}
+}
+
+// -- buttons ---------------------------------------------------------------------
+
+// setButtons takes the buttons now held and acts on the ones newly pressed.
+// The caller holds the lock.
+func (m *M8) setButtons(b wire.Buttons) {
+	was := m.buttons
+	m.buttons = b
+	down := b &^ was
+	if down != 0 {
+		m.presses++
+		if m.DropEvery > 0 && m.presses%m.DropEvery == 0 {
+			m.buttons = was // dropped
+			return
+		}
+		if chord, ok := m.interrupt[m.presses]; ok {
+			delete(m.interrupt, m.presses)
+			defer func() { // the user's press lands right after this one
+				held := m.buttons
+				m.buttons = 0
+				m.setButtons(chord)
+				m.setButtons(0)
+				m.buttons = held
+				m.editOnly = false
+			}()
+		}
+	}
+	if m.picking {
+		m.pick(b, was, down)
+		return
+	}
+	if b == wire.Edit && was == 0 {
+		m.editOnly = true
+	} else if b&^wire.Edit != 0 {
+		m.editOnly = false
+	}
+	if was == wire.Edit && b == 0 && m.editOnly {
+		m.editTap()
+		return
+	}
+	dir := down & (wire.Up | wire.Down | wire.Left | wire.Right)
+	switch {
+	case b&wire.Edit != 0 && b&wire.Option != 0 && down&(wire.Edit|wire.Option) != 0:
+		m.clear()
+	case dir != 0 && b&wire.Edit != 0:
+		if p, col := m.at(); col == "fx" && p != nil && *p != empty && dir&(wire.Up|wire.Down) != 0 {
+			m.picking, m.pickAt = true, *p // edit+up/down on a command opens the picker on it
+			break
+		}
+		m.adjust(dir)
+	case dir != 0 && b&wire.Shift != 0:
+		m.navigate(dir)
+	case dir != 0 && b&wire.Option != 0:
+		if m.kind == "song" && dir&(wire.Up|wire.Down) != 0 {
+			m.move(dir, 16)
+		}
+	case dir != 0 && b&(wire.Modifiers) == 0:
+		m.move(dir, 1)
+	}
+}
+
+// step turns a direction button into a row and column move.
+func step(dir wire.Buttons) (dr, dc int) {
+	switch dir {
+	case wire.Up:
+		return -1, 0
+	case wire.Down:
+		return 1, 0
+	case wire.Left:
+		return 0, -1
+	case wire.Right:
+		return 0, 1
+	}
+	return 0, 0
+}
+
+// clamp keeps n between lo and hi.
+func clamp(n, lo, hi int) int { return max(lo, min(hi, n)) }
+
+// columns names the cursor columns of the current view.
+func (m *M8) columns() []string {
+	switch m.kind {
+	case "chain":
+		return names(m.lay.Chain.Columns)
+	case "phrase":
+		return names(m.lay.Phrase.Columns)
+	}
+	var out []string
+	for t := 1; t <= m.lay.Song.Tracks; t++ {
+		out = append(out, fmt.Sprintf("track%d", t))
+	}
+	return out
+}
+
+// names lists the names of grid columns.
+func names(cs []profile.Column) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// move moves the cursor n steps in a direction, scrolling the song view.
+func (m *M8) move(dir wire.Buttons, n int) {
+	dr, dc := step(dir)
+	switch m.kind {
+	case "song":
+		m.songRow = clamp(m.songRow+dr*n, 0, 255)
+		m.songTrack = clamp(m.songTrack+dc, 0, m.lay.Song.Tracks-1)
+		if m.songRow < m.songTop {
+			m.songTop = m.songRow
+		} else if m.songRow >= m.songTop+m.lay.GridRows {
+			m.songTop = m.songRow - m.lay.GridRows + 1
+		}
+	case "chain":
+		m.chainRow = clamp(m.chainRow+dr, 0, 15)
+		m.chainCol = clamp(m.chainCol+dc, 0, len(m.columns())-1)
+	case "phrase":
+		m.phraseRow = clamp(m.phraseRow+dr, 0, 15)
+		m.phrCol = clamp(m.phrCol+dc, 0, len(m.columns())-1)
+	}
+}
+
+// navigate is shift+direction: into the chain or phrase under the cursor,
+// or back out.
+func (m *M8) navigate(dir wire.Buttons) {
+	switch {
+	case dir == wire.Right && m.kind == "song":
+		if c := m.Song[m.songRow][m.songTrack]; c != empty {
+			m.kind, m.chain = "chain", c
+		}
+	case dir == wire.Right && m.kind == "chain":
+		if p := m.Chains[m.chain][m.chainRow].Phrase; p != empty {
+			m.kind, m.phrase = "phrase", p
+		}
+	case dir == wire.Left && m.kind == "chain":
+		m.kind = "song"
+	case dir == wire.Left && m.kind == "phrase":
+		m.kind = "chain"
+	}
+}
+
+// at points at the value under the cursor, and names its column.
+func (m *M8) at() (*int, string) {
+	switch m.kind {
+	case "song":
+		return &m.Song[m.songRow][m.songTrack], "song"
+	case "chain":
+		r := &m.Chains[m.chain][m.chainRow]
+		if m.chainCol == 0 {
+			return &r.Phrase, "phrase"
+		}
+		return &r.Transpose, "transpose"
+	}
+	s := &m.Phrases[m.phrase][m.phraseRow]
+	col := m.columns()[m.phrCol]
+	switch col {
+	case "note":
+		return &s.Note, col
+	case "volume":
+		return &s.Volume, col
+	case "instrument":
+		return &s.Instrument, col
+	}
+	slot := int(col[2] - '1')
+	if strings.HasSuffix(col, "_value") {
+		if s.FX[slot].Command == empty {
+			return nil, col
+		}
+		return &s.FX[slot].Value, "fx_value"
+	}
+	return &s.FX[slot].Command, "fx"
+}
+
+// cellID identifies the cell under the cursor, to tell a double tap from
+// two taps on different cells.
+func (m *M8) cellID() string {
+	return fmt.Sprintf("%s %d %d %d %d %d %d %d", m.kind, m.chain, m.phrase, m.songRow, m.songTrack, m.chainRow, m.chainCol, m.phraseRow*16+m.phrCol)
+}
+
+// editTap is a lone EDIT press: it inserts the last value used in an empty
+// cell, and a second tap on the same cell soon after picks an unused
+// chain or phrase.
+func (m *M8) editTap() {
+	p, col := m.at()
+	if p == nil {
+		return
+	}
+	id := m.cellID()
+	double := id == m.tapCell && time.Since(m.tapAt) < m.prof.Firmware.Edit.DoubleTap
+	m.tapCell, m.tapAt = id, time.Now()
+	switch {
+	case double && (col == "song" || col == "phrase"):
+		*p = empty // the first tap's insert is replaced
+		*p = m.unused(col)
+		m.last[col] = *p
+		m.tapCell = ""
+	case *p == empty:
+		*p = m.last[col]
+	}
+}
+
+// unused is the first chain or phrase that nothing uses and that is empty.
+func (m *M8) unused(col string) int {
+	used := map[int]bool{}
+	if col == "song" {
+		for _, r := range m.Song {
+			for _, c := range r {
+				used[c] = true
+			}
+		}
+		for c := range 0x100 {
+			if !used[c] && slices.IndexFunc(m.Chains[c][:], func(r ChainRow) bool { return r.Phrase != empty }) < 0 {
+				return c
+			}
+		}
+		return empty
+	}
+	for _, ch := range m.Chains {
+		for _, r := range ch {
+			used[r.Phrase] = true
+		}
+	}
+	for p := range 0x100 {
+		if !used[p] && slices.IndexFunc(m.Phrases[p][:], func(s Step) bool { return s != emptyStep() }) < 0 {
+			return p
+		}
+	}
+	return empty
+}
+
+// clear is edit+option: it deletes a value (a note becomes OFF first).
+func (m *M8) clear() {
+	p, col := m.at()
+	if p == nil {
+		return
+	}
+	switch {
+	case col == "note" && *p == empty:
+		*p = Off
+	case col == "transpose" || col == "fx_value":
+		*p = 0
+	default:
+		*p = empty
+	}
+}
+
+// adjust is edit+direction: small steps for left/right, large for up/down.
+func (m *M8) adjust(dir wire.Buttons) {
+	p, col := m.at()
+	if p == nil || *p == empty {
+		return
+	}
+	big := m.prof.Firmware.Edit.BigStep
+	switch col {
+	case "note":
+		big = 12
+	case "transpose":
+		big = m.prof.Firmware.Edit.TransposeStep
+	}
+	dr, dc := step(dir)
+	d := dc - dr*big
+	switch col {
+	case "note":
+		if *p != Off {
+			*p = clamp(*p+d, 0, 119)
+		}
+	case "fx": // within the command's group, as on the M8
+		lo, hi := 0, mixerFX(m)
+		if *p >= hi {
+			lo, hi = hi, len(m.prof.Firmware.FX)
+		}
+		n := hi - lo
+		*p = lo + ((*p-lo+d)%n+n)%n
+	default:
+		*p = clamp(*p+d, 0, 0xFF)
+	}
+	m.last[col] = *p
+}
+
+// -- drawing ---------------------------------------------------------------------
+
+// screen draws the current view as a 40x24 grid of cells from the layout.
+func (m *M8) screen() [][]cell {
+	rows, cols := 24, 40
+	g := make([][]cell, rows)
+	for r := range g {
+		g[r] = make([]cell, cols)
+		for c := range g[r] {
+			g[r][c] = cell{' ', white, black}
+		}
+	}
+	put := func(r, c int, s string, fg, bg wire.Color) {
+		for i := range len(s) {
+			if r < rows && c+i < cols {
+				g[r][c+i] = cell{s[i], fg, bg}
+			}
+		}
+	}
+	hex := func(n int) string {
+		if n == empty {
+			return "--"
+		}
+		return fmt.Sprintf("%02X", n)
+	}
+	lay := m.lay
+	var title string
+	var curRow, curCol int
+	var curW int
+	kind := m.kind
+	if m.picking {
+		kind = "picker"
+		curRow, curCol, curW = m.drawPicker(put)
+	}
+	switch kind {
+	case "song":
+		title = "SONG"
+		sl := lay.Song
+		for i := range lay.GridRows {
+			r := m.songTop + i
+			put(lay.GridTop+i, sl.RowCol, fmt.Sprintf("%02X", r), white, black)
+			for t := range sl.Tracks {
+				put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t, hex(m.Song[r][t]), white, black)
+				if pr, ok := m.PlayRows[t+1]; ok && pr == r {
+					put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t-1, ">", white, black)
+				}
+			}
+		}
+		curRow, curCol, curW = lay.GridTop+m.songRow-m.songTop, sl.TrackCol+sl.TrackStride*m.songTrack, sl.TrackWidth
+	case "chain":
+		title = fmt.Sprintf("CHAIN %02X%s", m.chain, m.mark(m.chainUses(m.chain)))
+		cs := lay.Chain.Columns
+		for r, row := range m.Chains[m.chain] {
+			put(lay.GridTop+r, 1, fmt.Sprintf("%X", r), white, black)
+			put(lay.GridTop+r, cs[0].Col, hex(row.Phrase), white, black)
+			put(lay.GridTop+r, cs[1].Col, fmt.Sprintf("%02X", row.Transpose), white, black)
+		}
+		c := cs[m.chainCol]
+		curRow, curCol, curW = lay.GridTop+m.chainRow, c.Col, c.Width
+	case "phrase":
+		title = fmt.Sprintf("PHRASE %02X%s", m.phrase, m.mark(m.phraseUses(m.phrase)))
+		cs := lay.Phrase.Columns
+		for r, s := range m.Phrases[m.phrase] {
+			row := lay.GridTop + r
+			put(row, 1, fmt.Sprintf("%X", r), white, black)
+			note := "---"
+			if s.Note == Off {
+				note = "OFF"
+			} else if s.Note != empty {
+				note = view.NoteName(s.Note)
+			}
+			put(row, cs[0].Col, note, white, black)
+			put(row, cs[1].Col, hex(s.Volume), white, black)
+			put(row, cs[2].Col, hex(s.Instrument), white, black)
+			for i, f := range s.FX {
+				cmd, val := "---", "00"
+				if f.Command != empty {
+					cmd, val = m.prof.Firmware.FX[f.Command].Name, fmt.Sprintf("%02X", f.Value)
+				}
+				put(row, cs[3+2*i].Col, cmd, white, black)
+				put(row, cs[4+2*i].Col, val, white, black)
+			}
+		}
+		c := cs[m.phrCol]
+		curRow, curCol, curW = lay.GridTop+m.phraseRow, c.Col, c.Width
+	}
+	put(lay.TitleRow, 1, title, white, black)
+	for i := range curW {
+		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
+	}
+	// The view map: P above, the main row, V below; the current view in the accent.
+	vm := lay.ViewMap
+	put(vm.FirstRow+1, vm.FirstCol, "P", white, black)
+	put(vm.FirstRow+2, vm.FirstCol, "SCPIT", white, black)
+	put(vm.FirstRow+3, vm.FirstCol, "V", white, black)
+	i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
+	g[vm.FirstRow+2][vm.FirstCol+i].fg = accent
+	return g
+}
+
+// mark is the title mark of an item that is used more than once.
+func (m *M8) mark(uses int) string {
+	if uses > 1 {
+		return "^"
+	}
+	return ""
+}
+
+// chainUses counts the song cells holding chain c.
+func (m *M8) chainUses(c int) int {
+	n := 0
+	for _, r := range m.Song {
+		for _, x := range r {
+			if x == c {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// phraseUses counts the chain rows holding phrase p.
+func (m *M8) phraseUses(p int) int {
+	n := 0
+	for _, ch := range m.Chains {
+		for _, r := range ch {
+			if r.Phrase == p {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// redraw sends what changed since the last draw; a full redraw after a
+// clear.
+func (m *M8) redraw() {
+	if !m.enabled {
+		return
+	}
+	g := m.screen()
+	cell := m.prof.Hardware.Fonts[0].Cell
+	full := m.drawn == nil || m.title(m.drawn) != m.title(g)
+	if full {
+		size := m.prof.Hardware.Screen
+		p := []byte{0xFE}
+		p = binary.LittleEndian.AppendUint16(p, 0)
+		p = binary.LittleEndian.AppendUint16(p, 0)
+		p = binary.LittleEndian.AppendUint16(p, uint16(size.X))
+		p = binary.LittleEndian.AppendUint16(p, uint16(size.Y))
+		m.send(append(p, 0, 0, 0))
+	}
+	for r := range g {
+		for c, x := range g[r] {
+			if full && x.ch == ' ' && x.bg == black || !full && m.drawn[r][c] == x {
+				continue
+			}
+			p := []byte{0xFD, x.ch}
+			p = binary.LittleEndian.AppendUint16(p, uint16(c*cell.X))
+			p = binary.LittleEndian.AppendUint16(p, uint16(r*cell.Y))
+			m.send(append(p, x.fg.R, x.fg.G, x.fg.B, x.bg.R, x.bg.G, x.bg.B))
+		}
+	}
+	m.drawn = g
+}
+
+// title is the text of the title row, to notice a change of view.
+func (m *M8) title(g [][]cell) string {
+	var b []byte
+	for _, c := range g[m.lay.TitleRow] {
+		b = append(b, c.ch)
+	}
+	return string(b)
+}
+
+// Text is the screen as text, for test failures.
+func (m *M8) Text() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var lines []string
+	for _, r := range m.screen() {
+		var b []byte
+		for _, c := range r {
+			b = append(b, c.ch)
+		}
+		lines = append(lines, strings.TrimRight(string(b), " "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// -- the effect picker -------------------------------------------------------------
+
+// mixerFX is where the second group of commands (mixer and effects) starts.
+func mixerFX(m *M8) int {
+	return slices.IndexFunc(m.prof.Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "VMV" })
+}
+
+// pickerSections are the picker's groups: first and end command indexes.
+func (m *M8) pickerSections() [][2]int {
+	mid := mixerFX(m)
+	return [][2]int{{0, mid}, {mid, len(m.prof.Firmware.FX)}}
+}
+
+// pickerPlace is a command's section, row and column in the picker.
+func (m *M8) pickerPlace(i int) (sec, row, col int) {
+	for s, b := range m.pickerSections() {
+		if i >= b[0] && i < b[1] {
+			return s, (i - b[0]) / 8, (i - b[0]) % 8
+		}
+	}
+	return 0, 0, 0
+}
+
+// pick acts on buttons while the picker is open: arrows move its cursor,
+// OPTION deletes the command (edit+option), and letting go of EDIT writes
+// the command under the cursor. The caller holds the lock.
+func (m *M8) pick(b, was, down wire.Buttons) {
+	switch {
+	case b&wire.Edit == 0:
+		if p, col := m.at(); col == "fx" && p != nil {
+			*p = m.pickAt
+			m.last[col] = *p
+		}
+		m.picking = false
+		return
+	case down&wire.Option != 0:
+		m.picking = false
+		m.clear()
+		return
+	}
+	secs := m.pickerSections()
+	s, r, c := m.pickerPlace(m.pickAt)
+	at := func(s, r, c int) int { // the command at a place, clamped to its row
+		b := secs[s]
+		first := b[0] + r*8
+		return min(first+c, b[1]-1)
+	}
+	rows := func(s int) int { return (secs[s][1] - secs[s][0] + 7) / 8 }
+	switch {
+	case down&wire.Left != 0 && c > 0:
+		m.pickAt = at(s, r, c-1)
+	case down&wire.Right != 0 && at(s, r, c+1) != m.pickAt && (at(s, r, c+1)-secs[s][0])/8 == r:
+		m.pickAt = at(s, r, c+1)
+	case down&wire.Down != 0 && r+1 < rows(s):
+		m.pickAt = at(s, r+1, c)
+	case down&wire.Down != 0 && s+1 < len(secs):
+		m.pickAt = at(s+1, 0, c)
+	case down&wire.Up != 0 && r > 0:
+		m.pickAt = at(s, r-1, c)
+	case down&wire.Up != 0 && s > 0:
+		m.pickAt = at(s-1, rows(s-1)-1, c)
+	}
+}
+
+// drawPicker draws the picker: the section titles, and the open section's
+// commands below its title, 8 to a row.
+func (m *M8) drawPicker(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+	p := m.lay.Picker
+	names := []string{"SEQUENCER FX", "MIXER/EFFECTS"}
+	open, _, _ := m.pickerPlace(m.pickAt)
+	put(6, p.FirstCol, m.prof.Firmware.FX[m.pickAt].Help, white, black)
+	r := 9
+	for s, b := range m.pickerSections() {
+		put(r, p.FirstCol, p.HeaderMark+names[s], white, black)
+		r++
+		if s != open {
+			continue
+		}
+		r++
+		for i := b[0]; i < b[1]; i++ {
+			row, col := r+(i-b[0])/8, p.FirstCol+p.Stride*((i-b[0])%8)
+			put(row, col, m.prof.Firmware.FX[i].Name, white, black)
+			if i == m.pickAt {
+				curRow, curCol, curW = row, col, p.Width
+			}
+		}
+		r += (b[1]-b[0]+7)/8 + 1
+	}
+	return curRow, curCol, curW
+}

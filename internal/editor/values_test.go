@@ -1,0 +1,98 @@
+package editor
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestPlanNudge(t *testing.T) {
+	for _, c := range []struct {
+		cur, target, big int
+		chords           string
+	}{
+		{0, 0x10, 16, "edit+up*1"},
+		{0, 0x03, 16, "edit+right*3"},
+		{0x20, 0x1D, 16, "edit+left*3"},
+		{0x00, 0x0F, 16, "edit+up*1 edit+left*1"}, // overshoot and come back
+		{0x40, 0x31, 16, "edit+down*1 edit+right*1"},
+		{0xF8, 0xFF, 16, "edit+right*7"}, // overshoot would pass FF
+	} {
+		p := planNudge(c.cur, c.target, c.big)
+		if p.chords != c.chords || p.expect != c.target {
+			t.Errorf("%02X to %02X: %q expecting %02X, want %q", c.cur, c.target, p.chords, p.expect, c.chords)
+		}
+	}
+}
+
+func TestRowMoves(t *testing.T) {
+	for _, c := range []struct {
+		d     int
+		jump  bool
+		moves string
+	}{
+		{3, true, "down*3"},
+		{-2, false, "up*2"},
+		{35, true, "option+down*2 down*3"},
+		{-16, true, "option+up*1"},
+		{35, false, "down*35"},
+	} {
+		if got := strings.Join(rowMoves(c.d, c.jump), " "); got != c.moves {
+			t.Errorf("rowMoves(%d, %v) = %q, want %q", c.d, c.jump, got, c.moves)
+		}
+	}
+}
+
+// A bad effect value is refused before anything is pressed.
+func TestSetFXBadValueTouchesNothing(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	pressed := len(ed.Log)
+	_, err := ed.WritePhrase(map[int]Step{0: {FX: []*FX{{"ARP", "zz"}}}}, false)
+	if err == nil || !strings.Contains(err.Error(), "not hex") {
+		t.Fatalf("want a not-hex error, got %v", err)
+	}
+	if len(ed.Log) != pressed {
+		t.Errorf("presses after the bad value: %v", ed.Log[pressed:])
+	}
+}
+
+// A value out of range in a later row is refused before the first row is
+// written, and so is a new phrase with a bad step.
+func TestOutOfRangeTouchesNothing(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	pressed := len(ed.Log)
+	steps := map[int]Step{0: {Note: ptr("C-4")}, 1: {Volume: ptr("1FF")}}
+	if _, err := ed.WritePhrase(steps, false); err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("want an out-of-range error, got %v", err)
+	}
+	if _, err := ed.WritePhraseAt(3, 2, 0, map[int]Step{16: {Note: ptr("C-4")}}, false); err == nil {
+		t.Fatal("row 16 was accepted")
+	}
+	if len(ed.Log) != pressed {
+		t.Errorf("presses after the bad value: %v", ed.Log[pressed:])
+	}
+}
+
+// A phrase or chain holding only effects or transposes is not new: the
+// check after a double tap counts every column.
+func TestEmptyCell(t *testing.T) {
+	for _, c := range []struct {
+		column, text string
+		empty        bool
+	}{
+		{"note", "---", true}, {"note", "C-4", false}, {"volume", "--", true}, {"instrument", "00", false},
+		{"fx1", "---", true}, {"fx1", "ARP", false}, {"fx1_value", "00", true}, {"fx1_value", "37", false},
+		{"phrase", "--", true}, {"transpose", "00", true}, {"transpose", "0C", false},
+	} {
+		if got := emptyCell(c.column, c.text); got != c.empty {
+			t.Errorf("emptyCell(%s, %q) = %v", c.column, c.text, got)
+		}
+	}
+}

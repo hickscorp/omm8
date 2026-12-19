@@ -1,0 +1,41 @@
+# NOTE: Relative paths resolve against the *first* compose file's directory, which is this `.devcontainer/` one.
+services:
+  dev:
+    # Pinned rather than derived from the service name. The Dev Containers extension finds its container by the
+    # compose service label, which can't be changed on an existing container, so `podman rename` is enough.
+    container_name: omm8_dev
+    image: localhost/omm8:devcontainer
+    build:
+      context: .
+      dockerfile: Containerfile
+      args:
+        # For the Containerfile to set the WORKDIR and PATH.
+        WORKSPACE_FOLDER: /workspaces/omm8
+    # Rootless Podman: map the host user onto the image's `dev` user (uid 1000).
+    userns_mode: keep-id:uid=1000,gid=1000
+    # Avoids having to relabel the whole repository on SELinux hosts.
+    security_opt: [label=disable]
+    command: sleep infinity
+    environment:
+      PULSE_SERVER: unix:/run/host/pulse/native
+    volumes:
+      - ..:/workspaces/omm8
+      # The host's devices, for the M8: its serial port (/dev/ttyACM*) and USB MIDI (/dev/snd). `post-start`
+      # links them into /dev. The whole folder rather than the nodes, because the M8 comes and goes (it
+      # reboots, it gets unplugged) and a missing node would stop the container from starting; `rslave`
+      # brings in the nodes that appear later. Access is the host's: `dev` is the host user, so it opens what
+      # the host user can (the udev rule gives the M8 to the logged-in user), and nothing more.
+      - /dev:/run/host/dev:rslave
+      # The host's udev database, read-only: tycmd (`tools/m8.sh`) finds the M8 and its bootloader through
+      # libudev, which skips the devices it has no entry for.
+      - /run/udev:/run/udev:ro
+      # The host's PipeWire, through its PulseAudio socket, for the audio helpers (`tools/dev/record_m8.sh`).
+      - ${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set on the host}/pulse:/run/host/pulse
+      # ASDF's installs (Go, plus the tools `post-create` installs with it, and Go's module cache) and Go's build
+      # cache, kept across container rebuilds.
+      - asdf:/home/dev/.asdf
+      - cache:/home/dev/.cache
+
+volumes:
+  asdf:
+  cache:

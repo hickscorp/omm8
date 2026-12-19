@@ -1,0 +1,119 @@
+# Checks and builds omm8 on every push, and publishes a release for every v* tag (see md/releases.md).
+# The binaries of every run are kept as its artifacts, to try a build before it is
+# released.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: orca
+    container:
+      # The Go of .tool-versions, written again here because the image is chosen before any step
+      # can read the file: "Check the Go version" fails when they differ. The image also has gcc,
+      # which make race needs.
+      image: docker.io/library/golang:1.27.5-trixie
+    steps:
+      # actions/checkout and upload-artifact run on Node, which the Go image lacks: Debian's
+      # is Node 20, hence their v4 releases. The release step needs jq. A runner whose forge uses
+      # a private certificate authority can name its root certificate in NODE_EXTRA_CA_CERTS: it
+      # goes into the system store too, for git, curl and Go.
+      - name: Prepare the container
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends nodejs jq
+          if [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
+            cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/forge-root.crt
+            update-ca-certificates
+          fi
+
+      # The whole history and the tags: the Makefile's version comes from git describe.
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$PWD"
+
+      # The dev container installs the Go of .tool-versions: CI must build with the same one.
+      - name: Check the Go version
+        run: |
+          want=$(awk '$1 == "golang" { print "go" $2 }' .tool-versions)
+          got=$(go env GOVERSION)
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "The image has $got, but .tool-versions asks for ${want:-no golang}: change the image in ci.yml to match." >&2
+            exit 1
+          fi
+
+      # Go's module and build caches (the job runs as root in the Go image): without them, every
+      # run downloads the modules and builds the standard library and the dependencies four ways
+      # (tests, race tests, amd64, arm64). The key changes with the dependencies (go.sum) and Go's
+      # version (.tool-versions, the image's); an exact hit is not saved again. A missing cache
+      # server only makes this step warn.
+      - uses: actions/cache@v4.3.0
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-${{ hashFiles('go.sum', '.tool-versions') }}
+          restore-keys: go-
+
+      - name: Lint
+        run: make lint
+
+      - name: Test
+        run: make test
+
+      - name: Test under the race detector
+        run: make race
+
+      - name: Build
+        run: |
+          make dist
+          build/dist/omm8-linux-amd64 version
+
+      # Forgejo's fork: upstream's v4 refuses any server but github.com (GHESNotSupportedError).
+      # Its tag v4.3.1 is upstream's code; this commit, "v4.3.1: disable GHES check", is where its
+      # moving tag v4 points.
+      - uses: forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e
+        with:
+          name: omm8
+          path: build/dist/
+
+      # A release only for a v* tag. Its binaries must report the tag's version, and its notes
+      # are that version's section of the changelog, which must exist.
+      - name: Prepare the release
+        id: release
+        if: startsWith(forge.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ forge.ref_name }}
+        run: |
+          version=${TAG#v}
+          got=$(build/dist/omm8-linux-amd64 version)
+          if [ "$got" != "omm8 $version" ]; then
+            echo "The build reports \"$got\", not \"omm8 $version\"." >&2
+            exit 1
+          fi
+          awk -v v="$version" '
+            /^## / { if (found) exit; if (index($0, "## " v " ") == 1) { found = 1; next } }
+            found
+          ' CHANGELOG.md > build/release-notes.md
+          if ! grep -q '[^[:space:]]' build/release-notes.md; then
+            echo "CHANGELOG.md has no section for $version." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$FORGEJO_OUTPUT"
+
+      - name: Publish the release
+        if: startsWith(forge.ref, 'refs/tags/v')
+        uses: actions/forgejo-release@v2.13.4
+        with:
+          direction: upload
+          title: omm8 ${{ steps.release.outputs.version }}
+          release-dir: build/dist
+          release-notes-file: build/release-notes.md
+          # A pre-release version (v1.0.0-rc.1) makes a pre-release, which "latest" skips.
+          prerelease: ${{ contains(forge.ref_name, '-') }}

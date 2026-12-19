@@ -1,0 +1,598 @@
+package editor
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"omm8/internal/model"
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+// Chains and phrases have no number-based navigation on the M8: they are
+// reached through the song cell or chain row that holds them. omm8 first
+// tries where the model saw them. When the M8 shows another number there,
+// the model was out of date (the user changed the song meanwhile): that
+// visit has corrected the model, and omm8 looks again on the screen.
+
+// shows tells whether v is the chain or phrase view of number.
+func shows(v view.View, kind string, number int) bool {
+	return v.Kind == kind && v.Number != nil && *v.Number == number
+}
+
+// isEditError tells whether err is an edit that could not be done (an
+// *Error), not a failure of the M8 or the user taking over.
+func isEditError(err error) bool {
+	var e *Error
+	return errors.As(err, &e)
+}
+
+// OpenChainNumber shows chain number, from any screen.
+func (e *Editor) OpenChainNumber(chain int) (view.View, error) {
+	v, err := e.Home()
+	if err != nil {
+		return v, err
+	}
+	if shows(v, "chain", chain) {
+		return v, nil
+	}
+	// Where the model saw the chain. An edit error (the cell is now empty,
+	// so there is no chain to enter) means the model was out of date too.
+	if e.model != nil {
+		if row, track, ok := e.model.FindSongCell(chain); ok {
+			v, err = e.openSongCell(row, track)
+			if err == nil && shows(v, "chain", chain) {
+				return v, nil
+			}
+			if err != nil && !isEditError(err) {
+				return v, err
+			}
+		}
+	}
+	// On the song rows on screen.
+	if v, err = e.GotoView("song"); err != nil {
+		return v, err
+	}
+	row, track, ok := songCellOnScreen(v, chain)
+	if !ok {
+		return v, errorf("chain %02X is not in the song rows omm8 has seen: put it in the song with m8_set_song, "+
+			"or read the song rows holding it", chain)
+	}
+	if v, err = e.openSongCell(row, track); err != nil {
+		return v, err
+	}
+	if !shows(v, "chain", chain) {
+		return v, errorf("song row %02X track %d holds chain %s, not %02X", row, track, numText(v.Number), chain)
+	}
+	return v, nil
+}
+
+// songCellOnScreen finds the first song cell of the song view v holding
+// chain.
+func songCellOnScreen(v view.View, chain int) (row, track int, ok bool) {
+	for _, r := range v.Rows {
+		for t, c := range r.Tracks {
+			if n, isHex := hex(c); isHex && n == chain {
+				return r.Row, t + 1, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// openSongCell opens the chain in a song cell.
+func (e *Editor) openSongCell(row, track int) (view.View, error) {
+	if v, err := e.GotoView("song"); err != nil {
+		return v, err
+	}
+	if v, err := e.MoveCursor(&row, fmt.Sprintf("track%d", track)); err != nil {
+		return v, err
+	}
+	return e.GotoView("chain")
+}
+
+// numText shows an optional number for messages.
+func numText(n *int) string {
+	if n == nil {
+		return "None"
+	}
+	return fmt.Sprintf("%02X", *n)
+}
+
+// OpenPhraseNumber shows phrase number, from any screen.
+func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) {
+	start, err := e.Home()
+	if err != nil {
+		return start, err
+	}
+	if shows(start, "phrase", phrase) {
+		return start, nil
+	}
+	// Where the model saw the phrase. An edit error (the chain is no longer
+	// in the song) means the model was out of date: look on the screen.
+	if e.model != nil {
+		if chain, row, ok := e.model.FindChainRow(phrase); ok {
+			v, err := e.openChainRow(chain, row)
+			if err == nil && shows(v, "phrase", phrase) {
+				return v, nil
+			}
+			if err != nil && !isEditError(err) {
+				return v, err
+			}
+		}
+	}
+	// In the chain on screen when the write started, then in the chains of
+	// the song rows on screen.
+	chain, row, ok := 0, 0, false
+	if start.Kind == "chain" && start.Number != nil {
+		row, ok = chainRowOnScreen(start, phrase)
+		chain = *start.Number
+	}
+	if !ok {
+		if chain, row, ok, err = e.discoverPhrase(phrase); err != nil {
+			return start, err
+		}
+	}
+	if !ok {
+		return start, errorf("phrase %02X is in none of the chains of the song rows on screen: put it in a chain with m8_set_chain", phrase)
+	}
+	v, err := e.openChainRow(chain, row)
+	if err != nil {
+		return v, err
+	}
+	if !shows(v, "phrase", phrase) {
+		return v, errorf("chain %02X row %X holds phrase %s, not %02X", chain, row, numText(v.Number), phrase)
+	}
+	return v, nil
+}
+
+// chainRowOnScreen finds the first row of the chain view v holding phrase.
+func chainRowOnScreen(v view.View, phrase int) (row int, ok bool) {
+	for _, r := range v.Rows {
+		if n, isHex := hex(r.Cells["phrase"]); isHex && n == phrase {
+			return r.Row, true
+		}
+	}
+	return 0, false
+}
+
+// openChainRow opens the phrase in a chain row.
+func (e *Editor) openChainRow(chain, row int) (view.View, error) {
+	if v, err := e.OpenChainNumber(chain); err != nil {
+		return v, err
+	}
+	if v, err := e.MoveCursor(&row, "phrase"); err != nil {
+		return v, err
+	}
+	return e.GotoView("phrase")
+}
+
+// discoverPhrase looks for phrase in the chains of the song rows on
+// screen, reading each chain (they then are known to the model).
+func (e *Editor) discoverPhrase(phrase int) (chain, row int, ok bool, err error) {
+	v, err := e.GotoView("song")
+	if err != nil {
+		return 0, 0, false, err
+	}
+	var chains []int
+	for _, r := range v.Rows {
+		for _, c := range r.Tracks {
+			if n, isHex := hex(c); isHex && !slices.Contains(chains, n) {
+				chains = append(chains, n)
+			}
+		}
+	}
+	slices.Sort(chains)
+	holds := func(rows map[int]map[string]string) (int, bool) {
+		for _, r := range sortedKeys(rows) {
+			if n, isHex := hex(rows[r]["phrase"]); isHex && n == phrase {
+				return r, true
+			}
+		}
+		return 0, false
+	}
+	for _, c := range chains {
+		if c >= 0xFD { // FD/FE: special cells of new projects, not chains
+			continue
+		}
+		if e.model != nil {
+			if known, ok := e.model.Grid("chain", c); ok && !known.Stale {
+				if r, ok := holds(known.Rows); ok {
+					return c, r, true, nil
+				}
+				continue // known not to hold it
+			}
+		}
+		if _, err := e.OpenChainNumber(c); err != nil { // not known: look
+			return 0, 0, false, err
+		}
+		w, err := e.Observe()
+		if err != nil {
+			return 0, 0, false, err
+		}
+		if r, ok := chainRowOnScreen(w, phrase); ok {
+			return c, r, true, nil
+		}
+	}
+	return 0, 0, false, nil
+}
+
+// -- whole-state writes ----------------------------------------------------------
+
+// SongCell is a song row and a track 1-8.
+type SongCell struct{ Row, Track int }
+
+// SetSong sets song cells to chain numbers; nil empties a cell.
+func (e *Editor) SetSong(cells map[SongCell]*int) (view.View, error) {
+	v, err := e.Home()
+	if err != nil {
+		return v, err
+	}
+	keys := make([]SongCell, 0, len(cells))
+	for k := range cells {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b SongCell) int {
+		if a.Row != b.Row {
+			return a.Row - b.Row
+		}
+		return a.Track - b.Track
+	})
+	for _, k := range keys {
+		chain := cells[k]
+		want := ""
+		if chain != nil {
+			want = fmt.Sprintf("%02X", *chain)
+		}
+		if e.model != nil {
+			if have, ok := e.model.Fresh(model.SongKey(k.Row, k.Track)); ok && have == want {
+				continue // already so, seen since the last stale mark
+			}
+		}
+		if _, err = e.GotoView("song"); err != nil {
+			return v, err
+		}
+		row := k.Row
+		if _, err = e.MoveCursor(&row, fmt.Sprintf("track%d", k.Track)); err != nil {
+			return e.View(), err
+		}
+		if v, err = e.setHex(chain, 0); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// SetChain sets chain rows. exact: rows not given are emptied, fields not
+// given cleared.
+func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact bool) (view.View, error) {
+	if err := CheckChainRows(rows); err != nil {
+		return e.View(), err
+	}
+	v, err := e.OpenChainNumber(chain)
+	if err != nil {
+		return v, err
+	}
+	if v.Shared {
+		return v, errorf("chain %02X is used elsewhere in the song (title mark %s): editing it changes every use; "+
+			"use another chain", chain, quote(v.Marks))
+	}
+	for r := range 16 {
+		want, given := rows[r]
+		if !given && !exact {
+			continue
+		}
+		if r >= len(v.Rows) {
+			break
+		}
+		have := v.Rows[r].Cells
+		for _, f := range []struct {
+			col   string
+			value *string
+			def   *int
+		}{{"phrase", want.Phrase, nil}, {"transpose", want.Transpose, ptr(0)}} {
+			if f.value == nil && !exact {
+				continue
+			}
+			target := f.def
+			if f.value != nil && *f.value != "" {
+				if target, err = hexArg(*f.value); err != nil {
+					return v, err
+				}
+			}
+			h, isHex := hex(have[f.col])
+			if (target == nil && !isHex) || (target != nil && isHex && h == *target) {
+				continue
+			}
+			if _, err = e.MoveCursor(&r, f.col); err != nil {
+				return e.View(), err
+			}
+			if _, err = e.setHex(target, 0); err != nil {
+				return e.View(), err
+			}
+		}
+	}
+	return e.View(), nil
+}
+
+// SetPhrase sets phrase steps; only cells that differ are touched. exact:
+// steps not given are emptied and fields not given cleared.
+func (e *Editor) SetPhrase(phrase int, steps map[int]Step, exact, allowShared bool) (view.View, error) {
+	if err := CheckSteps(steps); err != nil {
+		return e.View(), err
+	}
+	v, err := e.OpenPhraseNumber(phrase)
+	if err != nil {
+		return v, err
+	}
+	diff := map[int]Step{}
+	for r := range min(16, len(v.Rows)) {
+		want, given := steps[r]
+		if !given && !exact {
+			continue
+		}
+		if d := stepDiff(v.Rows[r].Cells, want, exact); d != nil {
+			diff[r] = *d
+		}
+	}
+	if len(diff) == 0 {
+		return v, nil
+	}
+	return e.WritePhrase(diff, allowShared)
+}
+
+// SetTable sets rows of the table of instrument number.
+func (e *Editor) SetTable(number int, rows map[int]TableRow, exact bool) (view.View, error) {
+	if err := CheckTableRows(rows); err != nil {
+		return e.View(), err
+	}
+	v, err := e.OpenTable(number)
+	if err != nil {
+		return v, err
+	}
+	diff := map[int]TableRow{}
+	for r := range min(16, len(v.Rows)) {
+		want, given := rows[r]
+		if !given && !exact {
+			continue
+		}
+		if d := tableDiff(v.Rows[r].Cells, want, exact); d != nil {
+			diff[r] = *d
+		}
+	}
+	if len(diff) == 0 {
+		return v, nil
+	}
+	return e.WriteTable(diff)
+}
+
+// -- reads -----------------------------------------------------------------------
+
+// Observe records the settled screen in the model, and returns it.
+func (e *Editor) Observe() (view.View, error) {
+	if _, err := e.conn.WaitContentQuiet(e.ctx, 50*time.Millisecond, time.Second); err != nil {
+		return view.View{}, err
+	}
+	if e.obs != nil {
+		if v, ok := e.obs.ObserveNow(); ok {
+			return v, nil
+		}
+	}
+	v := e.View()
+	if e.model != nil {
+		e.model.Observe(v, time.Now(), true)
+	}
+	return v, nil
+}
+
+// ReadSong reads song rows first..first+count-1: row -> track -> chain,
+// non-empty rows only.
+func (e *Editor) ReadSong(first, count int) (map[int]map[int]string, error) {
+	out := map[int]map[int]string{}
+	end := min(first+count, songRows)
+	for row := first; row < end; {
+		if _, err := e.GotoView("song"); err != nil {
+			return out, err
+		}
+		r := row
+		if _, err := e.MoveCursor(&r, ""); err != nil {
+			return out, err
+		}
+		v, err := e.Observe()
+		if err != nil {
+			return out, err
+		}
+		for _, sr := range v.Rows {
+			if sr.Row < first || sr.Row >= first+count {
+				continue
+			}
+			tracks := map[int]string{}
+			for t, c := range sr.Tracks {
+				if _, ok := hex(c); ok {
+					tracks[t+1] = c
+				}
+			}
+			if len(tracks) > 0 {
+				out[sr.Row] = tracks
+			} else {
+				delete(out, sr.Row)
+			}
+		}
+		next := v.FirstRow + e.layout().GridRows
+		if next <= row {
+			return out, errorf("song rows did not scroll past %02X (%s)", row, v.Summary())
+		}
+		row = next
+	}
+	return out, nil
+}
+
+// Grid is a chain, phrase or table as agents read it.
+type Grid struct {
+	Shared bool                         `json:"shared"`
+	Rows   map[string]map[string]string `json:"rows"`
+}
+
+// ReadGrid reads a chain, phrase or table.
+func (e *Editor) ReadGrid(kind string, number int) (Grid, error) {
+	var err error
+	switch kind {
+	case "chain":
+		_, err = e.OpenChainNumber(number)
+	case "phrase":
+		_, err = e.OpenPhraseNumber(number)
+	case "table":
+		_, err = e.OpenTable(number)
+	default:
+		err = errorf("no grid kind %s", quote(kind))
+	}
+	if err != nil {
+		return Grid{}, err
+	}
+	v, err := e.Observe()
+	if err != nil {
+		return Grid{}, err
+	}
+	if v.Kind != kind || v.Number == nil || *v.Number != number {
+		return Grid{}, errorf("expected %s %02X on screen, got %s", kind, number, v.Summary())
+	}
+	return Grid{Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+}
+
+// ReadInstrument reads an instrument's parameters.
+func (e *Editor) ReadInstrument(number int) (map[string]string, error) {
+	if _, err := e.GotoNumbered("instrument", number); err != nil {
+		return nil, err
+	}
+	v, err := e.Observe()
+	if err != nil {
+		return nil, err
+	}
+	return v.Params, nil
+}
+
+// -- MIDI mapping ----------------------------------------------------------------
+
+// CCSender sends MIDI control changes to the M8.
+type CCSender interface {
+	CC(channel, cc, value int) error
+}
+
+// MIDIMap maps MIDI CC cc to parameter label of instrument number: it holds
+// OPTION on the parameter while the CC arrives (the M8's own gesture). It
+// returns the M8's message (ASSIGNED MIDIMAP).
+func (e *Editor) MIDIMap(midi CCSender, instrument int, label string, cc, channel int) (string, error) {
+	if !e.prof.Hardware.MIDI {
+		return "", errorf("%s has no MIDI over USB", e.prof.Hardware.Name)
+	}
+	if _, err := e.GotoNumbered("instrument", instrument); err != nil {
+		return "", err
+	}
+	v, err := e.MoveToParam(label)
+	if err != nil {
+		return "", err
+	}
+	// Send the CC at about the parameter's current level, so the mapping
+	// does not move the sound. The M8's 00-FF is twice MIDI's 00-7F.
+	level := 64
+	if v.CursorText != nil && len(*v.CursorText) >= 2 {
+		if n, ok := hex((*v.CursorText)[:2]); ok {
+			level = min(int(math.RoundToEven(float64(n)/2)), 127)
+		}
+	}
+	if err := e.conn.SetButtons(wire.Option); err != nil {
+		return "", err
+	}
+	sendErr := e.sendMapCC(midi, channel, cc, level)
+	// Always let go of OPTION, even if sending failed.
+	releaseErr := e.conn.SetButtons(0)
+	if sendErr != nil {
+		return "", sendErr
+	}
+	if releaseErr != nil {
+		return "", releaseErr
+	}
+	deadline := time.Now().Add(time.Second)
+	w := e.View()
+	for !strings.Contains(w.Message, "MIDIMAP") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		w = e.View()
+	}
+	if strings.Contains(w.Message, "MIDIMAP") {
+		return w.Message, nil
+	}
+	// A parameter has one mapping: mapping it again to the same CC changes
+	// nothing, and the M8 says nothing. The CC then moves the parameter.
+	follows, err := e.followsCC(midi, channel, cc, level, model.InstrumentKey(instrument, label))
+	if err != nil {
+		return "", err
+	}
+	if follows {
+		return fmt.Sprintf("already mapped: %s follows CC %d", label, cc), nil
+	}
+	return "", errorf("the M8 did not confirm the mapping (message: %s), and %s does not follow CC %d; "+
+		"is CC MAP CHAN (MIDI settings) set to ALL or this channel?", quote(w.Message), label, cc)
+}
+
+// followsCC tells whether the parameter under the cursor follows CC cc:
+// it nudges the CC by a step from level and watches the value on screen,
+// then sends level again. The nudge is 2 of 00-FF, too small to hear.
+func (e *Editor) followsCC(midi CCSender, channel, cc, level int, key model.Key) (bool, error) {
+	shown := func() string {
+		v := e.View()
+		if v.CursorText == nil {
+			return ""
+		}
+		return strings.TrimSpace(*v.CursorText)
+	}
+	// Start from a settled screen: a redraw still on its way would look like
+	// the parameter following.
+	if _, err := e.conn.WaitContentQuiet(e.ctx, 50*time.Millisecond, 500*time.Millisecond); err != nil {
+		return false, err
+	}
+	before := shown()
+	nudged := level + 1
+	if level >= 127 {
+		nudged = level - 1
+	}
+	if e.model != nil {
+		e.model.Expect(key) // the nudge is omm8's, not the user's
+	}
+	if err := midi.CC(channel, cc, nudged); err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for shown() == before && time.Now().Before(deadline) {
+		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+			return false, err
+		}
+	}
+	follows := shown() != before
+	// Put the level back, whether or not it moved anything.
+	if err := midi.CC(channel, cc, level); err != nil {
+		return follows, err
+	}
+	return follows, nil
+}
+
+// sendMapCC sends the CC twice with pauses around it, while OPTION is held:
+// the M8 assigns the first CC it hears and wants a second one to settle.
+func (e *Editor) sendMapCC(midi CCSender, channel, cc, level int) error {
+	steps := []time.Duration{150 * time.Millisecond, 100 * time.Millisecond}
+	for _, pause := range steps {
+		if err := sleep(e.ctx, pause); err != nil {
+			return err
+		}
+		if err := midi.CC(channel, cc, level); err != nil {
+			return err
+		}
+	}
+	return sleep(e.ctx, 150*time.Millisecond)
+}
+
+// songRows is the length of an M8 song, on every model.
+const songRows = 256

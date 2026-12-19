@@ -1,0 +1,11 @@
+# Dirtywave M8 (Teensy-based, USB 16c0:048a) and its bootloader (HalfKay, 16c0:0478).
+# Gives the logged-in desktop user access, so remote-display clients (m8c, omm8)
+# and firmware uploaders (tycmd, TyUploader) work without the dialout group.
+
+# The M8's serial port: remote display protocol. ModemManager must not probe it.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="048a", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="048a", TAG+="uaccess"
+
+# The bootloader the M8 reboots into for a USB firmware update.
+KERNEL=="hidraw*", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="0478", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="16c0", ATTR{idProduct}=="0478", TAG+="uaccess"

@@ -1,0 +1,410 @@
+package editor
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"omm8/internal/device"
+	"omm8/internal/model"
+	"omm8/internal/observer"
+	"omm8/internal/profile"
+	"omm8/internal/vm8"
+	"omm8/internal/wire"
+)
+
+// rig is an editor on a virtual M8.
+type rig struct {
+	m8    *vm8.M8
+	conn  *device.Conn
+	model *model.Model
+	obs   *observer.Observer
+	ctx   context.Context
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	t.Parallel() // each on its own M8; the M8's double-tap window makes them slow
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	m8 := vm8.New(profile.Fallback())
+	conn, err := device.New(m8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := conn.Profile()
+	m := model.New(&p.Firmware.Layout)
+	return &rig{m8: m8, conn: conn, model: m, obs: observer.Start(ctx, conn, m), ctx: ctx}
+}
+
+func (r *rig) editor() *Editor { return New(r.ctx, r.conn, r.model, r.obs) }
+
+func (r *rig) fail(t *testing.T, ed *Editor, err error) {
+	t.Helper()
+	t.Fatalf("%v\npresses: %v\nscreen:\n%s", err, ed.Log, r.m8.Text())
+}
+
+func TestWritePhrase(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 2, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	steps := map[int]Step{
+		0:   {Note: ptr("C-4"), Volume: ptr("64"), Instrument: ptr("02"), FX: []*FX{{"ARP", "37"}}},
+		4:   {Note: ptr("e-5")},
+		8:   {Note: ptr("OFF")},
+		0xC: {Note: ptr("G#3"), Volume: ptr("10")},
+	}
+	if _, err := ed.WritePhrase(steps, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if c := r.m8.Song[0][1]; c != 0 {
+		t.Errorf("song 00 track 2 holds chain %d, want 0", c)
+	}
+	if p := r.m8.Chains[0][0].Phrase; p != 0 {
+		t.Errorf("chain 00 row 0 holds phrase %d, want 0", p)
+	}
+	ph := r.m8.Phrases[0]
+	arp := -1
+	for i, f := range profile.Fallback().Firmware.FX {
+		if f.Name == "ARP" {
+			arp = i
+		}
+	}
+	for _, c := range []struct {
+		what      string
+		got, want int
+	}{
+		{"0 note", ph[0].Note, 48}, {"0 volume", ph[0].Volume, 0x64}, {"0 instrument", ph[0].Instrument, 2},
+		{"0 fx1", ph[0].FX[0].Command, arp}, {"0 fx1 value", ph[0].FX[0].Value, 0x37},
+		{"4 note", ph[4].Note, 64}, {"8 note", ph[8].Note, vm8.Off},
+		{"C note", ph[0xC].Note, 44}, {"C volume", ph[0xC].Volume, 0x10},
+	} {
+		if c.got != c.want {
+			t.Errorf("row %s: %d, want %d", c.what, c.got, c.want)
+		}
+	}
+	got := map[string]string{}
+	for _, rc := range ed.Receipts() {
+		got[rc.Cell] = rc.Before + ">" + rc.After
+	}
+	if got["phrase 00 row 0 note"] != "--->C-4" || got["phrase 00 row 8 note"] != "--->OFF" {
+		t.Errorf("receipts %v", got)
+	}
+
+	// The same phrase again changes nothing.
+	ed = r.editor()
+	if _, err := ed.SetPhrase(0, steps, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if rs := ed.Receipts(); len(rs) != 0 {
+		t.Errorf("a repeated write wrote %v", rs)
+	}
+}
+
+func TestSetSongAndChain(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.SetSong(map[SongCell]*int{{0x12, 3}: ptr(5), {0, 1}: ptr(0x21)}); err != nil {
+		r.fail(t, ed, err)
+	}
+	if r.m8.Song[0x12][2] != 5 || r.m8.Song[0][0] != 0x21 {
+		t.Fatalf("song cells %d %d", r.m8.Song[0x12][2], r.m8.Song[0][0])
+	}
+	ed = r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03"), Transpose: ptr("0C")}, 2: {Phrase: ptr("1F")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	c := r.m8.Chains[5]
+	if c[0].Phrase != 3 || c[0].Transpose != 0x0C || c[2].Phrase != 0x1F {
+		t.Fatalf("chain 05 rows %v", c[:3])
+	}
+	// exact clears what is not given.
+	ed = r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, true); err != nil {
+		r.fail(t, ed, err)
+	}
+	if c := r.m8.Chains[5]; c[0].Transpose != 0 || c[2].Phrase != -1 {
+		t.Fatalf("exact chain 05 rows %v", c[:3])
+	}
+	// The phrase is found through the chain the model saw.
+	ed = r.editor()
+	if _, err := ed.SetPhrase(3, map[int]Step{1: {Note: ptr("A-2")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Phrases[3][1].Note; n != 33 {
+		t.Fatalf("phrase 03 row 1 note %d", n)
+	}
+	g, err := ed.ReadGrid("chain", 5)
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if g.Rows["0"]["phrase"] != "03" || len(g.Rows) != 1 {
+		t.Fatalf("read chain 05: %v", g.Rows)
+	}
+	song, err := ed.ReadSong(0x10, 4)
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if len(song) != 1 || song[0x12][3] != "05" {
+		t.Fatalf("read song: %v", song)
+	}
+}
+
+func TestDroppedPresses(t *testing.T) {
+	r := newRig(t)
+	r.m8.DropEvery = 9
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{3: {Note: ptr("D-6"), Volume: ptr("7A")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	s := r.m8.Phrases[0][3]
+	if s.Note != 74 || s.Volume != 0x7A {
+		t.Fatalf("row 3: note %d volume %X", s.Note, s.Volume)
+	}
+}
+
+func TestUserInterferes(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Interrupt(3, wire.Down)
+	_, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("C-4"), Volume: ptr("40")}, 1: {Note: ptr("C-5")}}, false)
+	if !IsInterference(err) {
+		t.Fatalf("want interference, got %v\npresses %v\n%s", err, ed.Log, r.m8.Text())
+	}
+	if !strings.Contains(err.Error(), "the user is using the M8") && !strings.Contains(err.Error(), "someone else") {
+		t.Fatalf("message: %v", err)
+	}
+}
+
+func TestCreateRefusesUsedNumber(t *testing.T) {
+	// A missed double tap inserts the last chain used: not new.
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0
+		m.Chains[0][0].Phrase = 7
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil { // a new chain: chain 01
+		r.fail(t, ed, err)
+	}
+	if r.m8.Song[1][0] != 1 {
+		t.Fatalf("song 01 track 1 holds %d, want a new chain 01", r.m8.Song[1][0])
+	}
+	if p := r.m8.Chains[1][0].Phrase; p == 7 || p < 0 {
+		t.Fatalf("chain 01 row 0 holds phrase %d, want a new one", p)
+	}
+}
+
+func TestOutOfDateModel(t *testing.T) {
+	// The model saw chain 05 at song row 12 track 3, holding phrase 03 at
+	// row 0. Then the song changed while omm8 was on another view: the
+	// writes look on the screen instead of giving up.
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.SetSong(map[SongCell]*int{{0x12, 3}: ptr(5), {0x12, 4}: ptr(6)}); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	// Phrase 03 on screen: the song and the chains are off screen.
+	if _, err := ed.GotoView("phrase"); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0x12][2] = -1 // chain 05 left its cell
+		m.Song[0x11][0] = 5  // for this one
+		m.Chains[5][0].Phrase = -1
+		m.Chains[6][4].Phrase = 3 // phrase 03 moved to chain 06
+	})
+	if _, _, ok := r.model.FindChainRow(3); !ok {
+		t.Fatal("the model does not remember phrase 03 in chain 05")
+	}
+
+	// The phrase: chain 05 is no longer where the model saw it, and no
+	// longer holds phrase 03.
+	ed = r.editor()
+	if _, err := ed.SetPhrase(3, map[int]Step{2: {Note: ptr("D-3")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Phrases[3][2].Note; n != 38 {
+		t.Fatalf("phrase 03 row 2 note %d", n)
+	}
+	// The chain, found in its new cell.
+	ed = r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{1: {Phrase: ptr("1A")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if p := r.m8.Chains[5][1].Phrase; p != 0x1A {
+		t.Fatalf("chain 05 row 1 holds phrase %d", p)
+	}
+}
+
+func TestNameIsRefusedBeforeAnyPress(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	before := r.m8.Presses()
+	_, err := ed.SetInstrument(0, "", map[string]string{"CUTOFF": "60", "NAME": "PAD"})
+	if err == nil || !strings.Contains(err.Error(), "NAME is text") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if n := r.m8.Presses() - before; n != 0 {
+		t.Fatalf("%d presses before the refusal: %v", n, ed.Log)
+	}
+}
+
+// ccPort is a MIDI port for tests: a CC away from rest changes the volume
+// of every step of phrase 00 when mapped, as a mapped parameter would.
+type ccPort struct {
+	m8     *vm8.M8
+	mapped bool
+	rest   int
+	sent   []int
+}
+
+func (p *ccPort) CC(_, _, value int) error {
+	p.sent = append(p.sent, value)
+	if p.mapped {
+		p.m8.Do(func(m *vm8.M8) {
+			for i := range m.Phrases[0] {
+				m.Phrases[0][i].Volume = 0x20 + value - p.rest
+			}
+		})
+	}
+	return nil
+}
+
+func TestFollowsCC(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	row := 0
+	if _, err := ed.MoveCursor(&row, "volume"); err != nil {
+		r.fail(t, ed, err)
+	}
+	key := model.GridKey(model.Phrase, 0, 0, "volume")
+	for _, mapped := range []bool{true, false} {
+		port := &ccPort{m8: r.m8, mapped: mapped, rest: 64}
+		follows, err := ed.followsCC(port, 1, 3, 64, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if follows != mapped {
+			t.Errorf("mapped %v: follows %v", mapped, follows)
+		}
+		if last := port.sent[len(port.sent)-1]; last != 64 {
+			t.Errorf("mapped %v: left the CC at %d, not 64 (sent %v)", mapped, last, port.sent)
+		}
+	}
+}
+
+// While the song plays, a new chain reaches its song cell only once its
+// phrase is written: the track never plays it empty.
+func TestNewChainWhilePlaying(t *testing.T) {
+	r := newRig(t)
+	var early []string
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.AfterPress = func(m *vm8.M8) {
+			c := m.Song[1][1]
+			if c < 0 {
+				return
+			}
+			if p := m.Chains[c][0].Phrase; p < 0 || m.Phrases[p][0].Note < 0 {
+				early = append(early, fmt.Sprintf("song row 01 track 2 holds chain %02X before its phrase is written", c))
+			}
+		}
+	})
+	ed := r.editor()
+	if _, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if early != nil {
+		t.Fatal(early[0])
+	}
+	c := r.m8.Song[1][1]
+	if c < 0 || r.m8.Chains[c][0].Phrase < 0 || r.m8.Phrases[r.m8.Chains[c][0].Phrase][0].Note != 52 {
+		t.Fatalf("song row 01 track 2: chain %d\n%s", c, r.m8.Text())
+	}
+	for row := range 256 {
+		if row != 0 && row != 1 && r.m8.Song[row][1] >= 0 {
+			t.Errorf("song row %02X track 2 still holds chain %02X", row, r.m8.Song[row][1])
+		}
+	}
+}
+
+// An effect command from another group (mixer after sequencer, and back)
+// is reached through the picker; one that doesn't exist changes nothing.
+func TestEffectGroups(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	fx := profile.Fallback().Firmware.FX
+	index := func(name string) int {
+		return slices.IndexFunc(fx, func(f profile.FXCommand) bool { return f.Name == name })
+	}
+	for _, c := range []struct{ command, value string }{{"ARP", "37"}, {"VT3", "40"}, {"SNG", "02"}, {"OTI", "11"}} {
+		if _, err := ed.setFX(0, 1, c.command, c.value); err != nil {
+			r.fail(t, ed, err)
+		}
+		if got := r.m8.Phrases[0][0].FX[0]; got.Command != index(c.command) {
+			t.Fatalf("fx1 holds %s, want %s", fx[got.Command].Name, c.command)
+		}
+	}
+	if _, err := ed.setFX(0, 1, "ZZZ", "00"); err == nil || !strings.Contains(err.Error(), "not offered") {
+		t.Fatalf("ZZZ: %v", err)
+	}
+	if got := r.m8.Phrases[0][0].FX[0].Command; got != index("OTI") {
+		t.Fatalf("after ZZZ fx1 holds %s, want OTI", fx[got].Name)
+	}
+}
+
+// With no free song row at the end of the track, a new chain is built in
+// its own cell while the song plays, as before, and nothing else changes.
+func TestNewChainWithoutAFreeRow(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		for row := 0xF0; row <= 0xFF; row += 2 {
+			m.Song[row][1] = 0 // every other cell: none between empty cells
+		}
+		m.PlayRows = map[int]int{1: 0}
+	})
+	ed := r.editor()
+	if _, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if c := r.m8.Song[1][1]; c < 1 || r.m8.Phrases[r.m8.Chains[c][0].Phrase][0].Note != 52 {
+		t.Fatalf("song row 01 track 2: chain %d", c)
+	}
+	for row := 0xF0; row <= 0xFF; row++ {
+		want := -1
+		if row%2 == 0 {
+			want = 0
+		}
+		if r.m8.Song[row][1] != want {
+			t.Errorf("song row %02X track 2 holds %d, want %d", row, r.m8.Song[row][1], want)
+		}
+	}
+}

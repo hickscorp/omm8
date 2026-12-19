@@ -1,0 +1,89 @@
+# Working on omm8
+
+How we add features and fix bugs. For installing and using a release, see the [README](README.md).
+
+omm8 is a Go project. Everything but the omm8 binary (building, tests, the Markdown tools, firmware and audio helpers) runs in the dev container, so the host needs no toolchain. Coding agents working on omm8 read [AGENTS.md](AGENTS.md), which has the same rules in short.
+
+## The dev container
+
+The host needs Linux (the M8 reaches the container through the host's `/dev`), rootless Podman, VS Code with the Dev Containers extension, PipeWire, and the repository's udev rule, which also covers the bootloader the M8 reboots into for `tools/m8.sh flash`:
+
+```sh
+sudo cp udev/70-dirtywave-m8.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+Docker and plain Podman work too, with the changes in [md/dev-container.md](md/dev-container.md).
+
+1. **Set the extension's _Docker Path_ to `podman`.**
+2. **Reopen in Container.** The first start installs Go and Node from `.tool-versions` and builds `bin/omm8`, which takes a few minutes. `.devcontainer/compose.local.yml` is created empty: your own mounts go there (start from `compose.local.example.yml`, keeping only lines whose source exists on your machine).
+3. **In the container's terminal:** `bin/omm8 detect` finds the M8, and `bin/omm8 bridge` serves the web UI, which VS Code forwards to http://127.0.0.1:8008.
+
+`bin/` is first on the PATH, so `omm8` in the container is the latest `make build`. What the container mounts from the host, and why, is in [md/dev-container.md](md/dev-container.md).
+
+## The loop
+
+```sh
+make build lint test   # bin/omm8 (static, no cgo), vet and gofmt, the tests
+make race              # the tests under the race detector
+make device            # the editor on the real M8 (writes, then empties, a free song row at the end of track 1)
+make golden            # rewrite the golden files, after a deliberate change to the reading
+make md                # format the Markdown (Prettier) and check its spelling (cSpell)
+```
+
+- **Before saying a change works:** `make build lint test`, and `make race` when it touches goroutines (device, observer, turns, the UI, the bridge). `make device` when it changes how omm8 drives the M8.
+- **Tests need no M8:** a virtual M8 (`internal/vm8`) and real sessions in [testdata/recordings/](testdata/recordings/) with golden files of what omm8 reads from them. Record a new session with `--record F` (`omm8 serve`, `bridge` or `press`) and look at it with `omm8 replay F --steps` ([md/architecture.md](md/architecture.md#testing)).
+- **After editing Markdown:** `make md`. New words go in [cspell.json](cspell.json).
+- **Changelog:** a change that agents, players or scripts would notice adds a line under _Unreleased_ in [CHANGELOG.md](CHANGELOG.md), in the same commit.
+- **Commits:** at meaningful milestones, with a plain message.
+
+### Trying a change on the M8
+
+- **By hand:** `bin/omm8 bridge`, then the web UI. Its Tools card calls the MCP tools as an agent does.
+- **With an agent:** an agent started in this folder finds the dev build through [.mcp.json](.mcp.json). `make build` replaces `bin/omm8` in place; reconnect the server (`/mcp` in Claude Code) to run the new one.
+- **From scripts:** `bin/omm8 call TOOL JSON` calls tools through a real MCP client, and `tools/dev/m8call.sh` through a running bridge ([md/tools.md](md/tools.md)).
+
+## Design rules
+
+- **One M8, shared.** omm8 watches the screen into a snapshot model; writes are declarative, return before/after receipts, and take turns with the player on the single cursor. New features stay within that model ([md/sharing-the-m8.md](md/sharing-the-m8.md)).
+- **Profiles.** Anything that depends on the M8 model, firmware or font (screen coordinates, timings, quirks) lives in `internal/profile` and nowhere else, so other models stay easy to add ([md/architecture.md](md/architecture.md#profiles)).
+- **A standard Go layout:** `cmd/`, `internal/`, `testdata/`. Real sessions go in `testdata/recordings/<model>/`.
+- **Pure Go, static binary:** no cgo in `bin/omm8`, so a release runs on any Linux.
+
+## Tooling
+
+[md/tools.md](md/tools.md) lists the helpers: tycmd and the firmware (`tools/fetch.sh`, then `tools/m8.sh list|reset|flash`), the M8 manual the reference is written from, recording and measuring the M8's audio, and long MCP sessions through a FIFO. Downloads are pinned in [tools/pins.sh](tools/pins.sh) and gitignored.
+
+## Agents working on omm8
+
+Claude Code, Goose and Oh My Pi all read [AGENTS.md](AGENTS.md) at the project root, and through it the shared memory in [memory/](memory/):
+
+- **Claude Code** reads it when the project has no `CLAUDE.md` (v2.1.277 or later). With an older version, add a `CLAUDE.md` whose first line is `@AGENTS.md`.
+- **Goose** reads it by default (`CONTEXT_FILE_NAMES`), and inlines the memory index it references.
+- **Oh My Pi** reads it, and `.mcp.json` too.
+
+## Releases
+
+A release is a `vX.Y.Z` tag; CI builds the binaries and publishes them with that version's changelog ([md/releases.md](md/releases.md)).
+
+## Documentation
+
+The [README](README.md) and the pages it links to are for people who use a release and never check out the repository: keep them enough on their own, and keep development out of them. The compose skill lives in the README, for users to save in their own folders. These pages are ours:
+
+| Page                                                     | Contents                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [md/dev-container.md](md/dev-container.md)               | The dev container: what it mounts, what it assumes, Docker, plain Podman. |
+| [md/tools.md](md/tools.md)                               | Downloads, firmware flashing, reboots, audio recording, MCP helpers.      |
+| [md/architecture.md](md/architecture.md)                 | Packages, profiles for other M8 models, concurrency, tests, what is left. |
+| [md/protocol-notes.md](md/protocol-notes.md)             | What the M8 taught us.                                                    |
+| [md/releases.md](md/releases.md)                         | Versions, and how a release is made.                                      |
+| [internal/reference/topics/](internal/reference/topics/) | The M8 reference the agent reads (`m8_docs`).                             |
+| [AGENTS.md](AGENTS.md), [memory/](memory/)               | Instructions and shared memory for agents working on omm8.                |
+
+## Next
+
+- m8c tried on the device (MIDI has been, on the Model:02), writes refused on unverified profiles, and the rest of [md/architecture.md](md/architecture.md#left-to-do).
+- Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
+- Instrument-specific effects and modulators, cloning shared phrases, mutes and solos, live-mode control.
+- Speed: fewer screen round trips for long edits.
+- Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).

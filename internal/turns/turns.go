@@ -1,0 +1,292 @@
+// Package turns runs editor actions on an M8 the user shares, taking turns
+// on its one cursor.
+//
+// An action waits until the user has left the buttons alone for a moment,
+// or answers BUSY. If the user acts during it, the editor stops (STOPPED)
+// with the receipts so far and leaves the cursor to them. Otherwise the
+// user's cursor is put back where it was. Every result reports what the
+// user changed meanwhile.
+package turns
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"omm8/internal/device"
+	"omm8/internal/editor"
+	"omm8/internal/model"
+	"omm8/internal/observer"
+	"omm8/internal/raster"
+	"omm8/internal/view"
+)
+
+// Defaults for Turns.
+const (
+	UserIdle        = 4 * time.Second         // edit only after the user left the M8 alone this long
+	WaitForUser     = 6500 * time.Millisecond // how long to wait for that before BUSY
+	RestoreIfActive = 120 * time.Second       // put the cursor back if the user used the M8 lately
+)
+
+// Device is the M8 an action runs on, connected on demand.
+type Device interface {
+	Conn(ctx context.Context) (*device.Conn, *observer.Observer, error)
+}
+
+// Turns serializes actions on one M8.
+type Turns struct {
+	mu    sync.Mutex // held for a whole action: one cursor
+	dev   Device
+	model *model.Model
+	now   func() time.Time    // the clock, replaceable in tests
+	sleep func(time.Duration) // waits, replaceable in tests
+
+	Idle   time.Duration // see UserIdle
+	Wait   time.Duration // see WaitForUser
+	Recent time.Duration // see RestoreIfActive
+
+	conn *device.Conn // the connection of the last action, under mu
+
+	lastMu sync.Mutex // guards last and lastAt, which Last reads while an action runs
+	last   Result
+	lastAt time.Time
+}
+
+// Last is the last action's result, and when it ended.
+func (t *Turns) Last() (Result, time.Time) {
+	t.lastMu.Lock()
+	defer t.lastMu.Unlock()
+	return t.last, t.lastAt
+}
+
+// New returns turns on dev, recording into m.
+func New(dev Device, m *model.Model) *Turns {
+	return &Turns{dev: dev, model: m, now: time.Now, sleep: time.Sleep, Idle: UserIdle, Wait: WaitForUser, Recent: RestoreIfActive}
+}
+
+// Options of one action.
+type Options struct {
+	// Force runs it even if the user is using the M8 (they asked for it now).
+	Force bool
+	// Restore puts the cursor back: nil decides by how recently the user
+	// used the M8.
+	Restore *bool
+	// ShowScreen adds the screen to the result even when all went well.
+	ShowScreen bool
+}
+
+// Status of an action.
+const (
+	OK      = "ok"
+	Busy    = "BUSY"
+	Stopped = "STOPPED"
+	Failed  = "FAILED"
+)
+
+// Result is what an action did.
+type Result struct {
+	Status string // OK, Busy, Stopped or Failed
+	Reason string // why, unless OK
+	Value  any    // what the action returned
+	// Receipts are the cells written: before and after.
+	Receipts []editor.Receipt
+	// UserChanges are the cells the user changed meanwhile.
+	UserChanges []map[string]any
+	// Screen is the M8's screen when not OK, or asked for.
+	Screen string
+}
+
+// Text is the result for an agent: a status line ("ok", "FAILED: ...",
+// "STOPPED: ...", "BUSY: ..."), the value, "written: [receipts]", "the
+// user changed meanwhile: [...]", and the screen.
+func (r Result) Text() string {
+	status := r.Status
+	if r.Reason != "" {
+		status += ": " + r.Reason
+	}
+	out := []string{status}
+	switch v := r.Value.(type) {
+	case nil:
+	case string:
+		out = append(out, v)
+	default:
+		b, err := json.MarshalIndent(v, "", " ")
+		if err != nil {
+			b = []byte(fmt.Sprint(v))
+		}
+		out = append(out, string(b))
+	}
+	if len(r.Receipts) > 0 {
+		b, _ := json.Marshal(r.Receipts)
+		out = append(out, "written: "+string(b))
+	}
+	if len(r.UserChanges) > 0 {
+		b, _ := json.Marshal(r.UserChanges)
+		out = append(out, "the user changed meanwhile: "+string(b))
+	}
+	if r.Screen != "" {
+		out = append(out, r.Screen)
+	}
+	return strings.Join(out, "\n")
+}
+
+// userBusy waits until the user has left the M8 alone for t.Idle, at most
+// t.Wait; it returns what they are doing if they have not.
+func (t *Turns) userBusy(ctx context.Context) string {
+	deadline := t.now().Add(t.Wait)
+	for {
+		at, what := t.model.UserActive()
+		ago := t.now().Sub(at)
+		if ago >= t.Idle {
+			return ""
+		}
+		if !t.now().Before(deadline) || ctx.Err() != nil {
+			return fmt.Sprintf("the user is using the M8 (%s, %.1f s ago)", what, ago.Seconds())
+		}
+		t.sleep(100 * time.Millisecond)
+	}
+}
+
+// Do runs action under the device lock, taking turns with the user.
+func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor) (any, error)) Result {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	conn, obs, err := t.dev.Conn(ctx)
+	if err != nil {
+		return Result{Status: Failed, Reason: err.Error()}
+	}
+	if conn != t.conn {
+		// A new connection has no history of what the user did: count
+		// them as active, so the first write waits to see.
+		t.conn = conn
+		t.model.PlayerPressed("unknown: omm8 just connected")
+	}
+	if !opt.Force {
+		if busy := t.userBusy(ctx); busy != "" {
+			return Result{Status: Busy, Reason: busy + ". Nothing was changed. Retry in a moment, or pass " +
+				"force=true if the user asked for this now."}
+		}
+	}
+	if busy := t.inTheMiddle(conn, opt.Force); busy != "" {
+		return Result{Status: Busy, Reason: busy + ". Nothing was changed.", Screen: conn.Render()}
+	}
+	// Modifiers an m8_press left held would turn every move into a change.
+	if conn.Held() != 0 {
+		if err := conn.Release(ctx); err != nil {
+			return Result{Status: Failed, Reason: err.Error()}
+		}
+	}
+	restore := t.shouldRestore(opt)
+	start := t.model.Seq() // report only what happens from here
+	ed := editor.New(ctx, conn, t.model, obs)
+	res := t.run(ctx, conn, ed, restore, action)
+	if res.Status != OK {
+		res.Value = nil
+	}
+	res.Receipts = ed.Receipts()
+	now := t.now()
+	for _, c := range t.model.ChangesAfter(start) {
+		if c.Source == "user" {
+			res.UserChanges = append(res.UserChanges, c.Report(now))
+		}
+	}
+	if res.Status != OK || opt.ShowScreen {
+		res.Screen = conn.Render()
+	}
+	t.lastMu.Lock()
+	t.last, t.lastAt = res, t.now()
+	t.lastMu.Unlock()
+	return res
+}
+
+// inTheMiddle says what the M8 is in the middle of, when an action would
+// have to undo it to get to its view: a prompt (going home answers it), the
+// effect picker (letting go of EDIT writes its choice), or a view omm8
+// doesn't know, such as a file browser. "" when there is nothing.
+func (t *Turns) inTheMiddle(conn *device.Conn, force bool) string {
+	lay := conn.Profile().Firmware.Layout
+	var v view.View
+	conn.WithScreen(func(s *raster.Screen) { v = view.ParseWith(s, &lay) })
+	switch {
+	case v.Kind == "picker":
+		// Never forced: letting go would write whatever the picker shows.
+		return "the effect picker is open (EDIT held): finish it first (m8_press 'edit' lets go and writes its choice)"
+	case force:
+		return ""
+	case v.Prompt != nil:
+		return fmt.Sprintf("the M8 asks %s: answer it (or ask the user to), or pass force=true to cancel it",
+			raster.Quote(*v.Prompt))
+	case v.Kind == "unknown" || !slices.Contains(slices.Collect(maps.Values(lay.Titles)), v.Kind) && v.Kind != "live":
+		return fmt.Sprintf("the M8 shows a view omm8 doesn't know (%s), such as a file browser or settings: "+
+			"leave it first, or pass force=true if the user asked for this now", v.Summary())
+	}
+	return ""
+}
+
+// shouldRestore decides whether to put the user's cursor back afterwards:
+// as asked, or when they used the M8 recently enough to care.
+func (t *Turns) shouldRestore(opt Options) bool {
+	if opt.Restore != nil {
+		return *opt.Restore
+	}
+	at, _ := t.model.UserActive()
+	return t.now().Sub(at) < t.Recent
+}
+
+// run does the action as a marked action on the connection (so the observer
+// tells omm8's own moves from the user's), maps its error to a status, then
+// puts the cursor back and records the final screen.
+func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, restore bool,
+	action func(*editor.Editor) (any, error)) Result {
+	end := conn.BeginAction()
+	defer func() {
+		t.model.EndAction(observer.OwnMovesGrace)
+		end()
+	}()
+	var place *view.Position
+	if restore {
+		p := ed.Where()
+		place = &p
+	}
+	res := Result{Status: OK}
+	var err error
+	res.Value, err = action(ed)
+	switch {
+	case err == nil:
+	case editor.IsInterference(err):
+		res.Status, res.Reason = Stopped, err.Error()
+		// The user took the cursor: a retry waits for them to leave it.
+		t.model.PlayerPressed("took the cursor during a write")
+		place = nil // the user has the cursor: leave it to them
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		res.Status, res.Reason = Stopped, "cancelled"
+		place = nil
+	default:
+		res.Status, res.Reason = Failed, err.Error()
+	}
+	if ctx.Err() == nil {
+		if place != nil {
+			ed.Restore(*place)
+		}
+		ed.Observe() // the final screen, as omm8 left it
+	}
+	return res
+}
+
+// Raw runs f on the device under the lock, without an editor and without
+// waiting for the user: reading the screen, raw presses, keyjazz.
+func (t *Turns) Raw(ctx context.Context, f func(*device.Conn, *observer.Observer) error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	conn, obs, err := t.dev.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	return f(conn, obs)
+}

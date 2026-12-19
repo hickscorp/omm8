@@ -1,0 +1,265 @@
+package profile
+
+import (
+	"maps"
+	"slices"
+	"time"
+
+	"omm8/internal/wire"
+)
+
+// Firmware describes what a range of firmware versions shows and how it
+// behaves. Positions are in character cells, not pixels: the font turns
+// them into pixels.
+type Firmware struct {
+	Name     string
+	Versions Range
+	Layout   Layout
+	Nav      Navigation
+	Edit     Editing
+	// FX is the global effect commands, in the order edit+left/right cycles
+	// them (it wraps around), with the help text shown for value 00.
+	FX     []FXCommand
+	Safety Safety
+}
+
+// FXCommand is an effect command and its help text at value 00.
+type FXCommand struct{ Name, Help string }
+
+// Layout is where things are on the screen, in character cells.
+type Layout struct {
+	TitleRow int
+	// Titles maps the first word of a title to its view kind. Any other
+	// title in capitals is read as its lower-cased self.
+	Titles map[string]string
+	// LiveTitle starts the title of the song view in live mode.
+	LiveTitle string
+	// SharedMarks follow a title's number when the item is used elsewhere.
+	SharedMarks string
+
+	// GridTop is the screen row of grid row 0; GridRows the number of rows.
+	GridTop, GridRows int
+	Song              SongLayout
+	Chain             Grid
+	Phrase            Grid
+	Table             Grid
+	// PlayMarkerCol holds '>' on the playing row of a chain, phrase or table.
+	PlayMarkerCol int
+
+	// ContentCols: text left of this column is the view's own. The track
+	// display on the right changes during playback.
+	ContentCols  int
+	TrackDisplay Area
+	// ViewMap is the map of views at the bottom right (S C P I T as its
+	// main row).
+	ViewMap Area
+	// Message is the help and status text at the bottom.
+	Message Area
+	// Params is where parameter screens (instrument, mixer...) put their
+	// labels and values.
+	Params Area
+	// TextParams are the parameters that hold free text (names): EDIT on
+	// them types characters, so they are not set like values.
+	TextParams []string
+
+	// Prompt is how a confirmation prompt shows.
+	Prompt Prompt
+	// Picker is the effect command picker, shown while EDIT is held on an
+	// effect command.
+	Picker Picker
+
+	// CellFormats is what a fully drawn grid cell looks like (a regular
+	// expression), by column: "song" for song cells, "fx" for every effect
+	// command column, "fx_value" for their values. A row with another text
+	// was caught half drawn and is not recorded.
+	CellFormats map[string]string
+}
+
+// SongLayout is the song view's grid: a song row number, then 8 tracks.
+type SongLayout struct {
+	RowCol, RowWidth int
+	// Track t (0-7) is at TrackCol + t*TrackStride, TrackWidth wide; its
+	// play marker '>' is just before it.
+	TrackCol, TrackStride, TrackWidth, Tracks int
+}
+
+// Grid is a view's columns, in the order the cursor visits them.
+type Grid struct {
+	Columns []Column
+}
+
+// Column is a named grid column.
+type Column struct {
+	Name       string
+	Col, Width int
+}
+
+// At returns the column covering screen column col.
+func (g Grid) At(col int) (Column, bool) {
+	for _, c := range g.Columns {
+		if c.Col <= col && col < c.Col+c.Width {
+			return c, true
+		}
+	}
+	return Column{}, false
+}
+
+// Index returns the position of a column in the cursor's order, or -1.
+func (g Grid) Index(name string) int {
+	return slices.IndexFunc(g.Columns, func(c Column) bool { return c.Name == name })
+}
+
+// Area is a block of screen rows and columns, both ends included.
+type Area struct {
+	FirstRow, LastRow int
+	FirstCol, LastCol int
+}
+
+// Prompt is how a confirmation prompt looks: a line starting with OK that
+// holds CANCEL, and a question ending with '?'.
+type Prompt struct {
+	OK, Cancel string
+}
+
+// Picker is a list of sections, each a title line starting with
+// HeaderMark. The open section shows its commands below its title, in rows
+// from FirstCol, Stride columns apart and Width wide. Holding EDIT opens it
+// on the command in the cell; letting go writes the one under its cursor.
+type Picker struct {
+	HeaderMark              string
+	FirstCol, Stride, Width int
+}
+
+// Navigation is how views connect.
+type Navigation struct {
+	// MainRow is the views along shift+left and shift+right.
+	MainRow []string
+	// BackToMain is the chord that returns from a view off the main row.
+	BackToMain map[string]string
+	// Step moves between numbered instruments and tables: "+1", "-1", "+16"
+	// and "-16" to their chords.
+	Step map[string]string
+}
+
+// Editing is how values change.
+type Editing struct {
+	// DoubleTap: two EDIT presses closer than this make a double tap when
+	// one of them is a lone EDIT (it creates chains and phrases).
+	DoubleTap time.Duration
+	// BigStep is edit+up/down on hex values; TransposeStep on transposes.
+	BigStep, TransposeStep int
+	// ProbeEmptyZero: an empty transpose shows 00, and the first edit+right
+	// inserts the last value used plus one step.
+	ProbeEmptyZero bool
+}
+
+// Safety lists what EDIT must not trigger without the user's consent.
+type Safety struct {
+	// DangerousProjectItems are cursor texts on the project view.
+	DangerousProjectItems []string
+	// SafeProjectRows are project rows whose items only open views.
+	SafeProjectRows []string
+}
+
+// clone copies the maps and slices, so a patch can change a resolved
+// profile without touching the registry.
+func (f Firmware) clone() Firmware {
+	f.Layout.Titles = maps.Clone(f.Layout.Titles)
+	f.Layout.CellFormats = maps.Clone(f.Layout.CellFormats)
+	f.Layout.Chain.Columns = slices.Clone(f.Layout.Chain.Columns)
+	f.Layout.Phrase.Columns = slices.Clone(f.Layout.Phrase.Columns)
+	f.Layout.Table.Columns = slices.Clone(f.Layout.Table.Columns)
+	f.Nav.MainRow = slices.Clone(f.Nav.MainRow)
+	f.Nav.BackToMain = maps.Clone(f.Nav.BackToMain)
+	f.Nav.Step = maps.Clone(f.Nav.Step)
+	f.FX = slices.Clone(f.FX)
+	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
+	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
+	return f
+}
+
+// firmware6 was measured on a Model:02 with firmware 6.2.0 and 6.6.5,
+// large font. See md/protocol-notes.md.
+var firmware6 = Firmware{
+	Name: "6.2-6.6",
+	// Only what was measured: a later version resolves to this description,
+	// unverified, until someone checks it.
+	Versions: Range{From: wire.Version{Major: 6, Minor: 2}, To: wire.Version{Major: 6, Minor: 6, Patch: 5}},
+	Layout: Layout{
+		TitleRow: 3,
+		Titles: map[string]string{
+			"SONG": "song", "CHAIN": "chain", "PHRASE": "phrase", "INST.": "instrument",
+			"TABLE": "table", "GROOVE": "groove", "SCALE": "scale", "PROJECT": "project",
+			"MIXER": "mixer", "EFFECTS": "effects", "EQ": "eq",
+			"INSTRUMENT POOL": "instrument pool", "INST. MODS": "inst. mods",
+		},
+		LiveTitle: "LIVE",
+		// The manual marks shared phrases with '*'; 6.6.5 shows '^'.
+		SharedMarks: "*^+!",
+
+		GridTop:  6,
+		GridRows: 16,
+		Song:     SongLayout{RowCol: 1, RowWidth: 2, TrackCol: 4, TrackStride: 3, TrackWidth: 2, Tracks: 8},
+		Chain: Grid{Columns: []Column{
+			{"phrase", 3, 2}, {"transpose", 6, 2},
+		}},
+		Phrase: Grid{Columns: []Column{
+			{"note", 3, 3}, {"volume", 7, 2}, {"instrument", 10, 2},
+			{"fx1", 13, 3}, {"fx1_value", 16, 2},
+			{"fx2", 19, 3}, {"fx2_value", 22, 2},
+			{"fx3", 25, 3}, {"fx3_value", 28, 2},
+		}},
+		Table: Grid{Columns: []Column{
+			{"transpose", 3, 2}, {"volume", 6, 2},
+			{"fx1", 9, 3}, {"fx1_value", 12, 2},
+			{"fx2", 15, 3}, {"fx2_value", 18, 2},
+			{"fx3", 21, 3}, {"fx3_value", 24, 2},
+		}},
+		PlayMarkerCol: 2,
+
+		ContentCols: 34,
+		// "1 C-4" per track: rows 7-14 are tracks 1-8.
+		TrackDisplay: Area{FirstRow: 7, LastRow: 14, FirstCol: 34, LastCol: 39},
+		// The main row is found, not assumed: the effect settings view puts
+		// a row below the mixer's.
+		ViewMap:    Area{FirstRow: 18, LastRow: 22, FirstCol: 34, LastCol: 39},
+		Message:    Area{FirstRow: 22, LastRow: 23, FirstCol: 0, LastCol: 39},
+		Params:     Area{FirstRow: 4, LastRow: 21, FirstCol: 1, LastCol: 33},
+		TextParams: []string{"NAME"},
+		Prompt:     Prompt{OK: "OK", Cancel: "CANCEL"},
+		Picker:     Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
+		CellFormats: map[string]string{
+			"song":       `[0-9A-F]{2}|--`,
+			"phrase":     `[0-9A-F]{2}|--`,
+			"transpose":  `[0-9A-F]{2}`,
+			"note":       `[A-G][-#][0-9A-F]|---|[A-Z]{3}`,
+			"volume":     `[0-9A-F]{2}|--`,
+			"instrument": `[0-9A-F]{2}|--`,
+			"fx":         `[A-Z0-9]{3}|---`,
+			"fx_value":   `[0-9A-F]{2}`,
+		},
+	},
+	Nav: Navigation{
+		MainRow: []string{"song", "chain", "phrase", "instrument", "table"},
+		BackToMain: map[string]string{
+			"project": "shift+down", "groove": "shift+down",
+			"mixer": "shift+up", "live": "shift+left",
+		},
+		// Seen on the instrument view: up adds 16, down takes 16 away.
+		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
+	},
+	Edit: Editing{
+		DoubleTap:      600 * time.Millisecond,
+		BigStep:        16,
+		TransposeStep:  12,
+		ProbeEmptyZero: true,
+	},
+	FX: fx6,
+	Safety: Safety{
+		DangerousProjectItems: []string{
+			"NEW", "LOAD", "SAVE", "USB-DRIVE", "SETTINGS", "UNUSED", "PHRASES", "INST/TBL",
+			"RENDER", "BUNDLE",
+		},
+		SafeProjectRows: []string{"MIDI"},
+	},
+}

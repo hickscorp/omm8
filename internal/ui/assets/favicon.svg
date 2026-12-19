@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A Model:02 drawn in neon: the screen on top, the arrow keys as an
+       inverted T, OPT and EDIT to their right, SHIFT and PLAY below. -->
+  <defs>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ad8e6"/>
+      <stop offset="1" stop-color="#ed4abf"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="0.7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)" fill="none" stroke-linejoin="round">
+    <!-- the body -->
+    <rect x="11" y="2.5" width="42" height="59" rx="4" fill="#09090a" stroke="#f068c8" stroke-width="2.2"/>
+    <!-- the screen, with a few tracker rows -->
+    <rect x="15" y="6.5" width="34" height="22" rx="1.5" stroke="url(#neon)" stroke-width="1.8"/>
+    <path d="M19 12h8M30 12h4M19 16.5h12M34 16.5h4M19 21h6M28 21h9" stroke="#5ad8e6" stroke-width="1.6" stroke-linecap="round"/>
+    <!-- the keys -->
+    <g stroke="#f068c8" stroke-width="1.6">
+      <rect x="23.6" y="33.4" width="6.6" height="6.6" rx="1.2"/>  <!-- up -->
+      <rect x="15.5" y="41.8" width="6.6" height="6.6" rx="1.2"/><!-- left -->
+      <rect x="23.6" y="41.8" width="6.6" height="6.6" rx="1.2"/><!-- down -->
+      <rect x="31.7" y="41.8" width="6.6" height="6.6" rx="1.2"/><!-- right -->
+      <rect x="33.8" y="32.0" width="6.6" height="6.6" rx="1.2"/><!-- option -->
+      <rect x="41.9" y="32.0" width="6.6" height="6.6" rx="1.2"/><!-- edit -->
+      <rect x="23.6" y="51.4" width="6.6" height="6.6" rx="1.2"/>  <!-- shift -->
+      <rect x="31.7" y="51.4" width="6.6" height="6.6" rx="1.2"/>  <!-- play -->
+    </g>
+    <!-- the speaker grilles -->
+    <path d="M14.5 53h5M14.5 55.5h5M14.5 58h5M43.5 53h5M43.5 55.5h5M43.5 58h5" stroke="#5ad8e6" stroke-width="1.2" stroke-linecap="round"/>
+  </g>
+</svg>

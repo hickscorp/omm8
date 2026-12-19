@@ -1,0 +1,197 @@
+// Package bridge lets m8c share the M8 with omm8. A headless M8 has no
+// buttons and no screen, and m8c wants the serial port to itself: omm8
+// holds the port and gives m8c a pseudo-terminal that behaves like it.
+//
+// The display stream is copied to m8c. m8c's buttons and keyjazz come back
+// through omm8, which records them as the player's. omm8 answers m8c's
+// own handshake (E, R, D) itself, so m8c can't end omm8's session.
+package bridge
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"time"
+
+	"omm8/internal/device"
+	"omm8/internal/model"
+	"omm8/internal/wire"
+)
+
+// Bridge serves one connection to a program on the other end of port.
+type Bridge struct {
+	Conn  *device.Conn
+	Model *model.Model // may be nil
+	// Logf reports what happens; may be nil.
+	Logf func(format string, a ...any)
+
+	pressed bool // the other side holds buttons (serve only)
+}
+
+func (b *Bridge) logf(format string, a ...any) {
+	if b.Logf != nil {
+		b.Logf(format, a...)
+	}
+}
+
+// Run copies the display stream to port and handles what comes back,
+// until ctx ends or either side fails.
+//
+// When port supports read deadlines (the PTY does), Run also waits for its
+// reading goroutine to end, so a later Run on the same port (after a
+// reconnect) is the only reader and no bytes are lost to an old one.
+func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, stop := b.Conn.Subscribe()
+	defer stop()
+
+	errs := make(chan error, 2)
+	go func() { errs <- b.copyDisplay(ctx, stream, port) }()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		errs <- b.serve(ctx, port)
+	}()
+
+	err := <-errs
+	cancel()
+	b.waitForServe(port, served)
+	b.letGo() // m8c gone or failed: nothing stays held
+	return err
+}
+
+// copyDisplay writes the M8's display stream to port. It also notices a
+// lost M8 connection, so the caller can reconnect.
+func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.Writer) error {
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-check.C:
+			if err := b.Conn.Err(); err != nil {
+				return err
+			}
+		case data, ok := <-stream:
+			if !ok {
+				return nil
+			}
+			if _, err := port.Write(data); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// waitForServe unblocks serve's pending read and waits until it returns.
+// A port without read deadlines can't be unblocked: then it is left alone.
+func (b *Bridge) waitForServe(port io.ReadWriter, served <-chan struct{}) {
+	d, ok := port.(interface{ SetReadDeadline(time.Time) error })
+	if !ok {
+		return
+	}
+	d.SetReadDeadline(time.Now()) // a read in progress fails at once
+	select {
+	case <-served:
+	case <-time.After(time.Second):
+		b.logf("bridge: the reading goroutine did not stop")
+	}
+	d.SetReadDeadline(time.Time{}) // the next Run reads again
+}
+
+// serve reads the other program's messages.
+func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
+	buf := make([]byte, 4096)
+	var pending []byte
+	for ctx.Err() == nil {
+		n, err := port.Read(buf)
+		pending = append(pending, buf[:n]...)
+		for len(pending) > 0 {
+			size := messageSize(pending[0])
+			if size == 0 { // unknown: skip a byte
+				b.logf("bridge: unknown message byte %#x", pending[0])
+				pending = pending[1:]
+				continue
+			}
+			if len(pending) < size {
+				break
+			}
+			if herr := b.handle(ctx, port, pending[:size]); herr != nil {
+				return herr
+			}
+			pending = pending[size:]
+		}
+		if err != nil {
+			if errors.Is(err, os.ErrClosed) || ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// messageSize is the length of the message m8c starts with first, or 0
+// if it is not one omm8 knows.
+func messageSize(first byte) int {
+	switch first {
+	case 'E', 'R', 'D':
+		return 1
+	case 'C':
+		return 2
+	case 'K':
+		return 3
+	}
+	return 0
+}
+
+// handle acts on one complete message from the other side.
+func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
+	switch msg[0] {
+	case 'E': // m8c's handshake: answer with the M8's SystemInfo, then the screen
+		info, err := b.Conn.Info(ctx, 0)
+		if err != nil {
+			return err
+		}
+		if info != nil {
+			p := []byte{0xFF, info.Hardware, info.Firmware.Major, info.Firmware.Minor, info.Firmware.Patch, info.Font}
+			if _, err := port.Write(wire.SLIPEncode(p)); err != nil {
+				return err
+			}
+		}
+		b.logf("bridge: the other side connected")
+		return b.Conn.Redraw(ctx)
+	case 'R':
+		return b.Conn.Redraw(ctx)
+	case 'D': // m8c leaving: omm8 keeps the M8
+		b.logf("bridge: the other side disconnected")
+		b.letGo()
+	case 'C':
+		bs := wire.Buttons(msg[1])
+		if err := b.Conn.SetPlayerButtons(bs); err != nil {
+			return err
+		}
+		b.pressed = bs != 0
+		if bs != 0 && b.Model != nil {
+			b.Model.PlayerPressed("pressed " + bs.String())
+		}
+	case 'K':
+		if msg[1] == 0xFF {
+			return b.Conn.KeyjazzOff()
+		}
+		return b.Conn.Keyjazz(msg[1], msg[2])
+	}
+	return nil
+}
+
+// letGo releases the buttons the other side left held.
+func (b *Bridge) letGo() {
+	if b.pressed {
+		b.pressed = false
+		b.Conn.SetPlayerButtons(0)
+		b.logf("bridge: let go of the buttons the other side held")
+	}
+}

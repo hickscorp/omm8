@@ -1,0 +1,350 @@
+package editor
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"omm8/internal/view"
+)
+
+// explained tells whether presses of nBig steps of big and nSmall of small
+// (signed steps) can turn cur into after, some of them dropped or stopped
+// by a limit. Anything else was someone else's edit.
+func explained(cur, after, big, nBig, small, nSmall int) bool {
+	expected := cur + big*nBig + small*nSmall
+	if min(cur, expected) <= after && after <= max(cur, expected) {
+		return true
+	}
+	for a := 0; a <= nBig; a++ {
+		for b := 0; b <= nSmall; b++ {
+			if cur+big*a+small*b == after {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reader reads the value under the cursor.
+type reader func(view.View) (int, bool)
+
+// readNote reads a note name ("C-4") under the cursor as its number.
+func readNote(v view.View) (int, bool) {
+	if v.CursorText == nil {
+		return 0, false
+	}
+	return view.NoteNumber(strings.TrimSpace(*v.CursorText))
+}
+
+// nudge is one batch of edit+arrow presses that moves a value toward a target.
+type nudge struct {
+	chords    string // the presses, like "edit+up*2 edit+left*3"
+	nBig      int    // how many big steps (edit+up/down)
+	bigStep   int    // signed size of one big step
+	nSmall    int    // how many small steps (edit+left/right)
+	smallStep int    // signed size of one small step: 1 or -1
+	expect    int    // the value the presses lead to
+}
+
+// planNudge plans the presses from cur toward target: big steps first, then
+// small ones. When the remainder is more than half a big step it is cheaper
+// to overshoot by one big step and come back, if that stays in 00-FF.
+func planNudge(cur, target, big int) nudge {
+	d := target - cur
+	sign := signedStep(d)
+	nBig, remainder := abs(d)/big, abs(d)%big
+	smallStep := sign
+	nSmall := remainder
+	if remainder > big/2 {
+		overshoot := cur + (nBig+1)*big*sign
+		if overshoot >= 0 && overshoot <= 0xFF {
+			nBig++
+			nSmall = big - remainder
+			smallStep = -sign
+		}
+	}
+	up, right, left := "up", "right", "left"
+	if sign < 0 {
+		up, right, left = "down", "left", "right"
+	}
+	smallDir := right
+	if smallStep != sign {
+		smallDir = left
+	}
+	var moves []string
+	if nBig > 0 {
+		moves = append(moves, fmt.Sprintf("edit+%s*%d", up, nBig))
+	}
+	if nSmall > 0 {
+		moves = append(moves, fmt.Sprintf("edit+%s*%d", smallDir, nSmall))
+	}
+	return nudge{
+		chords:    strings.Join(moves, " "),
+		nBig:      nBig,
+		bigStep:   big * sign,
+		nSmall:    nSmall,
+		smallStep: smallStep,
+		expect:    cur + big*sign*nBig + smallStep*nSmall,
+	}
+}
+
+// adjust changes the value under the cursor to target with edit+arrows.
+// Every batch of presses is checked: the new value must be one the presses
+// can produce (some may be dropped). Anything else means the user changed
+// it meanwhile: Interference.
+func (e *Editor) adjust(read reader, target, big int, note bool) (view.View, error) {
+	v := e.View()
+	format := func(n int) string { return fmt.Sprintf("%02X", n) }
+	if note {
+		format = view.NoteName
+	}
+	probed := false
+	var err error
+	for range 7 {
+		cur, ok := read(v)
+		if !ok {
+			return v, errorf("no value under the cursor (%s)", v.Summary())
+		}
+		d := target - cur
+		if d == 0 {
+			return v, nil
+		}
+		if cur == 0 && !probed && e.prof.Firmware.Edit.ProbeEmptyZero {
+			// "00" may be an empty cell (chain and table transposes): there
+			// the first press inserts the last value used, plus the step.
+			probed = true
+			if v, err = e.editPress("edit+right", "setting it to "+format(target), nil); err != nil {
+				return v, err
+			}
+			continue
+		}
+		p := planNudge(cur, target, big)
+		before := cur
+		chk := func(_, _ string) string {
+			got, ok := read(e.View())
+			switch {
+			case !ok:
+				return "the value disappeared"
+			case got == p.expect:
+				return ""
+			case explained(before, got, p.bigStep, p.nBig, p.smallStep, p.nSmall):
+				return "dropped"
+			}
+			return fmt.Sprintf("went from %s to %s, omm8's presses lead to %s", format(before), format(got), format(p.expect))
+		}
+		if v, err = e.editPress(p.chords, "setting it to "+format(target), chk); err != nil {
+			return v, err
+		}
+		if now, _ := read(v); now == before {
+			return v, errorf("value stuck at %s (limit?) aiming for %s", format(before), format(target))
+		}
+	}
+	return v, errorf("could not set value to %s (%s)", format(target), v.Summary())
+}
+
+// setHex sets the hex cell under the cursor; nil clears it. big is the
+// edit+up/down step, 0 for the column's own (16, or 12 on transposes).
+func (e *Editor) setHex(value *int, big int) (view.View, error) {
+	v := e.View()
+	_, has := cursorHex(v)
+	var err error
+	if value == nil {
+		if has {
+			return e.editPress("edit+option", "clearing it", nowEmpty)
+		}
+		return v, nil
+	}
+	if !has {
+		if v, err = e.editPress("edit", "inserting a value", nowFilled); err != nil { // the last value used
+			return v, err
+		}
+	}
+	if big == 0 {
+		big = e.prof.Firmware.Edit.BigStep
+		if v.CursorColumn != nil && *v.CursorColumn == "transpose" {
+			big = e.prof.Firmware.Edit.TransposeStep
+		}
+	}
+	return e.adjust(cursorHex, *value, big, false)
+}
+
+// hexArg reads an optional hex argument: nil leaves alone, "" clears.
+func hexArg(s string) (*int, error) {
+	if s == "" {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(s), 16, 0)
+	if err != nil {
+		return nil, errorf("%q is not hex", s)
+	}
+	if n < 0 || n > 0xFF {
+		return nil, errorf("%q is out of range (00-FF)", s)
+	}
+	v := int(n)
+	return &v, nil
+}
+
+// setNote sets the note under the cursor: "C-4", "OFF", or "" to clear.
+func (e *Editor) setNote(note string) (view.View, error) {
+	v := e.View()
+	text := ""
+	if v.CursorText != nil {
+		text = strings.TrimSpace(*v.CursorText)
+	}
+	var err error
+	if note == "" {
+		if text != "" && text != "---" {
+			return e.editPress("edit+option", "clearing it", nowEmpty)
+		}
+		return v, nil
+	}
+	if strings.ToUpper(note) == "OFF" {
+		if text == "OFF" {
+			return v, nil
+		}
+		if text != "" && text != "---" {
+			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+				return v, err
+			}
+		}
+		// edit+option on an empty note writes a note-off.
+		return e.editPress("edit+option", "writing a note-off", func(_, after string) string {
+			if after == "OFF" {
+				return ""
+			}
+			return fmt.Sprintf("shows %s, not OFF", quote(after))
+		})
+	}
+	target, ok := view.NoteNumber(strings.ToUpper(note))
+	if !ok {
+		return v, errorf("bad note %q (expected like C-4, C#4, OFF)", note)
+	}
+	if _, ok := view.NoteNumber(text); !ok {
+		if text == "OFF" {
+			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+				return v, err
+			}
+		}
+		if v, err = e.editPress("edit", "inserting a note", nowFilled); err != nil {
+			return v, err
+		}
+	}
+	return e.adjust(readNote, target, 12, true)
+}
+
+var hex2 = regexp.MustCompile(`^[0-9A-F]{2}$`)
+
+// SetParam sets a parameter of the screen: hex values ("3F") numerically,
+// anything else ("WAVSYNTH", "ON") by stepping until the screen shows it.
+func (e *Editor) SetParam(label, value string) (view.View, error) {
+	// A name is typed character by character with a picker: stepping it
+	// like a value would write stray characters.
+	if slices.Contains(e.layout().TextParams, label) {
+		return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", label)
+	}
+	if v, err := e.MoveToParam(label); err != nil {
+		return v, err
+	}
+	target := strings.ToUpper(strings.TrimSpace(value))
+	if hex2.MatchString(target) {
+		n, _ := strconv.ParseInt(target, 16, 0)
+		return e.adjust(func(v view.View) (int, bool) {
+			if v.CursorText == nil || len(*v.CursorText) < 2 {
+				return 0, false
+			}
+			return hex((*v.CursorText)[:2])
+		}, int(n), e.prof.Firmware.Edit.BigStep, false)
+	}
+	return e.cycleTo(label, target)
+}
+
+var numberedName = regexp.MustCompile(`^[0-9A-F]{2}\S`)
+
+// cycleTo steps a named value with edit+right (to the end of the list),
+// then edit+left, until it reads target.
+func (e *Editor) cycleTo(label, target string) (view.View, error) {
+	shown := func() string { return strings.ToUpper(e.params()[label].Value) }
+	matches := func(text string) bool {
+		// "01LOWPASS", "03SQUARE SOFT", "HYPERSYN" (HYPERSYNTH cut short)
+		name := text
+		if numberedName.MatchString(text) {
+			name = strings.TrimSpace(text[2:])
+		}
+		return name == target || text == target || len(name) >= 6 && strings.HasPrefix(target, name)
+	}
+	v := e.View()
+	var seen []string
+	var err error
+	for _, dir := range []string{"right", "left"} {
+		for range 40 {
+			text := shown()
+			if matches(text) {
+				return v, nil
+			}
+			if !slices.Contains(seen, text) {
+				seen = append(seen, text)
+			}
+			if v, err = e.editPress("edit+"+dir, "choosing "+target, nil); err != nil {
+				return v, err
+			}
+			deadline := time.Now().Add(300 * time.Millisecond)
+			for shown() == text && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+				v = e.View()
+			}
+			if shown() == text {
+				break // the end of the list this way
+			}
+		}
+	}
+	return v, errorf("%s never showed %q; saw %s", label, target, strings.Join(seen, ", "))
+}
+
+// setFX sets effect slot 1-3 of a phrase or table row: a command and a hex
+// value; command "" clears the slot.
+func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) {
+	// Check the value before touching the M8, so a typo changes nothing.
+	n, perr := strconv.ParseInt(strings.TrimSpace(value), 16, 0)
+	if command != "" && perr != nil {
+		return e.View(), errorf("effect value %q is not hex", value)
+	}
+	col := fmt.Sprintf("fx%d", slot)
+	v, err := e.MoveCursor(&row, col)
+	if err != nil {
+		return v, err
+	}
+	command = strings.ToUpper(strings.TrimSpace(command))
+	text := "---"
+	if v.CursorText != nil {
+		text = *v.CursorText
+	}
+	if command == "" {
+		if text != "---" {
+			return e.editPress("edit+option", "clearing it", nowEmpty)
+		}
+		return v, nil
+	}
+	if text == "---" {
+		// EDIT inserts the last command used. When the step's instrument
+		// doesn't offer it, nothing is inserted: the picker (which opens on
+		// an empty cell too) chooses instead.
+		if v, err = e.editPress("edit", "inserting a command", nowFilled); err != nil {
+			w := e.View()
+			if !IsInterference(err) || e.at == nil || w.Position() != *e.at || w.CursorText == nil ||
+				strings.TrimSpace(*w.CursorText) != "---" {
+				return v, err
+			}
+		}
+	}
+	if v, err = e.pickCommand(command); err != nil {
+		return v, err
+	}
+	if _, err = e.MoveCursor(&row, col+"_value"); err != nil {
+		return v, err
+	}
+	return e.adjust(cursorHex, int(n), e.prof.Firmware.Edit.BigStep, false)
+}

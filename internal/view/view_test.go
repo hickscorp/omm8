@@ -1,0 +1,82 @@
+package view_test
+
+import (
+	"testing"
+
+	"omm8/internal/golden"
+	"omm8/internal/profile"
+	"omm8/internal/raster"
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+func TestNoteName(t *testing.T) {
+	for n, want := range map[int]string{0: "C-0", 48: "C-4", 49: "C#4", 127: "G-A", -1: ""} {
+		if got := view.NoteName(n); got != want {
+			t.Errorf("NoteName(%d) = %q, want %q", n, got, want)
+		}
+		if n >= 0 {
+			if back, ok := view.NoteNumber(want); !ok || back != n {
+				t.Errorf("NoteNumber(%q) = %d, %v", want, back, ok)
+			}
+		}
+	}
+}
+
+func TestLayoutWithoutGridRows(t *testing.T) {
+	// A layout without grid rows reads no rows from a real song screen,
+	// and does not panic.
+	paths, err := golden.Recordings("../../testdata/recordings")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no recordings: %v", err)
+	}
+	lay := profile.Fallback().Firmware.Layout
+	lay.GridRows = 0
+	songs := 0
+	_, _, err = golden.Replay(paths[0], func(f golden.Frame, s *raster.Screen) {
+		if view.Parse(s).Kind != "song" {
+			return
+		}
+		songs++
+		if v := view.ParseWith(s, &lay); len(v.Rows) != 0 {
+			t.Fatalf("record %d: rows %v", f.Record, v.Rows)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if songs == 0 {
+		t.Fatalf("no song screen in %s", paths[0])
+	}
+}
+
+func TestValueWordsInTheLabelsColour(t *testing.T) {
+	// SHAPE 00PULSE 12%: the M8 draws PULSE in the labels' colour, touching
+	// 00. It belongs to the value, not a label of its own.
+	p := profile.Fallback()
+	s := raster.NewScreen(raster.ConfigFor(p))
+	cell := p.Hardware.Fonts[0].Cell
+	label, value := wire.Color{R: 0x60, G: 0x60, B: 0xFF}, wire.Color{R: 0xFF, G: 0xFF, B: 0xFF}
+	draw := func(row, col int, text string, fg wire.Color) {
+		for i, ch := range []byte(text) {
+			s.Apply(wire.DrawChar{Char: ch, X: (col + i) * cell.X, Y: row * cell.Y, FG: fg})
+		}
+	}
+	for i, l := range []string{"TYPE", "SHAPE", "SIZE", "MULT", "WARP"} {
+		draw(5+2*i, 1, l, label)
+	}
+	draw(5, 9, "WAVSYNTH", value)
+	draw(7, 9, "00", value)
+	draw(7, 11, "PULSE", label)
+	draw(7, 17, "12%", value)
+	draw(9, 9, "20", value)
+	draw(11, 9, "00", value)
+	draw(13, 9, "00", value)
+	params := view.ParamLayout(s, &p.Firmware.Layout)
+	if got := params["SHAPE"].Value; got != "00PULSE 12%" {
+		t.Errorf("SHAPE %q", got)
+	}
+	if _, ok := params["PULSE"]; ok {
+		t.Errorf("PULSE read as a label: %v", params)
+	}
+}

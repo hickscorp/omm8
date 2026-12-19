@@ -1,0 +1,89 @@
+// Command omm8 lets an AI agent program and play a Dirtywave M8 over USB,
+// while a person plays the same M8.
+//
+// The commands are described in md/cli.md, the code in md/architecture.md.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+// version is set at build time with -ldflags "-X main.version=...", from
+// git describe (see the Makefile). "dev" marks a binary built without the
+// Makefile, such as by go run. omm8 reports it as a semantic version: see
+// appVersion.
+var version = "dev"
+
+const usage = `usage: omm8 COMMAND [ARGS]
+
+commands:
+  detect        list USB serial devices, marking the M8
+  screen [--port P]
+                the M8's screen as text
+  press [--each] [--force] [--record F] [--port P] CHORDS...
+                press chords ('shift+right down*4 edit+up~'), with the safety
+                guard, then print the screen (after each chord with --each)
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK]
+                the MCP server on stdin and stdout (tools: md/mcp-tools.md);
+                it connects to the M8 on the first tool call. --ui also
+                serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
+                a pseudo-terminal that behaves like the M8, linked from LINK
+  bridge [--listen ADDR] [--pty LINK] [--port P] [--record F]
+                the player's way in without an agent: the web UI (default
+                http://127.0.0.1:8008) and, with --pty, m8c
+  call TOOL JSON [TOOL JSON]... | call - | call --fifo F
+                MCP tool calls through omm8 serve (or OMM8_SERVER) in one
+                session: those given, or one "TOOL JSON" line at a time from
+                stdin, or from the FIFO F until "quit"
+  replay [--steps] [-v] FILE
+                what a recording shows: the M8, its profile, the screen at
+                the end (or before each press with --steps), and its packets
+  version       the version, as "omm8 X.Y.Z"
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	// Ctrl+C cancels: presses stop between two chords and the buttons are
+	// released on the way out.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	args, out := os.Args[2:], os.Stdout
+	var err error
+	switch os.Args[1] {
+	case "detect":
+		err = detect(ctx, args, out)
+	case "screen":
+		err = screen(ctx, args, out)
+	case "press":
+		err = press(ctx, args, out)
+	case "serve":
+		err = serve(ctx, args)
+	case "bridge":
+		err = bridge(ctx, args)
+	case "call":
+		err = call(ctx, args, out)
+	case "replay":
+		err = replay(args, out)
+	case "version", "--version":
+		fmt.Fprintln(out, "omm8", appVersion())
+		return
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "omm8: unknown command %q\n%s", os.Args[1], usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "omm8:", err)
+		stop()
+		os.Exit(1)
+	}
+}

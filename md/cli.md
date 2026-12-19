@@ -1,0 +1,72 @@
+# Command line
+
+The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call` and `version`.
+
+```sh
+omm8 detect                        # find the M8
+omm8 screen                        # print the screen as text
+omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
+omm8 replay F [--steps] [-v]       # rebuild screens from a recording, with statistics
+omm8 serve [--record F] [--ui ADDR] [--pty LINK]   # MCP server on stdio; web UI; m8c's device
+omm8 bridge [--listen ADDR] [--pty LINK]          # the same without an agent (UI on 127.0.0.1:8008)
+omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
+omm8 version                       # the version, such as "omm8 0.1.0" (md/releases.md)
+```
+
+## The web UI
+
+`omm8 bridge` (or `omm8 serve --ui 127.0.0.1:8008` next to an agent) shows the M8's screen in the browser, takes the player's buttons, and shows omm8's side: whose turn it is, the last action with its receipts, and the changes seen, with who made them.
+
+| M8 button | Keyboard   | Gamepad (standard mapping) |
+| --------- | ---------- | -------------------------- |
+| Arrows    | arrow keys | d-pad                      |
+| SHIFT     | Shift      | Select                     |
+| PLAY      | Space      | Start                      |
+| OPTION    | Z          | B                          |
+| EDIT      | X          | A                          |
+
+The buttons under the screen work with a mouse or a touch screen. Presses made in the UI are the player's: omm8 sees them as they happen, rather than guessing from the screen, and takes turns with them like presses on the device. They skip the safety guard, as the device's own buttons do.
+
+The **Tools** card under the screen runs omm8's MCP tools ([mcp-tools.md](mcp-tools.md)) the way an agent calls them: through an MCP client connected to the same server, so a call takes turns with the player, returns receipts and meets the safety guard like an agent's. Pick a tool, fill in the form built from its input schema (arrays such as a phrase's `steps` are JSON), and Run, or Ctrl+Enter. "Arguments as JSON" shows and edits the whole call. Each tool's last arguments are kept in the browser, and `#tool=m8_read` in the address opens a tool. Keys typed in the form stay in it: they don't press the M8's buttons.
+
+On a loopback address (the default), the UI answers only requests that name a loopback host, and button presses need the UI's own header, so other web pages can't press buttons. Listening on another address (`--listen 0.0.0.0:8008`, to play from a phone) lets anyone on that network press the M8's buttons. `/#shot` loads the screen and the tools before the page finishes loading, for headless screenshots (`firefox --headless --screenshot`).
+
+## m8c
+
+Only one program can hold the M8's serial port. With `--pty LINK` (for example `--pty ~/m8c-tty`), omm8 keeps the port and creates a pseudo-terminal that behaves like the M8, linked from `LINK`. m8c opened on that device gets the M8's display stream, and its buttons and keyjazz reach the M8 through omm8, as the player's presses. omm8 answers m8c's handshake itself, so m8c quitting doesn't end omm8's session.
+
+m8c has to be told to open that device rather than search for the M8 by its USB ID. This was checked with a stand-in for m8c on the Model:02, not yet with m8c itself.
+
+## Chords
+
+A chord is one button or several joined with `+` (`shift`, `edit`, `option`, `play`, `up`, `down`, `left`, `right`), optionally followed by `*N` to repeat it (modifiers stay down in between, so `edit*2` is a double tap). A chord ending in `~` keeps its modifiers down for the chords after it, until one without `~`: `edit+down~ right` opens a picker that exists only while EDIT is held, moves right in it with EDIT still down, then lets go of everything.
+
+Example output:
+
+```
+   0         1         2         3
+   0123456789012345678901234567890123456789
+ 3  PHRASE 00
+ 5    N   V  I  FX1   FX2   FX3      T>120
+ 6 <0 C-4 64 00 ---00 ---00 ---00
+ 7  1 --- -- -- ---00 ---00 ---00    1 ---
+...
+20  E --- -- -- ---00 ---00 ---00    SCPIT
+cursor: row 6 col 3-5 'C-4'
+accent: r3c1 'PHRASE', r3c8 '00', r5c3 'N', r6c1 '0', r7c34 '1', r20c36 'P'
+```
+
+For development, `omm8 press --each --record F` presses chords, prints the screen after each and records the session, and `omm8 call` calls the MCP tools through a real MCP client, as an agent does ([MCP calls](#mcp-calls)).
+
+## MCP calls
+
+`omm8 call` starts `omm8 serve` (or the command in `OMM8_SERVER`) and calls its tools through a real MCP client, in one session: one connection to the M8, and omm8's model of the song kept between calls. Each result is printed between `=== TOOL JSON (seconds)` and `=== end`.
+
+```sh
+omm8 call m8_state '{}' m8_read '{"what": "song"}'   # the calls given
+omm8 call - < calls.txt                               # one "TOOL JSON" line at a time from stdin
+omm8 call --fifo mcp.fifo > out.txt &                  # from a FIFO, until a "quit" line
+echo 'm8_screen {}' > mcp.fifo                          # one call through it; the answer goes to out.txt
+```
+
+The FIFO form keeps the session open between calls from other shells, so a prompt the M8 shows stays answerable.

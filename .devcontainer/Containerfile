@@ -1,0 +1,58 @@
+# Development image for omm8: Go and editor tooling, on Debian.
+#
+# Go is managed by ASDF, so `.tool-versions` is the single source of truth (See `post-create`). Go and the
+# tools installed with it (gopls, goimports, dlv: `go install`, pinned in `post-create`) live in the
+# `asdf` volume, not in this image. To bump Go, update `.tool-versions`, go.mod and CI's image
+# (`.forgejo/workflows/ci.yml`, which checks that they agree), then run `asdf install` and
+# `.devcontainer/post-create`.
+FROM docker.io/library/debian:13-slim
+
+# Sets WORKDIR so that shells open directly in the workspace.
+ARG WORKSPACE_FOLDER
+
+ARG ASDF_VERSION=v0.20.2
+
+# Build tools, and what omm8's scripts use.
+# - shellcheck: lints tools/*.sh. The editor extension uses this binary too (See `devcontainer.json`).
+# - file: checks that bin/omm8 is statically linked.
+# - gcc, libc6-dev: cgo, which the race detector needs (`make race`). The binary itself is built without.
+# - unzip, libarchive-tools (bsdtar), poppler-utils (pdftotext): `tools/fetch.sh` (firmware, tycmd, manual).
+# - alsa-utils: `amidi -l`, to see the M8's MIDI port.
+# - pulseaudio-utils (parecord, pactl), ffmpeg: the audio helpers (`tools/dev/record_m8.sh`, `audiostats`),
+#   through the host's PipeWire (See `compose.yml`).
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        sudo ca-certificates curl git make \
+        openssh-client \
+        shellcheck file gcc libc6-dev \
+        unzip libarchive-tools poppler-utils alsa-utils pulseaudio-utils ffmpeg \
+        procps less jq tree ripgrep fd-find tmux && \
+    ln -s /usr/bin/fdfind /usr/local/bin/fd && \
+    rm -rf /var/lib/apt/lists/*
+
+# ASDF ships as a single binary.
+RUN curl -fsSL "https://github.com/asdf-vm/asdf/releases/download/${ASDF_VERSION}/asdf-${ASDF_VERSION}-linux-$(dpkg --print-architecture).tar.gz" | \
+    tar -xz -C /usr/local/bin asdf
+
+# The host user is mapped onto `dev` (uid 1000, See `userns_mode` in `compose.yml`), so files created in
+# the bind-mounted workspace belong to the host user, and the M8's device nodes, which the udev rule
+# opens to the host user, open to `dev` too.
+# The home folders are created here, owned by `dev`. Otherwise the runtime creates them root-owned
+# when it bind-mounts into them (See `compose.local.example.yml`), and `dev` can't create folders in them,
+# such as the ones tools keep under `~/.local/lib`, `~/.local/share` and `~/.local/state`.
+RUN groupadd --gid 1000 dev && \
+    useradd --uid 1000 --gid dev --shell /bin/bash --create-home dev && \
+    install -d -o dev -g dev /home/dev/.asdf /home/dev/.local /home/dev/.local/bin /home/dev/.local/lib \
+        /home/dev/.local/share /home/dev/.local/state /home/dev/.config /home/dev/.cache && \
+    echo "dev ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev && \
+    chmod 0440 /etc/sudoers.d/dev
+
+# Go never downloads a different toolchain behind our back. If go.mod ever asks for a newer Go than
+# `.tool-versions`, the build fails clearly instead.
+# The workspace's `bin/` comes first on PATH, so `omm8` in the container is the latest `make build`.
+ENV ASDF_DATA_DIR=/home/dev/.asdf \
+    GOTOOLCHAIN=local \
+    PATH=${WORKSPACE_FOLDER}/bin:/home/dev/.asdf/shims:/home/dev/.local/bin:$PATH
+
+USER dev
+WORKDIR ${WORKSPACE_FOLDER}

@@ -1,0 +1,44 @@
+{
+  "name": "omm8",
+  // `compose.local.yml` is a gitignored, per-developer override (See `compose.local.example.yml`).
+  "dockerComposeFile": ["compose.yml", "compose.local.yml"],
+  // The service in the compose stack that should be used as the container.
+  "service": "dev",
+  "remoteUser": "dev",
+  "containerUser": "dev",
+  // For now, we don't want to stop the stack when we exit VS Code.
+  // "shutdownAction": "stopCompose",
+  "workspaceFolder": "/workspaces/omm8",
+  // The uid mapping is handled by `userns_mode` in `compose.yml`.
+  "updateRemoteUserUID": false,
+  // Runs on the host. Makes sure the local override exists, as compose refuses missing files.
+  "initializeCommand": "test -f .devcontainer/compose.local.yml || printf 'services:\\n  dev: {}\\n' > .devcontainer/compose.local.yml",
+  "postCreateCommand": ".devcontainer/post-create",
+  // Every start: links the M8's device nodes from the host (See `compose.yml`).
+  "postStartCommand": ".devcontainer/post-start",
+  // The web UI (`omm8 bridge`, or `omm8 serve --ui 127.0.0.1:8008`).
+  "forwardPorts": [8008],
+  "portsAttributes": { "8008": { "label": "omm8 web UI", "onAutoForward": "silent" } },
+
+  "customizations": {
+    "vscode": {
+      "settings": {
+        // The tools come from ASDF's shims, pinned in `post-create`. The Go extension shouldn't fetch its own.
+        "go.toolsManagement.autoUpdate": false,
+        "go.toolsManagement.checkForUpdates": "off",
+        "go.formatTool": "goimports",
+        "[go]": { "editor.formatOnSave": true },
+        // The image's shellcheck, so the editor and the command line agree.
+        "shellcheck.executablePath": "/usr/bin/shellcheck"
+      },
+      "extensions": [
+        "golang.go",
+        "timonwong.shellcheck",
+        "esbenp.prettier-vscode",
+        "takumii.markdowntable",
+        "streetsidesoftware.code-spell-checker",
+        "anthropic.claude-code"
+      ]
+    }
+  }
+}

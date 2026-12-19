@@ -1,0 +1,528 @@
+// omm8's web UI: the M8's screen, the player's buttons, omm8's side.
+"use strict";
+
+const BUTTONS = { left: 1 << 7, up: 1 << 6, down: 1 << 5, shift: 1 << 4, play: 1 << 3, right: 1 << 2, option: 1 << 1, edit: 1 << 0 };
+const KEYS = { ArrowLeft: "left", ArrowUp: "up", ArrowDown: "down", ArrowRight: "right", ShiftLeft: "shift", ShiftRight: "shift", Space: "play", KeyZ: "option", KeyX: "edit" };
+// The standard gamepad mapping: d-pad 12-15, A edit, B option, select shift, start play.
+const PAD = { 12: "up", 13: "down", 14: "left", 15: "right", 0: "edit", 1: "option", 8: "shift", 9: "play" };
+
+const $ = (id) => document.getElementById(id);
+// HASH is the address's options: #shot, #tool=NAME, or both (#shot&tool=m8_read).
+const HASH = new URLSearchParams(location.hash.slice(1));
+const canvas = $("screen");
+const ctx = canvas.getContext("2d");
+
+// -- the screen --------------------------------------------------------------------
+
+let last = null; // the last frame, redrawn on resize
+
+// MAX_SCALE is the screen's largest scale: a 480x320 screen is at most
+// 960x640 CSS pixels.
+const MAX_SCALE = 2;
+
+// NARROW is ui.css's breakpoint: below it, the side column goes under the
+// screen.
+const NARROW = window.matchMedia("(max-width: 899px)");
+
+// fit is the screen's CSS scale: all the room it has, leaving room for the
+// side column when the window is wide. 62px are the page's padding (2 x 20)
+// and the screen card's padding and border (2 x 11). clientWidth leaves out
+// the scrollbar.
+function fit(w) {
+  const width = document.documentElement.clientWidth;
+  const side = NARROW.matches ? 0 : 360;
+  const room = (width - 62 - side) / w;
+  return Math.max(0.5, Math.min(MAX_SCALE, room));
+}
+
+function draw(f) {
+  last = f;
+  const [w, h] = f.size;
+  const css = fit(w);
+  const k = css * (window.devicePixelRatio || 1); // canvas pixels per M8 pixel
+  if (canvas.width !== Math.round(w * k)) {
+    canvas.width = Math.round(w * k);
+    canvas.height = Math.round(h * k);
+  }
+  canvas.style.width = `${w * css}px`;
+  canvas.style.height = `${h * css}px`;
+  const [cw, ch] = f.cell[0] ? f.cell : [8, 10];
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.fillStyle = f.bg;
+  ctx.fillRect(0, 0, w, h);
+  for (const [x, y, rw, rh, color] of f.rects) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, rw, rh);
+  }
+  if (f.wave) {
+    ctx.fillStyle = f.wave.color;
+    const x0 = w - f.wave.ys.length;
+    f.wave.ys.forEach((y, i) => ctx.fillRect(x0 + i, y, 1, 1));
+  }
+  // The M8's font is wide: stretch a monospace font to fill each cell.
+  ctx.font = `600 ${ch - 1}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
+  ctx.textBaseline = "top";
+  ctx.textAlign = "center";
+  const sx = (cw * 0.82) / ctx.measureText("M").width;
+  for (const [x, y, c, fg, bg] of f.chars) {
+    if (bg) {
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, cw, ch);
+    }
+    ctx.setTransform(k * sx, 0, 0, k, k * (x + cw / 2), k * (y + 1));
+    ctx.fillStyle = fg;
+    ctx.fillText(c, 0, 0);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  $("profile").textContent = f.profile;
+  $("profile").className = f.notes && f.notes.length ? "chip warn" : "chip pink";
+  $("profile").title = (f.notes || []).join("\n");
+}
+
+function connect() {
+  const es = new EventSource("screen");
+  es.addEventListener("frame", (e) => {
+    online(true);
+    draw(JSON.parse(e.data));
+  });
+  es.addEventListener("offline", (e) => online(false, JSON.parse(e.data)));
+  es.onerror = () => online(false, "no omm8");
+}
+
+function online(ok, why) {
+  $("dot").className = ok ? "dot ok" : "dot";
+  $("conn").textContent = ok ? "connected" : why || "offline";
+}
+
+// -- buttons -------------------------------------------------------------------------
+
+const held = new Set(); // the buttons that are down now
+let sent = -1; // the last state sent, so a repeat is not sent twice
+let sending = Promise.resolve(); // the POSTs, one after the other
+
+// send posts the buttons that are held, as one byte. The posts are chained
+// so a release can't overtake the press before it.
+function send() {
+  let b = 0;
+  for (const name of held) b |= BUTTONS[name];
+  if (b === sent) return;
+  sent = b;
+  for (const el of document.querySelectorAll("[data-b]")) el.classList.toggle("down", held.has(el.dataset.b));
+  post(b);
+}
+
+// post sends a button state. keepalive lets a release leave a closing page.
+function post(b) {
+  const go = () =>
+    fetch("buttons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-OMM8": "1" },
+      body: JSON.stringify({ b }),
+      keepalive: true,
+    });
+  sending = sending.then(go).catch(() => {
+    sent = -1; // not delivered: the next change is sent even if it looks the same
+  });
+}
+
+// While buttons are held, say so again every second: omm8 lets go of them
+// when the page stops saying so (a closed tab, a lost network).
+setInterval(() => {
+  if (sent > 0) post(sent);
+}, 1000);
+
+function press(name, down) {
+  if (down) held.add(name);
+  else held.delete(name);
+  send();
+}
+
+// typing is true when a key goes to a form field (the tools card), not to
+// the M8.
+function typing(e) {
+  return e.target instanceof Element && e.target.closest("input, textarea, select") !== null;
+}
+
+addEventListener("keydown", (e) => {
+  const name = KEYS[e.code];
+  if (!name || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+  e.preventDefault();
+  if (!e.repeat) press(name, true);
+});
+addEventListener("keyup", (e) => {
+  const name = KEYS[e.code];
+  if (name) press(name, false);
+});
+// Let go when the page loses focus, is hidden or closes.
+function letGo() {
+  held.clear();
+  send();
+}
+addEventListener("blur", letGo);
+addEventListener("pagehide", letGo);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) letGo();
+});
+
+for (const el of document.querySelectorAll("[data-b]")) {
+  el.addEventListener("pointerdown", (e) => {
+    el.setPointerCapture(e.pointerId);
+    press(el.dataset.b, true);
+  });
+  for (const ev of ["pointerup", "pointercancel"]) el.addEventListener(ev, () => press(el.dataset.b, false));
+}
+
+const padHeld = new Set();
+
+function pollPads() {
+  const now = new Set();
+  for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
+    if (!pad) continue;
+    for (const [i, name] of Object.entries(PAD)) if (pad.buttons[i] && pad.buttons[i].pressed) now.add(name);
+  }
+  let changed = false;
+  for (const name of now) if (!padHeld.has(name)) { padHeld.add(name); held.add(name); changed = true; }
+  for (const name of [...padHeld]) if (!now.has(name)) { padHeld.delete(name); held.delete(name); changed = true; }
+  if (changed) send();
+  requestAnimationFrame(pollPads);
+}
+
+addEventListener("gamepadconnected", (e) => ($("hint").textContent = `gamepad: ${e.gamepad.id}`));
+
+// -- omm8's side ----------------------------------------------------------------------
+
+function item(cell, before, after, right, chipClass) {
+  const li = document.createElement("li");
+  const c = document.createElement("span");
+  c.className = "cell";
+  c.textContent = cell;
+  const v = document.createElement("span");
+  v.className = "vals";
+  v.append(before || "--");
+  const arrow = document.createElement("span");
+  arrow.className = "arrow";
+  arrow.textContent = "→";
+  v.append(arrow, after || "--");
+  li.append(c, v);
+  if (right !== undefined) {
+    const r = document.createElement("span");
+    r.className = chipClass ? `chip ${chipClass}` : "ago";
+    r.textContent = right;
+    li.append(r);
+  }
+  return li;
+}
+
+function fill(ul, items, empty) {
+  ul.replaceChildren(...(items.length ? items : [Object.assign(document.createElement("li"), { className: "empty", textContent: empty })]));
+}
+
+const STATUS = { ok: "ok", BUSY: "warn", STOPPED: "warn", FAILED: "bad" };
+
+function show(st) {
+  // Whose turn it is: omm8 while it acts, the player until they have left
+  // the buttons alone for as long as omm8 waits before a write.
+  const playerBusy = st.player_ago !== null && st.player_ago < st.player_idle;
+  let turn = "free";
+  if (st.acting) {
+    turn = "omm8";
+  } else if (playerBusy) {
+    turn = "player";
+  }
+  $("turn").textContent = turn;
+  $("turn").style.color = st.acting ? "var(--accent)" : "";
+  $("player").textContent = st.player_ago === null ? "–" : `${st.player_ago} s ago`;
+  $("player").title = st.player_did || "";
+  $("view").textContent = st.view || st.error || "–";
+  if (st.last) {
+    $("last-status").textContent = `${st.last.status} · ${st.last.ago} s ago`;
+    $("last-status").className = `chip ${STATUS[st.last.status] || ""}`;
+    $("last-reason").textContent = st.last.reason || "";
+    fill($("receipts"), st.last.receipts.map((r) => item(r.cell, r.before, r.after)), "nothing written");
+  }
+  fill($("changes"), st.changes.map((c) => item(c.cell, c.before, c.after, c.source, c.source === "user" ? "pink" : "")), "nothing yet");
+}
+
+async function refresh() {
+  try {
+    show(await (await fetch("state")).json());
+  } catch {
+    // omm8 is gone: the screen's status says so
+  }
+  setTimeout(refresh, 500);
+}
+
+// -- the tools card: omm8's MCP tools, run as an agent calls them -------------------
+//
+// The server runs them through an MCP client of its own, so a call here takes
+// turns with the player, returns receipts and meets the safety guard, exactly
+// like an agent's. The form is built from each tool's input schema; the last
+// arguments of each tool are kept in localStorage.
+
+const tools = {}; // name -> {name, description, input_schema}
+
+// setTools fills the tool picker, and opens the last tool used.
+function setTools(list) {
+  const select = $("tool");
+  for (const tool of list.sort((a, b) => a.name.localeCompare(b.name))) {
+    tools[tool.name] = tool;
+    select.append(new Option(tool.name, tool.name));
+  }
+  // The tool named in the address (#tool=m8_read), else the last one used.
+  const wanted = HASH.get("tool") || localStorage.getItem("omm8.tool");
+  select.value = tools[wanted] ? wanted : "m8_state";
+  setStatus("", "ready");
+  pickTool();
+}
+
+async function loadTools() {
+  try {
+    const res = await fetch("tools");
+    if (!res.ok) throw new Error(await res.text());
+    setTools(await res.json());
+  } catch {
+    setStatus("bad", "no tools");
+  }
+}
+
+function setStatus(chipClass, text) {
+  $("call-status").className = chipClass ? `chip ${chipClass}` : "chip";
+  $("call-status").textContent = text;
+}
+
+// typeOf is a schema property's type. An optional argument's type can be a
+// list such as ["null", "string"]: the type is the one that isn't null.
+function typeOf(prop) {
+  if (Array.isArray(prop.type)) return prop.type.find((t) => t !== "null") || "string";
+  return prop.type || "string";
+}
+
+// example is a placeholder for a JSON argument: an array of objects shows
+// the keys of one item.
+function example(prop) {
+  const item = prop.items || {};
+  if (typeOf(prop) === "array" && item.properties) {
+    const keys = Object.keys(item.properties).map((k) => `"${k}": …`);
+    return `[{${keys.join(", ")}}]`;
+  }
+  return typeOf(prop) === "array" ? "[…]" : "{…}";
+}
+
+// field is the form field of one argument.
+function field(name, prop, required) {
+  const type = typeOf(prop);
+  const label = document.createElement("label");
+  label.className = "field";
+  label.title = prop.description || "";
+  const caption = document.createElement("span");
+  caption.textContent = required ? `${name} *` : name;
+
+  let input;
+  if (prop.enum) {
+    input = document.createElement("select");
+    input.append(new Option("", ""), ...prop.enum.map((v) => new Option(v, v)));
+  } else if (type === "boolean") {
+    input = document.createElement("input");
+    input.type = "checkbox";
+    label.classList.add("check");
+  } else if (type === "array" || type === "object") {
+    input = document.createElement("textarea");
+    input.spellcheck = false;
+    input.placeholder = example(prop);
+    label.classList.add("wide");
+  } else {
+    input = document.createElement("input");
+    input.type = type === "integer" || type === "number" ? "number" : "text";
+    input.placeholder = prop.description ? prop.description.split(/[.(]/)[0] : "";
+  }
+  input.name = name;
+  input.dataset.type = type;
+  input.addEventListener("input", formChanged);
+
+  if (type === "boolean") label.append(input, caption);
+  else label.append(caption, input);
+  return label;
+}
+
+// pickTool shows the chosen tool: its description and its form.
+function pickTool() {
+  const tool = tools[$("tool").value];
+  localStorage.setItem("omm8.tool", tool.name);
+
+  const [first, ...rest] = (tool.description || "").split("\n\n");
+  $("tool-desc-head").textContent = first.replace(/\n/g, " ");
+  $("tool-desc-more").textContent = rest.join("\n\n");
+  $("tool-desc").classList.toggle("short", rest.length === 0);
+  $("tool-desc").open = false;
+
+  const schema = tool.input_schema || {};
+  const required = new Set(schema.required || []);
+  const form = $("tool-form");
+  form.replaceChildren();
+  // Required arguments first, then the optional ones, then the flags
+  // (force, exact...); each group in the schema's order.
+  const rank = ([name, prop]) => {
+    if (required.has(name)) return 0;
+    return typeOf(prop) === "boolean" ? 2 : 1;
+  };
+  const props = Object.entries(schema.properties || {});
+  props.sort((a, b) => rank(a) - rank(b));
+  for (const [name, prop] of props) {
+    form.append(field(name, prop, required.has(name)));
+  }
+  setForm(savedArgs(tool.name));
+  formChanged();
+}
+
+// readField is a field's argument, or undefined when it is left empty.
+// JSON that doesn't parse is sent as text: the tool says what is wrong.
+function readField(input) {
+  const type = input.dataset.type;
+  if (type === "boolean") return input.checked ? true : undefined;
+  const text = input.value.trim();
+  if (text === "") return undefined;
+  if (type === "integer" || type === "number") return Number(text);
+  if (type === "array" || type === "object") {
+    try {
+      input.classList.remove("bad-json");
+      return JSON.parse(text);
+    } catch {
+      input.classList.add("bad-json");
+      return text;
+    }
+  }
+  return text;
+}
+
+function formArgs() {
+  const args = {};
+  for (const input of $("tool-form").elements) {
+    const value = readField(input);
+    if (value !== undefined) args[input.name] = value;
+  }
+  return args;
+}
+
+// setForm puts arguments into the form.
+function setForm(args) {
+  for (const input of $("tool-form").elements) {
+    const value = args[input.name];
+    if (input.dataset.type === "boolean") {
+      input.checked = value === true;
+    } else if (value === undefined) {
+      input.value = "";
+    } else if (typeof value === "object") {
+      input.value = JSON.stringify(value);
+    } else {
+      input.value = String(value);
+    }
+  }
+}
+
+// formChanged keeps the JSON view in step with the form.
+function formChanged() {
+  $("tool-json").value = JSON.stringify(formArgs(), null, 1);
+}
+
+// Closing the JSON view puts what was typed there back into the form.
+$("raw").addEventListener("toggle", () => {
+  if ($("raw").open) return;
+  try {
+    setForm(JSON.parse($("tool-json").value || "{}"));
+    $("tool-json").classList.remove("bad-json");
+  } catch {
+    $("tool-json").classList.add("bad-json");
+  }
+});
+
+function savedArgs(name) {
+  try {
+    return JSON.parse(localStorage.getItem(`omm8.args.${name}`)) || {};
+  } catch {
+    return {};
+  }
+}
+
+// answerStatus is the status an answer starts with, for its chip. Reads
+// (m8_state, m8_docs...) have none.
+function answerStatus(text) {
+  const m = /^(ok|BUSY|STOPPED|FAILED)\b/.exec(text);
+  return m ? m[1] : "done";
+}
+
+// run calls the tool with the form's arguments, or the JSON view's when it
+// is open, and shows the answer as an agent would read it.
+async function run() {
+  const name = $("tool").value;
+  let args;
+  if ($("raw").open) {
+    try {
+      args = JSON.parse($("tool-json").value || "{}");
+    } catch (err) {
+      setStatus("bad", "bad JSON");
+      $("answer").textContent = err.message;
+      return;
+    }
+  } else {
+    args = formArgs();
+  }
+  localStorage.setItem(`omm8.args.${name}`, JSON.stringify(args));
+
+  setStatus("pink", "running…");
+  $("run").disabled = true;
+  try {
+    const res = await fetch("call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-OMM8": "1" },
+      body: JSON.stringify({ tool: name, arguments: args }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const out = await res.json();
+    const status = out.error ? "error" : answerStatus(out.text);
+    const chipClass = out.error ? "bad" : STATUS[status] || "ok";
+    setStatus(chipClass, `${status} · ${out.seconds} s`);
+    $("answer").textContent = out.text;
+  } catch (err) {
+    setStatus("bad", "error");
+    $("answer").textContent = String(err.message || err);
+  } finally {
+    $("run").disabled = false;
+  }
+}
+
+$("tool").addEventListener("change", pickTool);
+$("run").addEventListener("click", run);
+$("tool-form").addEventListener("submit", (e) => {
+  e.preventDefault(); // Enter in a field runs the tool, rather than reloading
+  run();
+});
+// Ctrl+Enter runs the tool from anywhere in the card, the JSON view included.
+document.querySelector(".tools").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    run();
+  }
+});
+
+// #shot: load the screen and state before the page's load event, for
+// headless screenshots (firefox --screenshot), which don't wait.
+function shot() {
+  for (const [url, use] of [["frame", draw], ["state", show], ["tools", setTools]]) {
+    const req = new XMLHttpRequest();
+    req.open("GET", url, false);
+    req.send();
+    if (req.status === 200) use(JSON.parse(req.responseText));
+  }
+  online(true);
+}
+
+addEventListener("resize", () => last && draw(last));
+if (HASH.has("shot")) {
+  shot();
+} else {
+  loadTools();
+}
+connect();
+refresh();
+requestAnimationFrame(pollPads);

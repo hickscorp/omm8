@@ -1,0 +1,89 @@
+package safety
+
+import (
+	"testing"
+
+	"omm8/internal/profile"
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+func TestCheck(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	check := func(v view.View, b wire.Buttons) error { return Check(v, b, 1, &fw) }
+
+	usb := view.View{Kind: "project", CursorText: ptr("USB-DRIVE"), CursorColumn: ptr("SYSTEM")}
+	if check(usb, wire.Edit) == nil {
+		t.Error("EDIT on USB-DRIVE allowed")
+	}
+	if check(usb, wire.Down) != nil {
+		t.Error("a move is refused")
+	}
+	save := view.View{Kind: "project", CursorText: ptr("SAVE"), CursorColumn: ptr("PROJECT")}
+	if check(save, wire.Edit) == nil {
+		t.Error("EDIT on SAVE allowed: it overwrites the saved song")
+	}
+	midi := view.View{Kind: "project", CursorText: ptr("SETTINGS"), CursorColumn: ptr("MIDI")}
+	if check(midi, wire.Edit) != nil {
+		t.Error("MIDI SETTINGS only opens a view")
+	}
+	if check(view.View{Kind: "project"}, wire.Edit) == nil {
+		t.Error("EDIT allowed on the project view with no cursor read")
+	}
+	prompt := view.View{Kind: "unknown", Prompt: ptr("SWITCH TO USB-DRIVE MODE?"), CursorText: ptr("OK")}
+	if check(prompt, wire.Edit) == nil {
+		t.Error("EDIT on OK allowed")
+	}
+	prompt.CursorText = ptr("CANCEL")
+	if check(prompt, wire.Edit) != nil {
+		t.Error("EDIT on CANCEL refused")
+	}
+	if check(prompt, wire.Edit|wire.Option) == nil || Check(prompt, wire.Edit, 2, &fw) == nil {
+		t.Error("only a lone EDIT on CANCEL is allowed on a prompt")
+	}
+	note := view.View{Kind: "phrase", CursorText: ptr("C-4")}
+	if check(note, wire.Edit) != nil || check(note, wire.Edit|wire.Option) != nil || Check(note, wire.Edit, 2, &fw) != nil {
+		t.Error("EDIT, edit+option or a double tap refused on a phrase")
+	}
+}
+
+// Views omm8 doesn't know (a file browser, system settings) refuse every
+// chord with EDIT: there it loads, deletes or changes settings.
+func TestUnknownViews(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	browser := view.View{Kind: "unknown", CursorText: ptr("SONG.M8S")}
+	settings := view.View{Kind: "system", CursorText: ptr("ON")}
+	for _, v := range []view.View{browser, settings} {
+		for _, b := range []wire.Buttons{wire.Edit, wire.Edit | wire.Option, wire.Edit | wire.Right} {
+			if Check(v, b, 1, &fw) == nil {
+				t.Errorf("%s allowed on %s", b, v.Kind)
+			}
+		}
+		if Check(v, wire.Down, 1, &fw) != nil {
+			t.Errorf("a move refused on %s", v.Kind)
+		}
+	}
+}
+
+// edit+option deletes on grid views only, and a repeated lone EDIT (which
+// could confirm what the first opened) is for grids only.
+func TestOptionAndRepeats(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	pool := view.View{Kind: "instrument pool", CursorText: ptr("00")}
+	if Check(pool, wire.Edit|wire.Option, 1, &fw) == nil {
+		t.Error("edit+option allowed on the instrument pool")
+	}
+	project := view.View{Kind: "project", CursorText: ptr("TEMPO"), CursorColumn: ptr("PROJECT")}
+	if Check(project, wire.Edit, 2, &fw) == nil {
+		t.Error("edit*2 allowed on the project view")
+	}
+	if Check(project, wire.Edit|wire.Right, 3, &fw) != nil {
+		t.Error("edit+right*3 refused on the project view")
+	}
+	picker := view.View{Kind: "picker", CursorText: ptr("ARP")}
+	if Check(picker, wire.Edit|wire.Right, 1, &fw) != nil {
+		t.Error("moving in the picker with EDIT held refused")
+	}
+}

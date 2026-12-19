@@ -1,0 +1,24 @@
+# Per-developer overrides, layered last by `devcontainer.json`. Copy to `compose.local.yml` (gitignored)
+# and adjust. Every source listed here must exist on the host, or the container won't start.
+# `${HOME}` is interpolated on the host, so it points at your host home folder.
+services:
+  dev:
+    volumes:
+      # Bash settings. `.profile` is needed too: your `.bashrc` sources it, and Debian's default
+      # `.profile` sources `.bashrc` back, an infinite recursion that kills every shell.
+      - ${HOME}/.profile:/home/dev/.profile:ro
+      - ${HOME}/.bashrc:/home/dev/.bashrc:ro
+      - ${HOME}/.bash_profile:/home/dev/.bash_profile:ro
+      - ${HOME}/.oh-my-bash:/home/dev/.oh-my-bash:ro
+      # The host's `code` launcher, and only that file. Mounting the whole `~/.local/bin` would shadow the
+      # image's binaries, and anything of the host's that points outside the container.
+      - ${HOME}/.local/bin/code:/home/dev/.local/bin/code:ro
+      # Various tooling configs, read-only.
+      - ${HOME}/.gitconfig:/home/dev/.gitconfig:ro
+      - ${HOME}/.tmux.conf:/home/dev/.tmux.conf:ro
+    environment:
+      # The folder VS Code opens in here (`workspaceFolder` in `devcontainer.json`), for `code` launchers that
+      # bring that window up. Set here rather than in `remoteEnv`, so `podman exec` shells get it too.
+      CODE_WORKSPACE: /workspaces/omm8
+      # Oh My Bash writes its cache under `$OSH/cache` by default, which is read-only here.
+      OSH_CACHE_DIR: /home/dev/.cache/oh-my-bash

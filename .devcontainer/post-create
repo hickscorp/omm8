@@ -1,0 +1,44 @@
+#!/bin/bash
+# Runs once, when the devcontainer is created: installs the toolchain and editor tools, and checks that
+# omm8 builds as a static binary.
+set -euo pipefail
+
+cd /workspaces/omm8
+
+# Named volumes can be created root-owned.
+sudo chown dev:dev "$ASDF_DATA_DIR" "$HOME/.cache"
+
+# Install the toolchain from `.tool-versions`. This does nothing when the `asdf` volume already has it.
+# Each line of `.tool-versions` is "<plugin> <version>": add the plugins that asdf doesn't know yet.
+# shellcheck disable=SC2013 # splitting on words is fine: a plugin name has no spaces.
+for plugin in $(cut -d' ' -f1 .tool-versions); do
+  if ! asdf plugin list 2>/dev/null | grep -qx "$plugin"; then
+    asdf plugin add "$plugin"
+  fi
+done
+asdf install
+# The same versions outside the checkout too, for example when running Go from another folder.
+ln -sfn "$PWD/.tool-versions" "$HOME/.tool-versions"
+
+# Editor tooling, pinned, installed into the `asdf` volume with the current Go version. Fast when nothing changed.
+# - gopls: the language server. v0.24+ needs Go 1.27.
+# - goimports: the formatter (`go.formatTool` in `devcontainer.json`).
+# - dlv: the debugger.
+go install golang.org/x/tools/gopls@v0.24.0
+go install golang.org/x/tools/cmd/goimports@v0.53.0
+go install github.com/go-delve/delve/cmd/dlv@v1.27.2
+# asdf runs tools through shims: create the ones for the binaries just installed.
+asdf reshim golang
+
+# Fetch the module dependencies (asdf-golang puts GOPATH in the `asdf` volume), then check that the build works.
+go mod download
+make build
+
+# omm8 must run on any distribution, so it must not depend on the system's libc.
+if ! file bin/omm8 | grep -q 'statically linked'; then
+  echo "post-create: bin/omm8 is not statically linked." >&2
+  exit 1
+fi
+bin/omm8 version
+
+echo "==== Devcontainer ready. \`make build\` puts \`omm8\` (bin/omm8) first on the PATH."

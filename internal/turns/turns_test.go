@@ -1,0 +1,188 @@
+package turns
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"omm8/internal/device"
+	"omm8/internal/editor"
+	"omm8/internal/model"
+	"omm8/internal/observer"
+	"omm8/internal/profile"
+	"omm8/internal/vm8"
+	"omm8/internal/wire"
+)
+
+type rig struct {
+	m8    *vm8.M8
+	conn  *device.Conn
+	obs   *observer.Observer
+	model *model.Model
+}
+
+func (r *rig) Conn(context.Context) (*device.Conn, *observer.Observer, error) {
+	return r.conn, r.obs, nil
+}
+
+func newRig(t *testing.T) (*rig, *Turns) {
+	t.Helper()
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	r := &rig{m8: vm8.New(profile.Fallback())}
+	var err error
+	if r.conn, err = device.New(r.m8, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.conn.Close() })
+	if err := r.conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := r.conn.Profile()
+	r.model = model.New(&p.Firmware.Layout)
+	r.obs = observer.Start(ctx, r.conn, r.model)
+	for r.model.UI().Seen.IsZero() { // omm8 has seen where the user starts
+		if ctx.Err() != nil {
+			t.Fatal("the observer never read the screen")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tu := New(r, r.model)
+	tu.Idle, tu.Wait = 300*time.Millisecond, 400*time.Millisecond
+	return r, tu
+}
+
+// userMoves presses chords on the M8 as the user, and lets omm8 see them.
+func (r *rig) userMoves(chords ...wire.Buttons) {
+	for _, c := range chords {
+		r.m8.UserPress(c)
+		time.Sleep(120 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+}
+
+func TestBusy(t *testing.T) {
+	r, tu := newRig(t)
+	tu.Wait = 0
+	r.userMoves(wire.Down)
+	ran := false
+	res := tu.Do(context.Background(), Options{}, func(*editor.Editor) (any, error) { ran = true; return nil, nil })
+	if res.Status != Busy || ran {
+		t.Fatalf("status %s, ran %v: %s", res.Status, ran, res.Text())
+	}
+	if !strings.HasPrefix(res.Text(), "BUSY: the user is using the M8 (") {
+		t.Fatalf("text: %s", res.Text())
+	}
+	res = tu.Do(context.Background(), Options{Force: true}, func(*editor.Editor) (any, error) { ran = true; return "done", nil })
+	if res.Status != OK || !ran || res.Text() != "ok\ndone" {
+		t.Fatalf("forced: %s", res.Text())
+	}
+}
+
+func TestWriteRestoresCursor(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
+	time.Sleep(tu.Idle)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		return ed.SetSong(map[editor.SongCell]*int{{Row: 0x20, Track: 5}: ptrInt(1)})
+	})
+	if res.Status != OK {
+		t.Fatalf("%s", res.Text())
+	}
+	if r.m8.Song[0x20][4] != 1 {
+		t.Fatalf("song 20 track 5: %d", r.m8.Song[0x20][4])
+	}
+	if !strings.Contains(res.Text(), `written: [{"cell":"song row 20 track 5","before":"--","after":"01"}]`) {
+		t.Fatalf("receipts: %s", res.Text())
+	}
+	v := editor.New(context.Background(), r.conn, nil, nil).View()
+	if v.CursorRow == nil || *v.CursorRow != 3 || *v.CursorColumn != "track2" {
+		t.Fatalf("cursor not put back: %s\n%s", v.Summary(), r.m8.Text())
+	}
+}
+
+func TestUserStepsIn(t *testing.T) {
+	r, tu := newRig(t)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+			return nil, err
+		}
+		r.m8.Interrupt(4, wire.Down)
+		return ed.WritePhrase(map[int]editor.Step{0: {Note: ptrStr("C-4"), Volume: ptrStr("40")}, 1: {Note: ptrStr("D-4")}}, false)
+	})
+	if res.Status != Stopped {
+		t.Fatalf("%s", res.Text())
+	}
+	text := res.Text()
+	if !strings.Contains(text, "written: ") || !strings.Contains(text, "PHRASE 00") {
+		t.Fatalf("no receipts or screen: %s", text)
+	}
+}
+
+func ptrInt(n int) *int       { return &n }
+func ptrStr(s string) *string { return &s }
+
+// The first action on a new connection waits to see what the user does:
+// omm8 has no history of them yet.
+func TestFirstActionWaits(t *testing.T) {
+	_, tu := newRig(t)
+	tu.Wait = 0
+	res := tu.Do(context.Background(), Options{}, func(*editor.Editor) (any, error) { return nil, nil })
+	if res.Status != Busy || !strings.Contains(res.Reason, "omm8 just connected") {
+		t.Fatalf("%s", res.Text())
+	}
+}
+
+// EDIT left held by an m8_press is let go of before a write: held, every
+// move of the write would change a value.
+func TestHeldEditIsReleased(t *testing.T) {
+	r, tu := newRig(t)
+	if err := r.conn.Hold(context.Background(), wire.Edit, 0); err != nil {
+		t.Fatal(err)
+	}
+	res := tu.Do(context.Background(), Options{Force: true}, func(ed *editor.Editor) (any, error) {
+		if r.conn.Held() != 0 {
+			return nil, fmt.Errorf("EDIT still held")
+		}
+		return ed.SetSong(map[editor.SongCell]*int{{Row: 0x10, Track: 3}: ptrInt(2)})
+	})
+	if res.Status != OK || r.m8.Song[0x10][2] != 2 {
+		t.Fatalf("%s", res.Text())
+	}
+}
+
+// An open effect picker is never gone through, even forced: letting go of
+// EDIT would write whatever it shows.
+func TestPickerIsBusy(t *testing.T) {
+	r, tu := newRig(t)
+	ctx := context.Background()
+	res := tu.Do(ctx, Options{Force: true, Restore: new(false)}, func(ed *editor.Editor) (any, error) {
+		if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+			return nil, err
+		}
+		if _, err := ed.WritePhrase(map[int]editor.Step{0: {FX: []*editor.FX{{Command: "ARP", Value: "37"}}}}, false); err != nil {
+			return nil, err
+		}
+		row := 0
+		return ed.MoveCursor(&row, "fx1")
+	})
+	if res.Status != OK {
+		t.Fatalf("%s", res.Text())
+	}
+	if err := r.conn.Hold(ctx, wire.Edit, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.conn.Hold(ctx, wire.Up, 1); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	ran := false
+	res = tu.Do(ctx, Options{Force: true}, func(*editor.Editor) (any, error) { ran = true; return nil, nil })
+	if res.Status != Busy || ran || !strings.Contains(res.Reason, "effect picker") {
+		t.Fatalf("ran %v: %s", ran, res.Text())
+	}
+	r.conn.Release(ctx)
+}

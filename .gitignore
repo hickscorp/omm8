@@ -1,0 +1,19 @@
+captures/
+# Build output
+/bin/
+/build/
+# The Markdown tools (make md)
+/lint/node_modules/
+# Downloaded tools, firmware and the manual (tools/fetch.sh)
+tools/bin/
+tools/cache/
+tools/firmware/
+# Per-developer devcontainer overrides
+/.devcontainer/compose.local.yml
+# Agents' own folders stay out of the repository: AGENTS.md is the project's instructions
+/.claude/
+# Secrets
+.env
+.env.*
+*.key
+*.pem

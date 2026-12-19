@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oh my M8!</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<header class="bar">
+  <span class="logo">Oh my M8!</span>
+  <span class="chip" id="profile">connecting…</span>
+  <span class="spacer"></span>
+  <span class="status"><span class="dot" id="dot"></span><span id="conn">offline</span></span>
+</header>
+
+<main>
+  <section class="screen-col">
+    <div class="card glow">
+      <canvas id="screen" width="480" height="320"></canvas>
+    </div>
+    <div class="pad" id="pad">
+      <div class="group">
+        <button data-b="left" title="Left (←)">◀</button>
+        <button data-b="up" title="Up (↑)">▲</button>
+        <button data-b="down" title="Down (↓)">▼</button>
+        <button data-b="right" title="Right (→)">▶</button>
+      </div>
+      <div class="group">
+        <button data-b="shift" title="Shift (Shift)">SHIFT</button>
+        <button data-b="play" title="Play (Space)">PLAY</button>
+        <button data-b="option" title="Option (Z)">OPT</button>
+        <button data-b="edit" title="Edit (X)">EDIT</button>
+      </div>
+      <span class="hint" id="hint">keys: arrows, Shift, Space, Z, X · gamepad</span>
+    </div>
+
+    <!-- Runs omm8's MCP tools as an agent calls them. -->
+    <div class="card list tools">
+      <div class="head"><span class="label">Tools</span><span class="chip" id="call-status">loading…</span></div>
+      <div class="pick">
+        <select id="tool" aria-label="Tool"></select>
+        <button id="run" class="primary" title="Run (Ctrl+Enter)">Run</button>
+      </div>
+      <details class="desc" id="tool-desc"><summary id="tool-desc-head"></summary><div id="tool-desc-more"></div></details>
+      <form class="fields" id="tool-form"></form>
+      <details class="raw" id="raw"><summary>Arguments as JSON</summary><textarea id="tool-json" spellcheck="false" aria-label="Arguments as JSON"></textarea></details>
+      <pre class="answer" id="answer"></pre>
+    </div>
+  </section>
+
+  <section class="side">
+    <div class="tiles">
+      <div class="tile"><div class="label">Turn</div><div class="value" id="turn">–</div></div>
+      <div class="tile"><div class="label">Player</div><div class="value" id="player">–</div></div>
+      <div class="tile wide"><div class="label">View</div><div class="value mono" id="view">–</div></div>
+    </div>
+
+    <div class="card list">
+      <div class="head"><span class="label">Last action</span><span class="chip" id="last-status">none</span></div>
+      <div class="reason" id="last-reason"></div>
+      <ul id="receipts"></ul>
+    </div>
+
+    <div class="card list">
+      <div class="head"><span class="label">Changes seen</span></div>
+      <ul id="changes"></ul>
+    </div>
+  </section>
+</main>
+
+<script src="ui.js"></script>
+</body>
+</html>

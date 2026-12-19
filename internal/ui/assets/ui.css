@@ -1,0 +1,265 @@
+/* The look of OMP's stats dashboard: neon pink on black, compact controls. */
+:root {
+  --bg: #000;
+  --panel: #09090a;
+  --card: #0e0e10;
+  --raised: #17171a;
+  --ink: #ededef;
+  --ink-2: #a0a0a8;
+  --ink-3: #6c6c74;
+  --ink-4: #46464c;
+  --line-1: rgb(255 255 255 / 6%);
+  --line-2: rgb(255 255 255 / 9%);
+  --line-3: rgb(255 255 255 / 14%);
+  --line-4: rgb(255 255 255 / 22%);
+  --accent: #f068c8;
+  --accent-strong: #ed4abf;
+  --accent-soft: #ed4abf24;
+  --accent-line: #ed4abf59;
+  --gradient: linear-gradient(100deg, #5ad8e6, #ed4abf);
+  --ok: #3ecf8e;
+  --warn: #f5a524;
+  --bad: #ff6166;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13.5px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 20px;
+  background: rgb(0 0 0 / 70%);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line-1);
+}
+
+.logo {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.spacer { flex: 1; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.chip.pink { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12.5px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+.dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 20px;
+  align-items: flex-start;
+}
+
+.card {
+  position: relative;
+  background: var(--card);
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+}
+
+/* A gradient border, and the pink glow around the screen. */
+.card.glow {
+  padding: 10px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    var(--gradient) border-box;
+  box-shadow: 0 0 12px var(--accent-strong);
+}
+
+canvas {
+  display: block;
+  border-radius: 4px;
+  background: #000;
+}
+
+/* As wide as the screen: the pad wraps and the tools card stretches to it. */
+.screen-col { display: flex; flex-direction: column; align-items: flex-start; width: min-content; }
+
+.pad {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.group { display: flex; gap: 6px; }
+
+button {
+  height: 30px;
+  min-width: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-3);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 600 13px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+button:hover { border-color: var(--line-4); }
+button.down { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+.hint { color: var(--ink-3); font-size: 12.5px; }
+
+.side {
+  flex: 1;
+  min-width: 300px;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Under 900px the screen takes the whole width (fit in ui.js) and the side
+   column goes below it: there it takes the whole width too. */
+@media (max-width: 899px) {
+  .side { flex-basis: 100%; max-width: none; }
+}
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.tile {
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+
+.tile.wide { grid-column: 1 / -1; }
+.label { color: var(--ink-3); font-size: 12.5px; }
+.value { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.mono { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--ink-2); }
+
+.list { padding: 10px 12px; }
+.list .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.reason { color: var(--ink-2); font-size: 12.5px; margin-bottom: 6px; }
+.reason:empty { display: none; }
+
+ul { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line-1);
+  font-size: 12.5px;
+}
+
+li:first-child { border-top: none; }
+li .cell { flex: 1; color: var(--ink-2); }
+li .vals { font-family: var(--mono); color: var(--ink); }
+li .vals .arrow { color: var(--ink-4); margin: 0 4px; }
+li .ago { color: var(--ink-4); width: 42px; text-align: right; }
+li.empty { color: var(--ink-4); }
+
+/* -- the tools card: omm8's MCP tools, run as an agent would ------------------------ */
+
+.tools { align-self: stretch; margin-top: 14px; }
+.tools .pick { display: flex; gap: 6px; }
+.tools .pick select { flex: 1; }
+
+select,
+input,
+textarea {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-3);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 13px Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+textarea {
+  width: 100%;
+  height: auto;
+  min-height: 60px;
+  padding: 6px 10px;
+  font: 12.5px/1.45 var(--mono);
+  resize: vertical;
+}
+
+select:focus,
+input:focus,
+textarea:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft); }
+.bad-json { border-color: var(--bad); }
+
+button.primary { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: progress; }
+
+/* The description: its first paragraph, the rest on demand. */
+.desc { margin: 8px 0 4px; color: var(--ink-2); font-size: 12.5px; }
+.desc summary { cursor: pointer; }
+.desc.short summary { list-style: none; cursor: default; }
+.desc div { white-space: pre-wrap; margin-top: 4px; color: var(--ink-3); }
+
+/* One field per argument: two columns, JSON arguments across both. */
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 8px; }
+.fields:empty { display: none; }
+.field { display: flex; flex-direction: column; gap: 3px; min-width: 0; color: var(--ink-3); font-size: 12px; }
+.field.wide { grid-column: 1 / -1; }
+.field.check { flex-direction: row; align-items: center; gap: 8px; }
+.field.check input { height: auto; accent-color: var(--accent); }
+
+.raw { margin-top: 8px; color: var(--ink-3); font-size: 12px; }
+.raw summary { cursor: pointer; margin-bottom: 4px; }
+
+.answer {
+  margin: 10px 0 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line-1);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font: 12px/1.45 var(--mono);
+  white-space: pre-wrap;
+}
+
+.answer:empty { display: none; }

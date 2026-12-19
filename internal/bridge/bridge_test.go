@@ -1,0 +1,165 @@
+package bridge
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"omm8/internal/device"
+	"omm8/internal/model"
+	"omm8/internal/profile"
+	"omm8/internal/vm8"
+	"omm8/internal/wire"
+)
+
+// TestM8cThroughPTY plays m8c on the pty: its handshake gets the M8's
+// SystemInfo and screen, its buttons reach the M8 as the player's, and its
+// disconnect leaves omm8 connected.
+func TestM8cThroughPTY(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m8 := vm8.New(profile.Fallback())
+	conn, err := device.New(m8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := conn.Profile()
+	m := model.New(&p.Firmware.Layout)
+
+	pty, err := OpenPTY()
+	if err != nil {
+		t.Skipf("no pty here: %v", err)
+	}
+	defer pty.Close()
+	done := make(chan error, 1)
+	go func() { done <- (&Bridge{Conn: conn, Model: m}).Run(ctx, pty) }()
+
+	// m8c opens the device.
+	fd, err := unix.Open(pty.Path, unix.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Raw(fd); err != nil {
+		t.Fatal(err)
+	}
+	m8c := os.NewFile(uintptr(fd), pty.Path)
+	defer m8c.Close()
+
+	var dec wire.SLIPDecoder
+	var parser wire.Parser
+	got := map[string]int{}
+	var info *wire.SystemInfo
+	read := func(until func() bool) {
+		t.Helper()
+		buf := make([]byte, 4096)
+		m8c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		for !until() {
+			n, err := m8c.Read(buf)
+			if err != nil {
+				t.Fatalf("m8c read: %v (got %v)", err, got)
+			}
+			for _, raw := range dec.Feed(buf[:n]) {
+				switch pk := parser.Parse(raw).(type) {
+				case wire.SystemInfo:
+					info = &pk
+					got["info"]++
+				case wire.DrawChar:
+					got["chars"]++
+				case wire.DrawRect:
+					got["rects"]++
+				}
+			}
+		}
+	}
+
+	m8c.Write([]byte{'E'})
+	read(func() bool { return info != nil && got["chars"] > 100 })
+	if info.Hardware != 3 || info.Firmware != (wire.Version{Major: 6, Minor: 6, Patch: 5}) {
+		t.Fatalf("info %+v", info)
+	}
+
+	chars := got["chars"]
+	m8c.Write([]byte{'C', byte(wire.Down)})
+	m8c.Write([]byte{'C', 0})
+	read(func() bool { return got["chars"] > chars })
+	time.Sleep(50 * time.Millisecond)
+	if !strings.Contains(m8.Text(), "SONG") || conn.State().PlayerPresses != 2 {
+		t.Fatalf("player presses %d", conn.State().PlayerPresses)
+	}
+	if _, what := m.UserActive(); what != "pressed down" {
+		t.Fatalf("user activity %q", what)
+	}
+
+	m8c.Write([]byte{'D'})
+	time.Sleep(100 * time.Millisecond)
+	if err := conn.Err(); err != nil {
+		t.Fatalf("m8c's D ended omm8's connection: %v", err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("bridge: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the bridge did not stop")
+	}
+}
+
+// TestRunTwice checks that a second Run on the same pty (after a
+// reconnect) is the only reader: the first one's goroutine has ended, so it
+// can't swallow m8c's bytes.
+func TestRunTwice(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m8 := vm8.New(profile.Fallback())
+	conn, err := device.New(m8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pty, err := OpenPTY()
+	if err != nil {
+		t.Skipf("no pty here: %v", err)
+	}
+	defer pty.Close()
+
+	first, stopFirst := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- (&Bridge{Conn: conn}).Run(first, pty) }()
+	time.Sleep(100 * time.Millisecond)
+	stopFirst()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first Run did not stop")
+	}
+
+	go (&Bridge{Conn: conn}).Run(ctx, pty)
+	fd, err := unix.Open(pty.Path, unix.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Raw(fd); err != nil {
+		t.Fatal(err)
+	}
+	m8c := os.NewFile(uintptr(fd), pty.Path)
+	defer m8c.Close()
+	m8c.Write([]byte{'E'})
+	m8c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 4096)
+	if _, err := m8c.Read(buf); err != nil {
+		t.Fatalf("the second Run did not answer: %v", err)
+	}
+}

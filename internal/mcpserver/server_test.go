@@ -1,0 +1,233 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/device"
+	"omm8/internal/model"
+	"omm8/internal/profile"
+	"omm8/internal/vm8"
+)
+
+// client connects an MCP client to a server on a virtual M8.
+func client(t *testing.T) (*mcp.ClientSession, *vm8.M8, *Server) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	m8 := vm8.New(profile.Fallback())
+	s := New(ctx, Options{Open: func(ctx context.Context) (*device.Conn, error) {
+		c, err := device.New(m8, nil)
+		if err != nil {
+			return nil, err
+		}
+		return c, c.Handshake(ctx)
+	}})
+	t.Cleanup(s.Close)
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := s.MCP().Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs, m8, s
+}
+
+func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) string {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	var out []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			out = append(out, tc.Text)
+		}
+	}
+	if res.IsError {
+		t.Fatalf("%s: error %s", name, out)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestTools(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range res.Tools {
+		names = append(names, tl.Name)
+	}
+	slices.Sort(names)
+	want := "m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_play m8_press " +
+		"m8_read m8_redraw m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_state m8_stop m8_write_phrase"
+	if got := strings.Join(names, " "); got != want {
+		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
+	}
+	// The web UI lists the same tools, each with its input schema.
+	uiTools, err := s.Tools(context.Background())
+	if err != nil || len(uiTools) != len(names) {
+		t.Fatalf("UI tools: %v, %d tools", err, len(uiTools))
+	}
+	for _, tl := range uiTools {
+		if !strings.Contains(string(tl.InputSchema), `"type":"object"`) {
+			t.Fatalf("%s: schema %s", tl.Name, tl.InputSchema)
+		}
+	}
+}
+
+func TestWriteAndRead(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	out := call(t, cs, "m8_write_phrase", map[string]any{
+		"track": 1, "song_row": "00", "chain_row": "0",
+		"steps": []map[string]any{{"row": "0", "note": "C-4", "volume": "40"}, {"row": "4", "note": "OFF"}},
+	})
+	if !strings.HasPrefix(out, "ok\nwritten: [") || !strings.Contains(out, `"cell":"phrase 00 row 4 note","before":"---","after":"OFF"`) {
+		t.Fatalf("write: %s", out)
+	}
+	if m8.Phrases[0][0].Note != 48 {
+		t.Fatalf("phrase 00 row 0 note %d", m8.Phrases[0][0].Note)
+	}
+	// The phrase was seen while writing it: no visit.
+	out = call(t, cs, "m8_read", map[string]any{"what": "phrase", "number": "00"})
+	var read struct {
+		Source string
+		Rows   map[string]map[string]string
+	}
+	if err := json.Unmarshal([]byte(out), &read); err != nil {
+		t.Fatalf("read: %v\n%s", err, out)
+	}
+	if read.Source != "seen" || read.Rows["0"]["note"] != "C-4" || read.Rows["4"]["note"] != "OFF" {
+		t.Fatalf("read: %s", out)
+	}
+	out = call(t, cs, "m8_read", map[string]any{"what": "song", "rows": 2})
+	if !strings.Contains(out, `"00": {`) || !strings.Contains(out, `"1": "00"`) {
+		t.Fatalf("song: %s", out)
+	}
+	// The user changes a cell on the M8: m8_state reports it, once.
+	m8.Do(func(m *vm8.M8) { m.Song[1][0] = 0x0A })
+	time.Sleep(300 * time.Millisecond)
+	// The web UI's m8_state sees it too, and doesn't take it from the agent.
+	res, err := s.Call(context.Background(), "m8_state", nil)
+	if err != nil || res.Error || !strings.Contains(res.Text, "song row 01 track 1") {
+		t.Fatalf("UI state: %v %+v", err, res)
+	}
+	out = call(t, cs, "m8_state", nil)
+	var st struct {
+		View    string
+		Changes []map[string]any
+		Known   []string
+	}
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		t.Fatalf("state: %v\n%s", err, out)
+	}
+	if st.View != "song" || len(st.Changes) != 1 || st.Changes[0]["cell"] != "song row 01 track 1" ||
+		st.Changes[0]["source"] != "user" || !slices.Contains(st.Known, "phrase 00") {
+		t.Fatalf("state: %s", out)
+	}
+	if out := call(t, cs, "m8_write_phrase", map[string]any{
+		"track": 1, "song_row": "00", "chain_row": "0", "steps": []map[string]any{{"row": "G"}},
+	}); !strings.HasPrefix(out, "FAILED: row must be hex, got 'G'") {
+		t.Fatalf("bad row: %s", out)
+	}
+}
+
+func TestScreenAndDocs(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	if out := call(t, cs, "m8_screen", nil); !strings.HasPrefix(out, "[M8 Model:02 fw 6.6.5]\n") || !strings.Contains(out, " 3  SONG") {
+		t.Fatalf("screen: %s", out)
+	}
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "down*2"}); !strings.Contains(out, "cursor: row 8 col 4-5") {
+		t.Fatalf("press: %s", out)
+	}
+	if out := call(t, cs, "m8_docs", nil); out != "Topics: effects, instruments, live-performance, modulation, overview, shortcuts, tables" {
+		t.Fatalf("docs: %s", out)
+	}
+	if out := call(t, cs, "m8_docs", map[string]any{"topic": "nope"}); !strings.HasPrefix(out, "Unknown topic 'nope'.") {
+		t.Fatalf("docs: %s", out)
+	}
+}
+
+func TestMIDIRanges(t *testing.T) {
+	// Values out of range are refused before anything is sent (this test
+	// has no MIDI port: a call that got that far would answer an error).
+	t.Parallel()
+	cs, _, _ := client(t)
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"m8_midi_note", map[string]any{"note": 200}, "note must be 0-127, got 200"},
+		{"m8_midi_note", map[string]any{"note": 60, "velocity": -1}, "velocity must be 0-127"},
+		{"m8_midi_note", map[string]any{"note": 60, "channel": 17}, "channel must be 1-16"},
+		{"m8_midi_cc", map[string]any{"cc": 120, "value": 1}, "cc must be 0-119"},
+		{"m8_midi_map", map[string]any{"cc": 123, "instrument": "00", "parameter": "CUTOFF"}, "cc must be 0-119"},
+		{"m8_midi_note", map[string]any{"note": 60, "duration_ms": 3600000}, "duration_ms must be 0-60000"},
+		{"m8_keyjazz", map[string]any{"note": 60, "duration_ms": -5}, "duration_ms must be 0-60000"},
+		{"m8_set_phrase", map[string]any{"phrase": "01", "exact": true, "steps": nil}, "exact=true without steps would empty phrase 01"},
+		{"m8_set_chain", map[string]any{"chain": "01", "exact": true, "rows": nil}, "exact=true without rows would empty chain 01"},
+		{"m8_set_table", map[string]any{"instrument": "01", "exact": true, "rows": nil}, "exact=true without rows"},
+		{"m8_read", map[string]any{"what": "song", "first_row": "100"}, "first_row must be 00-FF"},
+		{"m8_read", map[string]any{"what": "song", "rows": 0}, "rows must be 1-256"},
+		{"m8_midi_cc", map[string]any{"cc": 1, "value": 1, "from_value": 300, "duration_ms": 100}, "from_value must be 0-127"},
+		{"m8_midi_cue", map[string]any{"song_row": "01", "channel": 0}, "channel must be 1-16"},
+		{"m8_keyjazz", map[string]any{"note": 128}, "note must be 0-127"},
+	} {
+		if got := call(t, cs, c.tool, c.args); !strings.Contains(got, "FAILED: "+c.want) {
+			t.Errorf("%s %v: %s", c.tool, c.args, got)
+		}
+	}
+}
+
+// A prompt hides the track display: playback is unknown, not stopped.
+func TestPlaybackUnderAPrompt(t *testing.T) {
+	q := "LOSE CHANGES TO INSTRUMENT?"
+	row := 3
+	for _, c := range []struct {
+		ui      model.UI
+		playing any
+	}{
+		{model.UI{Playing: []int{1}}, true},
+		{model.UI{PlayRow: &row}, true},
+		{model.UI{}, false},
+		{model.UI{Prompt: &q}, nil},
+		{model.UI{Prompt: &q, Playing: []int{1}}, nil},
+	} {
+		if got, tracks := playback(c.ui); got != c.playing || (c.playing == nil && tracks != nil) {
+			t.Errorf("%+v: playing %v, tracks %v", c.ui, got, tracks)
+		}
+	}
+}
+
+// m8_goto only goes: an empty song cell is an error, not a new chain.
+func TestGotoNeverCreates(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	got := call(t, cs, "m8_goto", map[string]any{"view": "chain", "song_row": "05", "track": 2, "force": true})
+	if !strings.Contains(got, "FAILED: song row 05 track 2 is empty") {
+		t.Fatalf("%s", got)
+	}
+	if m8.Song[5][1] != -1 {
+		t.Fatalf("a chain was created: %02X", m8.Song[5][1])
+	}
+	if got := call(t, cs, "m8_write_phrase", map[string]any{"track": 9, "song_row": "00", "chain_row": "0",
+		"steps": []any{}, "force": true}); !strings.Contains(got, "FAILED: track must be 1-8") {
+		t.Fatalf("track 9: %s", got)
+	}
+}
