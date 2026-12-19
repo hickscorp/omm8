@@ -124,7 +124,7 @@ Sample Editor [p. 56-57]: open via `REC.`/`EDIT`; exit with [OPTION]. Record wit
 
 4 operators (A, B, C, D), 12 algorithms. Params [p. 58]:
 
-- `ALGO` 00-0B, as the M8 labels them (firmware 6.6.5): 05 [A>B>C]+D; 06 [A>B>C]+[A>B>D]; 07 [A>B]+[C>D]; 08 [A>B]+[A>C]+[A>D]; 09 [A>B]+[A>C]+D; 0A [A>B]+C+D; 0B A+B+C+D (additive). 00-04, from the manual's diagrams (confirm the label on screen): 00 A>B>C>D; 01 [A+B]>C>D; 02 [A>B+C]>D; 03 [A>B+A>C]>D; 04 [A+B+C]>D. In an A>B notation the left operator modulates the right; D is the final carrier in 00-04.
+- `ALGO` 00-0B, as the M8 labels them (firmware 6.6.5): 00 A>B>C>D; 01 [A+B]>C>D; 02 [A>B+C]>D; 03 [A>B+A>C]>D; 04 [A+B+C]>D; 05 [A>B>C]+D; 06 [A>B>C]+[A>B>D]; 07 [A>B]+[C>D]; 08 [A>B]+[A>C]+[A>D]; 09 [A>B]+[A>C]+D; 0A [A>B]+C+D; 0B A+B+C+D (additive). In an A>B notation the left operator modulates the right; D is the final carrier in 00-04.
 - Operator `A`/`B`/`C`/`D` shape: SIN, SW2, SW3, SW4, SW5, SW6, SAW, SQU, PUL, IMP, TRI, NOISE (12 base shapes; wavetable shapes "W" onward use the Wavsynth wave tables) [p. 59, 5.0.0 changelog].
 - `RATIO`: frequency ratio to the played note (2.00 = octave up, 0.50 = octave down). `LEV/FB`: operator level and feedback.
 - `MOD` slots (2 per operator): assign modulator 1-4 (`MOD1-4` values) to `LEV`, `RAT` (adds 0.00-16.00), `PIT` (semitones), `FBK` (0 to set feedback). Copy/paste an operator with [SHIFT]+[OPTION], [SHIFT]+[EDIT] while the cursor is in that OP region [p. 58].
