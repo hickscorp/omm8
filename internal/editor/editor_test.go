@@ -624,3 +624,20 @@ func TestPhraseBelowTheScreen(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 }
+
+// A volume above the M8's highest (7F) is refused before any press.
+func TestVolumeAboveTheTop(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	before := r.m8.Presses()
+	_, err := ed.WritePhraseAt(0, 1, 0, map[int]Step{0: {Note: ptr("C-4"), Volume: ptr("90")}}, false)
+	if err == nil || !strings.Contains(err.Error(), "volume 90 is above 7F") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if _, err := ed.SetTable(0, map[int]TableRow{1: {Volume: ptr("80")}}, false); err == nil {
+		t.Fatal("table volume 80 accepted")
+	}
+	if n := r.m8.Presses() - before; n != 0 {
+		t.Fatalf("%d presses before the refusals", n)
+	}
+}

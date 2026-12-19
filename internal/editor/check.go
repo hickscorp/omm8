@@ -115,3 +115,39 @@ func checkFX(row int, fx []*FX) error {
 	}
 	return nil
 }
+
+// checkVolumes refuses a volume above the firmware's highest before
+// anything is pressed: the M8 stops there, and the cell would be left at
+// its highest. vols are the volumes by row; nil ones are not set.
+func (e *Editor) checkVolumes(vols map[int]*string) error {
+	top := e.prof.Firmware.Edit.MaxVolume
+	if top == 0 {
+		return nil
+	}
+	for _, r := range sortedKeys(vols) {
+		if v := vols[r]; v != nil && strings.TrimSpace(*v) != "" {
+			if n, err := hexArg(*v); err == nil && n != nil && *n > top {
+				return errorf("row %X: volume %s is above %02X, the highest the M8 takes", r, strings.ToUpper(*v), top)
+			}
+		}
+	}
+	return nil
+}
+
+// stepVolumes are the volumes of phrase steps, by row.
+func stepVolumes(steps map[int]Step) map[int]*string {
+	out := map[int]*string{}
+	for r, s := range steps {
+		out[r] = s.Volume
+	}
+	return out
+}
+
+// tableVolumes are the volumes of table rows, by row.
+func tableVolumes(rows map[int]TableRow) map[int]*string {
+	out := map[int]*string{}
+	for r, t := range rows {
+		out[r] = t.Volume
+	}
+	return out
+}

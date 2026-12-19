@@ -175,6 +175,8 @@ type Editing struct {
 	// ProbeEmptyZero: an empty transpose shows 00, and the first edit+right
 	// inserts the last value used plus one step.
 	ProbeEmptyZero bool
+	// MaxVolume is the highest volume of a phrase step or a table row.
+	MaxVolume int
 }
 
 // Safety lists what EDIT must not trigger without the user's consent.
@@ -294,6 +296,7 @@ var firmware6 = Firmware{
 		BigStep:        16,
 		TransposeStep:  12,
 		ProbeEmptyZero: true,
+		MaxVolume:      0x7F, // phrase and table volumes stop there (Model:02, firmware 6.6.5)
 	},
 	FX: fx6,
 	Safety: Safety{

@@ -389,6 +389,9 @@ func (e *Editor) SetPhrase(phrase int, steps map[int]Step, exact, allowShared bo
 	if err := CheckSteps(steps); err != nil {
 		return e.View(), err
 	}
+	if err := e.checkVolumes(stepVolumes(steps)); err != nil {
+		return e.View(), err
+	}
 	v, err := e.OpenPhraseNumber(phrase)
 	if err != nil {
 		return v, err
@@ -412,6 +415,9 @@ func (e *Editor) SetPhrase(phrase int, steps map[int]Step, exact, allowShared bo
 // SetTable sets rows of the table of instrument number.
 func (e *Editor) SetTable(number int, rows map[int]TableRow, exact bool) (view.View, error) {
 	if err := CheckTableRows(rows); err != nil {
+		return e.View(), err
+	}
+	if err := e.checkVolumes(tableVolumes(rows)); err != nil {
 		return e.View(), err
 	}
 	v, err := e.OpenTable(number)

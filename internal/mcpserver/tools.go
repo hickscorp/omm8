@@ -126,7 +126,7 @@ type PhraseStep struct {
 type TableStep struct {
 	Row       string  `json:"row" jsonschema:"Table row 0-F (hex)"`
 	Transpose *string `json:"transpose,omitempty" jsonschema:"Hex semitones added to the note (00 = none)"`
-	Volume    *string `json:"volume,omitempty" jsonschema:"Hex volume (multiplies the phrase volume)"`
+	Volume    *string `json:"volume,omitempty" jsonschema:"Hex volume 00-7F (multiplies the phrase volume)"`
 	FX1       *string `json:"fx1,omitempty" jsonschema:"Effect like 'THO00' or 'PVB44', '' to clear"`
 	FX2       *string `json:"fx2,omitempty" jsonschema:"Effect in slot 2"`
 	FX3       *string `json:"fx3,omitempty" jsonschema:"Effect in slot 3"`

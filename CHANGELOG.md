@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A phrase or table volume above 7F, the highest the M8 takes, is refused before any press: it used to be pressed up to 7F, left there, and reported as stuck.
 - `m8_set_chain`, `m8_set_phrase` and the tools that open a chain or phrase by number find it anywhere in the song: they used to look only in the 16 song rows on screen, so after a restart omm8 could not find a phrase it had written further down. They now read the song a screen at a time until they find it.
 - `m8_state` reports `song_play_rows` on the song view: the song row each playing track is on, so an agent can tell when a change will be heard and whether tracks drifted apart. `play_row` stays the playing row of a chain, phrase or table view, and its description now says so.
 - Tool answers keep `>`, `<` and `&` as they are: an FM algorithm read `07[A\u003eB]+[C\u003eD]`.

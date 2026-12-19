@@ -164,6 +164,9 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	if err := CheckSteps(steps); err != nil {
 		return e.View(), err
 	}
+	if err := e.checkVolumes(stepVolumes(steps)); err != nil {
+		return e.View(), err
+	}
 	if songRow < 0 || songRow >= songRows || track < 1 || track > 8 || chainRow < 0 || chainRow > 15 {
 		return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-8, chain rows 0-F)",
 			songRow, track, chainRow)
@@ -449,6 +452,9 @@ func (e *Editor) writeStep(row int, s Step) (view.View, error) {
 func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, error) {
 	v := e.View()
 	if err := CheckSteps(steps); err != nil {
+		return v, err
+	}
+	if err := e.checkVolumes(stepVolumes(steps)); err != nil {
 		return v, err
 	}
 	if v.Kind != "phrase" {
