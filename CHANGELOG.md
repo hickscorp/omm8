@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_state` reports `song_play_rows` on the song view: the song row each playing track is on, so an agent can tell when a change will be heard and whether tracks drifted apart. `play_row` stays the playing row of a chain, phrase or table view, and its description now says so.
 - Tool answers keep `>`, `<` and `&` as they are: an FM algorithm read `07[A\u003eB]+[C\u003eD]`.
 - The receipts of `m8_write_phrase`, `m8_set_phrase` and `m8_set_table` give each cell's value from before the write: a note inserted on an empty step fills its volume and instrument with the last values used, and the effect picker carries the last value over, so the receipts showed those values as `before`, and a step given only a note had its volume and instrument changed without a receipt.
 - `m8_press` allows edit+option on a name (PROJECT > NAME, which deletes the character under the cursor), and EDIT on a blank character of it: a name could be typed but not shortened. omm8 now reads a cursor on a blank on parameter views.

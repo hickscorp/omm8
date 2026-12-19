@@ -622,7 +622,9 @@ puts the user's cursor back). refresh=true always visits.`,
 		})
 
 	tool(ts, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
-cursor, what plays, an open prompt, whether the user is using the M8,
+cursor, what plays (playing_tracks; on the song view song_play_rows, the
+song row each playing track is on, when on screen; on a chain, phrase or
+table view play_row, its playing row), an open prompt, whether the user is using the M8,
 the cells the user changed since the last m8_state call (one change per
 cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its
@@ -875,6 +877,7 @@ func (s *Server) state(reader string) string {
 		"playing":           isPlaying,
 		"playing_tracks":    playing,
 		"play_row":          ui.PlayRow,
+		"song_play_rows":    songPlayRows(ui.SongPlayRows),
 		"track_notes":       ui.NowPlaying,
 		"prompt":            ui.Prompt,
 		"message":           message,
@@ -978,4 +981,17 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// songPlayRows writes the song row of each playing track in hex, as the
+// M8 shows it: {"1": "00", "5": "01"}. null when none shows.
+func songPlayRows(rows map[int]int) map[string]string {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for t, r := range rows {
+		out[fmt.Sprint(t)] = fmt.Sprintf("%02X", r)
+	}
+	return out
 }

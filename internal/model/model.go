@@ -140,6 +140,7 @@ type UI struct {
 	CursorColumn *string
 	CursorText   *string
 	Playing      []int
+	SongPlayRows map[int]int
 	PlayRow      *int
 	NowPlaying   map[int]string
 	Prompt       *string
@@ -366,6 +367,7 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	}
 	// Copy the playback maps: the view's belong to the caller.
 	ui.Playing = append([]int(nil), v.PlayingTracks...)
+	ui.SongPlayRows = maps.Clone(v.SongPlayRows)
 	ui.NowPlaying = map[int]string{}
 	for k, n := range v.NowPlaying {
 		ui.NowPlaying[k] = n
@@ -625,6 +627,7 @@ func (m *Model) UI() UI {
 	// Copy the slice and the map, so the caller can't change the model's.
 	ui := m.ui
 	ui.Playing = slices.Clone(m.ui.Playing)
+	ui.SongPlayRows = maps.Clone(m.ui.SongPlayRows)
 	ui.NowPlaying = maps.Clone(m.ui.NowPlaying)
 	return ui
 }

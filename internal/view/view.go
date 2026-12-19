@@ -48,6 +48,9 @@ type View struct {
 	NowPlaying map[int]string `json:"now_playing"`
 	// PlayingTracks have a play marker in the song view.
 	PlayingTracks []int `json:"playing_tracks"`
+	// SongPlayRows is the song row each playing track's marker is on (track
+	// 1-8 -> song row), for the rows on screen.
+	SongPlayRows map[int]int `json:"song_play_rows,omitempty"`
 	// PlayRow is the playing row of a chain, phrase or table.
 	PlayRow *int `json:"play_row"`
 	// MapLevel is where the view sits in the view map: -1 above the main
@@ -274,6 +277,12 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 				// A '>' just left of a track's cell marks it as playing.
 				if l.cell(col-1, 1) == ">" && !slices.Contains(v.PlayingTracks, t+1) {
 					v.PlayingTracks = append(v.PlayingTracks, t+1)
+					if firstOK {
+						if v.SongPlayRows == nil {
+							v.SongPlayRows = map[int]int{}
+						}
+						v.SongPlayRows[t+1] = v.FirstRow + i
+					}
 				}
 				row.Tracks = append(row.Tracks, l.cell(col, sl.TrackWidth))
 			}
