@@ -66,6 +66,11 @@ type Layout struct {
 	// Empty: the mixer is read like the other parameter screens.
 	Mixer []Cell
 
+	// Blocks are the views laid out in blocks of labels under a head, such
+	// as the modulators (MOD1 over DEST, AMT...): there every label is named
+	// after its block's head ("MOD1 DEST"), whatever the blocks show.
+	Blocks []string
+
 	// Prompt is how a confirmation prompt shows.
 	Prompt Prompt
 	// Picker is the effect command picker, shown while EDIT is held on an
@@ -200,6 +205,7 @@ func (f Firmware) clone() Firmware {
 	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.FX = slices.Clone(f.FX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
+	f.Layout.Blocks = slices.Clone(f.Layout.Blocks)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
 	return f
 }
@@ -265,6 +271,7 @@ var firmware6 = Firmware{
 			{"USB MX", 19, 19, 2}, {"USB DE", 20, 19, 2}, {"USB RE", 21, 19, 2},
 			{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
 		},
+		Blocks: []string{"inst. mods"},
 		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
 		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		// Model:02, firmware 6.6.5 (md/protocol-notes.md).

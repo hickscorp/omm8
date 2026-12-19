@@ -4,6 +4,7 @@ package view
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"omm8/internal/profile"
@@ -75,15 +76,18 @@ var (
 // the words at column 1, away from the cursor's row (where every word takes
 // the accent colour). A word at column 1 is always a label.
 func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
-	if len(lay.Mixer) > 0 {
+	blocks := false
+	if len(lay.Mixer) > 0 || len(lay.Blocks) > 0 {
 		text := s.Lines()
 		lines := make([]line, len(text))
 		for i, t := range text {
 			lines[i] = line(t)
 		}
-		if kind, _, _ := title(lines, lay); kind == "mixer" {
+		kind, _, _ := title(lines, lay)
+		if kind == "mixer" && len(lay.Mixer) > 0 {
 			return placedParams(lines, lay.Mixer)
 		}
+		blocks = slices.Contains(lay.Blocks, kind)
 	}
 	g := s.Grid()
 	type rowToks struct {
@@ -111,16 +115,18 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 	}
 	labelColor, hasLabelColor := firsts.mostCommon()
 
-	// acc collects one parameter while the rows are read.
+	// acc collects one parameter while the rows are read: its label, where
+	// the label is, and its value.
 	type acc struct {
-		row, start int
-		value      string
+		label              string
+		labelRow, labelCol int
+		row, start         int
+		value              string
 	}
-	out := map[string]*acc{}
-	var order []string
+	var all []*acc
 	for _, rt := range rows {
-		label, end := "", 0
-		hasLabel := false
+		var cur *acc // the parameter whose value the row is reading
+		end := 0
 		for i, t := range rt.toks {
 			// nxt is the word after t, if any.
 			var nxt *token
@@ -135,48 +141,62 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			// On the cursor's row every word has the accent colour: a word
 			// right after a complete value, itself followed by a value, is
 			// the next label ('FILTER 01LOWPASS MFX 00').
-			afterValue := hasLabel && out[label].value != "" && closeNext && labelRe.MatchString(text)
+			afterValue := cur != nil && cur.value != "" && closeNext && labelRe.MatchString(text)
 			// nxt is never nil in beforeValue: spaced and afterValue need closeNext.
 			inLabelColor := hasLabelColor && t.color == labelColor && !hexish(t.text)
 			beforeValue := (spaced || afterValue) && !hexish(t.text) && hexish(nxt.text)
 			// A word touching the value before it, with no space, is the rest
 			// of that value even in the labels' colour: "00" "PULSE" "12%".
-			touching := hasLabel && out[label].start >= 0 && t.col == end
+			touching := cur != nil && cur.start >= 0 && t.col == end
 			isLabel := (t.col == lay.Params.FirstCol || inLabelColor || beforeValue) && !touching
 			switch {
 			case isLabel:
-				label, hasLabel = text, true
-				if _, ok := out[label]; !ok {
-					out[label] = &acc{rt.r, -1, ""}
-					order = append(order, label)
-				}
-			case hasLabel && (out[label].start < 0 || t.col-end <= 2):
-				a := out[label]
-				a.row = rt.r
-				if a.start < 0 {
-					a.start = t.col
+				cur = &acc{text, rt.r, t.col, rt.r, -1, ""}
+				all = append(all, cur)
+			case cur != nil && (cur.start < 0 || t.col-end <= 2):
+				if cur.start < 0 {
+					cur.start = t.col
 				}
 				// Words that touch on screen are one value drawn in two
 				// colours ("05" "TRIANGLE" off the cursor's row): joined as
 				// drawn, "05TRIANGLE", as on the cursor's row.
 				switch {
-				case a.value == "":
-					a.value = text
+				case cur.value == "":
+					cur.value = text
 				case t.col == end:
-					a.value += text
+					cur.value += text
 				default:
-					a.value += " " + text
+					cur.value += " " + text
 				}
 			default:
-				hasLabel = false // a lone word far from its label: a button (LOAD, SAVE)
+				cur = nil // a lone word far from its label: a button (LOAD, SAVE)
 			}
 			end = t.col + len(t.text)
 		}
 	}
+	// On a view of blocks, and for a label shown more than once, a label is
+	// named after the head of its block: the label at the top of the labels
+	// right above it in its column ("MOD2 DEST").
+	count := map[string]int{}
+	at := map[[2]int]*acc{}
+	for _, a := range all {
+		count[a.label]++
+		at[[2]int{a.labelRow, a.labelCol}] = a
+	}
 	params := map[string]Param{}
-	for _, k := range order {
-		if a := out[k]; a.start >= 0 {
-			params[k] = Param{a.row, a.start, a.value}
+	for _, a := range all {
+		name := a.label
+		if blocks || count[a.label] > 1 {
+			head := a
+			for r := a.labelRow - 1; at[[2]int{r, a.labelCol}] != nil; r-- {
+				head = at[[2]int{r, a.labelCol}]
+			}
+			if head != a {
+				name = head.label + " " + a.label
+			}
+		}
+		if _, taken := params[name]; a.start >= 0 && !taken {
+			params[name] = Param{a.row, a.start, a.value}
 		}
 	}
 	return params

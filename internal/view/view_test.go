@@ -1,6 +1,7 @@
 package view_test
 
 import (
+	"fmt"
 	"testing"
 
 	"omm8/internal/golden"
@@ -112,5 +113,48 @@ func TestCharPicker(t *testing.T) {
 	draw(17, 4, "RANDOM      QWERTY>")
 	if v := view.Parse(s); v.Kind != "charpicker" {
 		t.Errorf("read as %s", v.Kind)
+	}
+}
+
+// The modulators view repeats its labels in each block: each is named
+// after its block's head.
+func TestRepeatedLabels(t *testing.T) {
+	p := profile.Fallback()
+	s := raster.NewScreen(raster.ConfigFor(p))
+	cell := p.Hardware.Fonts[0].Cell
+	label, value := wire.Color{R: 0x60, G: 0x60, B: 0xFF}, wire.Color{R: 0xFF, G: 0xFF, B: 0xFF}
+	draw := func(row, col int, text string, fg wire.Color) {
+		for i, ch := range []byte(text) {
+			s.Apply(wire.DrawChar{Char: ch, X: (col + i) * cell.X, Y: row * cell.Y, FG: fg})
+		}
+	}
+	draw(3, 1, "INST. MODS 02", value)
+	for _, b := range []struct {
+		row    int
+		labels []string
+	}{{5, []string{"MOD1", "DEST", "AMT", "ATK", "HOLD", "DEC"}}, {13, []string{"MOD2", "DEST", "AMT", "ATK", "HOLD", "DEC"}}} {
+		for i, l := range b.labels {
+			draw(b.row+i, 1, l, label)
+			draw(b.row+i, 6, fmt.Sprintf("%02X", b.row+i), value)
+		}
+	}
+	params := view.ParamLayout(s, &p.Firmware.Layout)
+	for name, want := range map[string]string{"MOD1": "05", "MOD1 DEC": "0A", "MOD2 DEC": "12", "MOD2 DEST": "0E"} {
+		if got := params[name].Value; got != want {
+			t.Errorf("%s = %q, want %q (all: %v)", name, got, want, params)
+		}
+	}
+	if _, ok := params["DEC"]; ok {
+		t.Error("a bare DEC is left")
+	}
+	// MOD2 an LFO: its block has no DEC, and MOD1's stays "MOD1 DEC".
+	for i, l := range []string{"MOD2", "DEST", "AMT", "OSC", "TRIG", "FREQ"} {
+		draw(13+i, 1, l+"    "[len(l)-1:], label)
+	}
+	params = view.ParamLayout(s, &p.Firmware.Layout)
+	for _, name := range []string{"MOD1 DEC", "MOD1 ATK", "MOD2 FREQ"} {
+		if _, ok := params[name]; !ok {
+			t.Errorf("no %s: %v", name, params)
+		}
 	}
 }
