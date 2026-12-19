@@ -92,6 +92,9 @@ type M8 struct {
 	// PlayRows has tracks play (track 1-8 -> song row): the song view draws a
 	// play marker left of that cell. The rows don't advance.
 	PlayRows map[int]int
+	// Preview is a note the track display shows for a track (1-8) that does
+	// not play, as keyjazz or a MIDI note would.
+	Preview map[int]string
 	// AfterPress runs after each of omm8's presses, with the lock held.
 	AfterPress func(m *M8)
 
@@ -270,6 +273,8 @@ func (m *M8) setButtons(b wire.Buttons) {
 		if m.kind == "song" && dir&(wire.Up|wire.Down) != 0 {
 			m.move(dir, 16)
 		}
+	case down == wire.Play && b == wire.Play:
+		m.play()
 	case dir != 0 && b&(wire.Modifiers) == 0:
 		m.move(dir, 1)
 	}
@@ -585,6 +590,23 @@ func (m *M8) screen() [][]cell {
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
+	// The track display: the note of each playing track (its chain.s first
+	// step), or a preview.
+	td := lay.TrackDisplay
+	for t := 1; t <= td.LastRow-td.FirstRow+1; t++ {
+		note := "---"
+		if n, ok := m.Preview[t]; ok {
+			note = n
+		}
+		if r, ok := m.PlayRows[t]; ok {
+			if c := m.Song[r][t-1]; c != empty {
+				if p := m.Chains[c][0].Phrase; p != empty && m.Phrases[p][0].Note >= 0 && m.Phrases[p][0].Note != Off {
+					note = view.NoteName(m.Phrases[p][0].Note)
+				}
+			}
+		}
+		put(td.FirstRow+t-1, td.FirstCol, fmt.Sprintf("%d %s", t, note), white, black)
+	}
 	// The view map: P above, the main row, V below; the current view in the accent.
 	vm := lay.ViewMap
 	put(vm.FirstRow+1, vm.FirstCol, "P", white, black)
@@ -774,4 +796,34 @@ func (m *M8) drawPicker(put func(r, c int, s string, fg, bg wire.Color)) (curRow
 		r += (b[1]-b[0]+7)/8 + 1
 	}
 	return curRow, curCol, curW
+}
+
+// -- playback ----------------------------------------------------------------------
+
+// play is PLAY: anything playing stops; in the song view, a stopped song
+// plays every track with a chain on the cursor row. The caller holds the
+// lock.
+func (m *M8) play() {
+	if len(m.PlayRows) > 0 {
+		m.PlayRows = nil
+		return
+	}
+	if m.kind != "song" {
+		return
+	}
+	for t, c := range m.Song[m.songRow] {
+		if c != empty {
+			if m.PlayRows == nil {
+				m.PlayRows = map[int]int{}
+			}
+			m.PlayRows[t+1] = m.songRow
+		}
+	}
+}
+
+// Playing tells whether the song plays.
+func (m *M8) Playing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.PlayRows) > 0
 }

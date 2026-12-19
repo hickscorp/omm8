@@ -405,9 +405,17 @@ func sortedKeys[V any](m map[int]V) []int {
 
 // -- playback -------------------------------------------------------------------
 
-// playing tells whether the song view shows a playing track. Play and Stop
-// read it there only: a note shown elsewhere can be a preview.
+// playing tells whether the song view shows a play marker. The markers are
+// on the playing rows, which can be scrolled off screen: then only the
+// track display shows that the song plays (songPlays).
 func playing(v view.View) bool { return len(v.PlayingTracks) > 0 }
+
+// songPlays tells whether the song plays, read in the song view: from its
+// play markers, or from the track display on its right, which shows the
+// notes of the playing tracks wherever the cursor is. A note shown there
+// can also be a preview (keyjazz, a MIDI note): Play and Stop check what
+// PLAY did.
+func songPlays(v view.View) bool { return playing(v) || len(v.NowPlaying) > 0 }
 
 // Play plays the song from songRow (restarting if it is playing).
 func (e *Editor) Play(songRow int) (view.View, error) {
@@ -418,16 +426,24 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 	if err != nil {
 		return v, err
 	}
-	if playing(v) {
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 500*time.Millisecond); err != nil {
+	if songPlays(v) {
+		marked := playing(v)
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) || !marked && playing(w) },
+			500*time.Millisecond); err != nil {
 			return v, err
+		}
+		if !marked && playing(v) {
+			// Only notes showed, and PLAY started the song from the cursor:
+			// they were a preview.
+			return v, nil
 		}
 		// PLAY toggles: pressing again while it still plays (a dropped press)
 		// would stop the song for good.
-		if playing(v) {
+		if songPlays(v) {
 			return v, errorf("pressed PLAY to restart from row %02X but the song still plays (a dropped press?): retry", songRow)
 		}
 	}
+	// The song plays from the cursor row, which is on screen: its markers show.
 	if v, err = e.pressUntil("play", playing, 800*time.Millisecond); err != nil {
 		return v, err
 	}
@@ -440,13 +456,26 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 // Stop stops the song.
 func (e *Editor) Stop() (view.View, error) {
 	v, err := e.GotoView("song")
-	if err != nil || !playing(v) {
+	if err != nil || !songPlays(v) {
 		return v, err
 	}
-	if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 800*time.Millisecond); err != nil {
+	marked := playing(v)
+	if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) || !marked && playing(w) },
+		800*time.Millisecond); err != nil {
 		return v, err
 	}
-	if playing(v) {
+	if !marked && playing(v) {
+		// Only notes showed, and PLAY started the song from the cursor: they
+		// were a preview. Stop it again.
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 800*time.Millisecond); err != nil {
+			return v, err
+		}
+		if playing(v) {
+			return v, errorf("the notes shown were a preview: PLAY started the song, and pressing it again did not stop it")
+		}
+		return v, nil
+	}
+	if songPlays(v) {
 		return v, errorf("pressed PLAY but the song is still playing")
 	}
 	return v, nil

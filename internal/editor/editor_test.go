@@ -3,15 +3,19 @@ package editor
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"omm8/internal/device"
+	"omm8/internal/golden"
 	"omm8/internal/model"
 	"omm8/internal/observer"
 	"omm8/internal/profile"
+	"omm8/internal/raster"
+	"omm8/internal/view"
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
 )
@@ -406,5 +410,104 @@ func TestNewChainWithoutAFreeRow(t *testing.T) {
 		if r.m8.Song[row][1] != want {
 			t.Errorf("song row %02X track 2 holds %d, want %d", row, r.m8.Song[row][1], want)
 		}
+	}
+}
+
+// playRig is a virtual M8 whose song has chains on rows 00 and 20 (track
+// 1), playing from row 00 with the song cursor moved to row 30: the play
+// markers are off screen, only the track display shows the song plays.
+func playRig(t *testing.T) (*rig, *Editor) {
+	t.Helper()
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Song[0x20][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	ed := r.editor()
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	row := 0x30
+	v, err := ed.MoveCursor(&row, "")
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if len(v.PlayingTracks) != 0 || len(v.NowPlaying) == 0 {
+		t.Fatalf("want the play markers off screen and notes in the track display: %v %v\n%s",
+			v.PlayingTracks, v.NowPlaying, r.m8.Text())
+	}
+	return r, ed
+}
+
+// Stop stops a song whose playing rows are scrolled off screen.
+func TestStopOffScreen(t *testing.T) {
+	r, ed := playRig(t)
+	if _, err := ed.Stop(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if r.m8.Playing() {
+		t.Fatalf("the song still plays\n%s", r.m8.Text())
+	}
+	if _, err := ed.Stop(); err != nil || r.m8.Playing() { // stopped: nothing to do
+		t.Fatalf("Stop on a stopped song: %v, playing %v", err, r.m8.Playing())
+	}
+}
+
+// Play restarts a song whose playing rows are scrolled off screen, from
+// the row asked.
+func TestPlayOffScreen(t *testing.T) {
+	r, ed := playRig(t)
+	if _, err := ed.Play(0x20); err != nil {
+		r.fail(t, ed, err)
+	}
+	var rows map[int]int
+	r.m8.Do(func(m *vm8.M8) { rows = maps.Clone(m.PlayRows) })
+	if rows[1] != 0x20 {
+		t.Fatalf("plays %v, want track 1 from row 20\n%s", rows, r.m8.Text())
+	}
+}
+
+// A preview note in the track display of a stopped song is not playback:
+// Stop leaves the song stopped, Play starts it.
+func TestPreviewIsNotPlayback(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.Preview = map[int]string{2: "E-4"}
+	})
+	ed := r.editor()
+	if _, err := ed.Stop(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if r.m8.Playing() {
+		t.Fatalf("Stop started the song\n%s", r.m8.Text())
+	}
+	if _, err := ed.Play(0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if !r.m8.Playing() {
+		t.Fatalf("Play did not start the song\n%s", r.m8.Text())
+	}
+}
+
+// On the M8 (editor1.bin), the song played while the song view showed rows
+// 10-1F: no play marker on screen, the notes in the track display.
+func TestSongPlaysScrolledAway(t *testing.T) {
+	seen := 0
+	_, _, err := golden.Replay("../../testdata/recordings/model02/editor1.golden.json", func(f golden.Frame, s *raster.Screen) {
+		v := view.Parse(s)
+		if v.Kind != "song" || v.FirstRow != 0x10 || len(v.PlayingTracks) != 0 {
+			return
+		}
+		seen++
+		if !songPlays(v) {
+			t.Errorf("record %d: the song plays, read as stopped: %v", f.Record, v.NowPlaying)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen == 0 {
+		t.Fatal("no song screen scrolled away from the playing rows in editor1.bin")
 	}
 }
