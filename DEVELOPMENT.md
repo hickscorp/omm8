@@ -19,7 +19,7 @@ Docker and plain Podman work too, with the changes in [md/dev-container.md](md/d
 2. **Reopen in Container.** The first start installs Go and Node from `.tool-versions` and builds `bin/omm8`, which takes a few minutes. `.devcontainer/compose.local.yml` is created empty: your own mounts go there (start from `compose.local.example.yml`, keeping only lines whose source exists on your machine).
 3. **In the container's terminal:** `bin/omm8 detect` finds the M8, and `bin/omm8 bridge` serves the web UI, which VS Code forwards to http://127.0.0.1:8008.
 
-`bin/` is first on the PATH, so `omm8` in the container is the latest `make build`. What the container mounts from the host, and why, is in [md/dev-container.md](md/dev-container.md).
+`bin/` is first on the PATH, so `omm8` in the container is the latest `make build`. To use the same build on the host, run `tools/install.sh` there: it installs `bin/omm8` as `~/.local/bin/omm8`. What the container mounts from the host, and why, is in [md/dev-container.md](md/dev-container.md).
 
 ## The loop
 
