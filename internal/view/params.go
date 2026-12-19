@@ -174,19 +174,21 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			end = t.col + len(t.text)
 		}
 	}
-	// On a view of blocks, and for a label shown more than once, a label is
-	// named after the head of its block: the label at the top of the labels
-	// right above it in its column ("MOD2 DEST").
-	count := map[string]int{}
+	// On a view of blocks, a label is named after the head of its block:
+	// the label at the top of the labels right above it in its column
+	// ("MOD2 DEST"). Elsewhere a label shown again is named so, its first
+	// showing (in reading order) keeping the bare label.
 	at := map[[2]int]*acc{}
 	for _, a := range all {
-		count[a.label]++
 		at[[2]int{a.labelRow, a.labelCol}] = a
 	}
 	params := map[string]Param{}
+	shown := map[string]bool{}
 	for _, a := range all {
 		name := a.label
-		if blocks || count[a.label] > 1 {
+		again := shown[a.label]
+		shown[a.label] = true
+		if blocks || again {
 			head := a
 			for r := a.labelRow - 1; at[[2]int{r, a.labelCol}] != nil; r-- {
 				head = at[[2]int{r, a.labelCol}]

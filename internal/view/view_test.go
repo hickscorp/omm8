@@ -157,4 +157,13 @@ func TestRepeatedLabels(t *testing.T) {
 			t.Errorf("no %s: %v", name, params)
 		}
 	}
+	// On a view not laid out in blocks, a label's first showing keeps its
+	// name, and a later one is named after its head.
+	draw(3, 1, "INSTRUMENT 02", value)
+	params = view.ParamLayout(s, &p.Firmware.Layout)
+	for name, want := range map[string]string{"DEST": "06", "MOD2 DEST": "0E", "DEC": "0A", "MOD1": "05"} {
+		if got := params[name].Value; got != want {
+			t.Errorf("%s = %q, want %q (all: %v)", name, got, want, params)
+		}
+	}
 }
