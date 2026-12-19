@@ -79,13 +79,15 @@ func checkMods(v view.View, mods map[string]string) error {
 
 // setMods sets the modulators of the instrument on screen, in a stable
 // order: each modulator's type (MOD1...) before its other parameters,
-// which depend on it.
+// which depend on it. It goes back to the instrument, even when a
+// modulator can't be set (unless the user took over).
 func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 	v, err := e.openMods()
 	if err != nil {
 		return v, err
 	}
 	if err := checkMods(v, mods); err != nil {
+		e.closeMods()
 		return v, err
 	}
 	labels := slices.Sorted(maps.Keys(mods))
@@ -94,6 +96,9 @@ func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 	})
 	for _, l := range labels {
 		if v, err = e.SetParam(l, mods[l]); err != nil {
+			if isEditError(err) { // not when the user took over
+				e.closeMods()
+			}
 			return v, err
 		}
 	}
