@@ -527,6 +527,30 @@ func TestSongPlaysScrolledAway(t *testing.T) {
 	}
 }
 
+// A double tap missed during playback inserts the last number used: it is
+// taken out again and tried once more.
+func TestMissedDoubleTapIsRetried(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.MissDoubleTaps = 1
+	})
+	ed := r.editor()
+	if _, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	c := r.m8.Song[1][1]
+	if c < 1 || r.m8.Phrases[r.m8.Chains[c][0].Phrase][0].Note != 52 {
+		t.Fatalf("song row 01 track 2: chain %d\n%s", c, r.m8.Text())
+	}
+	missed := false
+	r.m8.Do(func(m *vm8.M8) { missed = m.MissDoubleTaps == 0 })
+	if !missed {
+		t.Fatal("no double tap was missed")
+	}
+}
+
 // When building a chain out of the way fails, the chain is taken back out
 // of the song: nothing is left parked at the end of the track.
 func TestFailedScratchChainIsRemoved(t *testing.T) {
@@ -545,6 +569,10 @@ func TestFailedScratchChainIsRemoved(t *testing.T) {
 	_, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false)
 	if err == nil || !strings.Contains(err.Error(), "taken out of the song again") {
 		t.Fatalf("want a failure that removed the chain, got %v", err)
+	}
+	// The phrase the missed taps inserted is phrase 00, used in chain 00.
+	if !strings.Contains(err.Error(), "its title mark '^' says it is used elsewhere") {
+		t.Fatalf("the failure does not say why the phrase is not new: %v", err)
 	}
 	for row := range 256 {
 		if row != 0 && r.m8.Song[row][1] >= 0 {

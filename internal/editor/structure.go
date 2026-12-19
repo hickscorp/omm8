@@ -21,13 +21,51 @@ func isHexCell(text *string) bool {
 
 // createHere double-taps EDIT on the empty cell under the cursor to create
 // a new chain or phrase, then checks in its view that it is new (empty and
-// unshared). A missed double tap inserts the last number used instead:
-// then the cell is cleared again and an error returned.
+// unshared). A missed double tap (a press dropped during playback) inserts
+// the last number used instead: then the cell is cleared again and the
+// double tap tried once more, before an error is returned.
 func (e *Editor) createHere(what, child string) (view.View, error) {
+	for try := 1; ; try++ {
+		v, err := e.createTap(what, child)
+		if m, ok := err.(*missedTap); ok && m.cleared && try < 2 {
+			continue
+		}
+		return v, err
+	}
+}
+
+// notNew says why a view just entered is not a new chain or phrase: its
+// title mark, or its first cell that holds something.
+func (e *Editor) notNew(v view.View) string {
+	if v.Shared {
+		return fmt.Sprintf("its title mark %s says it is used elsewhere", quote(v.Marks))
+	}
+	for _, r := range v.Rows {
+		for _, c := range e.columns(v.Kind) {
+			if text := r.Cells[c]; !emptyCell(c, text) {
+				return fmt.Sprintf("row %X %s holds %s", r.Row, c, quote(strings.TrimSpace(text)))
+			}
+		}
+	}
+	return "its rows could not be read"
+}
+
+// missedTap is a double tap that inserted a number in use. cleared: the
+// cell is empty again, under the cursor, ready for another try.
+type missedTap struct {
+	error
+	cleared bool
+}
+
+func (m *missedTap) Unwrap() error { return m.error }
+
+// createTap double-taps EDIT and checks what it created.
+func (e *Editor) createTap(what, child string) (view.View, error) {
 	v, err := e.editPress("edit*2", "creating a "+what, nowFilled)
 	if err != nil {
 		return v, err
 	}
+	cell := v.Position()
 	if !isHexCell(v.CursorText) {
 		return v, errorf("could not create a %s (%s)", what, v.Summary())
 	}
@@ -63,7 +101,9 @@ func (e *Editor) createHere(what, child string) (view.View, error) {
 			back = e.placed(e.View())
 		}
 	}
-	return back, errorf("%s %s inserted by EDIT is not new (missed double tap?); removed it again", what, number)
+	cleared := back.Position() == cell && back.CursorText != nil && !isHexCell(back.CursorText)
+	return back, &missedTap{errorf("%s %s inserted by EDIT is not new (%s; a missed double tap inserts the last "+
+		"number used); removed it again", what, number, e.notNew(inner)), cleared}
 }
 
 // OpenSongCell shows the song view with the cursor on (song row, track
