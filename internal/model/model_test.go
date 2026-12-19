@@ -280,3 +280,23 @@ func TestSweepsKeepTheirWindows(t *testing.T) {
 		t.Fatalf("user active at %v", at)
 	}
 }
+
+func TestMixer(t *testing.T) {
+	lay := profile.Fallback().Firmware.Layout
+	lay.Mixer = []profile.Cell{{Name: "MIX", Row: 17, Col: 28, Width: 2}, {Name: "INPUT", Row: 17, Col: 13, Width: 2}}
+	m := New(&lay)
+	// Half drawn: INPUT isn't shown yet.
+	m.Observe(view.View{Kind: "mixer", Params: map[string]string{"MIX": "E0"}}, at(1), false)
+	if _, ok := m.Get(MixerKey("MIX")); ok {
+		t.Fatal("a half-drawn mixer was recorded")
+	}
+	m.Observe(view.View{Kind: "mixer", Params: map[string]string{"MIX": "E0", "INPUT": "00"}}, at(2), false)
+	m.Observe(view.View{Kind: "mixer", Params: map[string]string{"MIX": "C0", "INPUT": "00"}}, at(3), false)
+	cs := m.ChangesSince("test")
+	if len(cs) != 1 || cs[0].Cell != "mixer MIX" || cs[0].Before != "E0" || cs[0].After != "C0" || cs[0].Source != "user" {
+		t.Fatalf("changes %+v", cs)
+	}
+	if k := m.Known(); len(k) != 0 {
+		t.Fatalf("known %v", k)
+	}
+}

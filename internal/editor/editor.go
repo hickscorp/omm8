@@ -242,6 +242,8 @@ func cellKey(v view.View) (model.Key, bool) {
 		if v.Number != nil {
 			return model.InstrumentKey(*v.Number, col), true
 		}
+	case "mixer":
+		return model.MixerKey(col), true
 	}
 	return model.Key{}, false
 }

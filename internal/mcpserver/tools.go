@@ -389,6 +389,40 @@ instrument as they are now (they depend on the type).`,
 			}))
 		})
 
+	type mixerIn struct {
+		Params map[string]string `json:"params,omitempty" jsonschema:"Levels by name, hex 00-FF, such as {\"MIX\": \"E0\", \"TRACK 3\": \"A0\"}; none only reads"`
+		Force  bool              `json:"force,omitempty"`
+	}
+	tool(ts, "m8_mixer", `Set levels of the mixer by name (hex 00-FF), then return every level as
+it is now; without params, only read them. Names:
+- OUTPUT VOL: the M8's output (above F0 is loud); MIX: the song's main mix
+- TRACK 1 to TRACK 8: the track volumes
+- MX, DE, RE: the chorus (ModFX), delay and reverb returns
+- INPUT, USB: the audio inputs, and their sends INPUT MX, INPUT DE,
+  INPUT RE, USB MX, USB DE, USB RE
+- LIM: the limiter; DJF: the DJ filter (80 off, lower low-pass, higher
+  high-pass); OTT: parallel compression (00-80 mixes it in)
+Each level is set exactly and checked on screen; names and values are
+checked before the first press, so a typo changes nothing. The mixer's
+track row moves the song view's track column: it is put back. Returns
+'ok', the receipts (cells 'mixer MIX'...) and the levels. To change levels
+in time with the song, use the mixer FX in a phrase instead (VMV, VT1-VT8,
+DJC...: m8_docs('effects')).`,
+		func(ctx context.Context, in mixerIn) (*mcp.CallToolResult, error) {
+			params := map[string]string{}
+			for l, v := range in.Params {
+				params[strings.ToUpper(strings.TrimSpace(l))] = v
+			}
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				if len(params) > 0 {
+					if _, err := ed.SetMixer(params); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadMixer()
+			})
+		})
+
 	type setSongIn struct {
 		Cells []SongCell `json:"cells"`
 		Force bool       `json:"force,omitempty"`

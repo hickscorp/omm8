@@ -72,7 +72,7 @@ func TestTools(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := "m8_batch m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_play m8_press " +
+	want := "m8_batch m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press " +
 		"m8_read m8_redraw m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_state m8_stop m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)

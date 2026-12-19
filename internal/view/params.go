@@ -4,6 +4,7 @@ package view
 
 import (
 	"regexp"
+	"strings"
 
 	"omm8/internal/profile"
 	"omm8/internal/raster"
@@ -74,6 +75,16 @@ var (
 // the words at column 1, away from the cursor's row (where every word takes
 // the accent colour). A word at column 1 is always a label.
 func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
+	if len(lay.Mixer) > 0 {
+		text := s.Lines()
+		lines := make([]line, len(text))
+		for i, t := range text {
+			lines[i] = line(t)
+		}
+		if kind, _, _ := title(lines, lay); kind == "mixer" {
+			return placedParams(lines, lay.Mixer)
+		}
+	}
 	g := s.Grid()
 	type rowToks struct {
 		r    int
@@ -198,4 +209,18 @@ func (c *counterColor) mostCommon() (wire.Color, bool) {
 		}
 	}
 	return best, top > 0
+}
+
+// placedParams reads values at the places the profile gives (the mixer).
+// A value not drawn yet is "".
+func placedParams(lines []line, cells []profile.Cell) map[string]Param {
+	params := map[string]Param{}
+	for _, c := range cells {
+		value := ""
+		if c.Row < len(lines) {
+			value = strings.TrimSpace(lines[c.Row].cell(c.Col, c.Width))
+		}
+		params[c.Name] = Param{c.Row, c.Col, value}
+	}
+	return params
 }

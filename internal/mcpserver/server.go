@@ -52,7 +52,8 @@ Know before acting:
 Write by stating the result (idempotent: only differing cells are touched,
 repeating a call changes nothing):
 - m8_write_phrase: notes at a song position, creating chain and phrase.
-- m8_set_song / m8_set_chain / m8_set_phrase / m8_set_table / m8_instrument:
+- m8_set_song / m8_set_chain / m8_set_phrase / m8_set_table / m8_instrument /
+  m8_mixer (levels: MIX, track volumes, returns, DJ filter...):
   set cells by number; exact=true makes a chain/phrase/table exactly that.
 Every write returns receipts: each cell's value before and after. A phrase
 used in several places (title mark) is refused unless allow_shared.

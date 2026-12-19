@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"omm8/internal/profile"
+	"omm8/internal/raster"
 	"omm8/internal/view"
 )
 
@@ -336,6 +337,13 @@ func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
 
 // MoveToParam puts the cursor on the value of a parameter (its label on
 // screen).
+//
+// Cursor moves on parameter screens are not a grid: the mixer's wrap from
+// one block to another, and some go nowhere. MoveToParam learns the moves
+// as it presses them. It takes the most direct move it hasn't tried yet
+// (rows first, then columns), from where the cursor is or from the nearest
+// place it knows how to reach, and gives up on a move that went nowhere
+// twice (a press can be dropped).
 func (e *Editor) MoveToParam(label string) (view.View, error) {
 	v := e.View()
 	params := e.params()
@@ -348,35 +356,119 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 		slices.Sort(have)
 		return v, errorf("no parameter %q here; have: %s", label, strings.Join(have, ", "))
 	}
+	kind, target := v.Kind, place{p.Row, p.Col}
+	known := map[place]map[string]place{} // where each move went
+	nowhere := map[place]map[string]int{} // moves that went nowhere, and how often
 	var err error
-	for range 30 {
+	for range 40 {
 		if v.CursorColumn != nil && *v.CursorColumn == label {
 			return e.placed(v), nil
 		}
-		if v.CursorRow == nil {
+		here, ok := e.cursorPlace()
+		if !ok {
 			return v, errorf("cursor not found (%s)", v.Summary())
 		}
-		chord := ""
-		switch {
-		case *v.CursorRow < p.Row:
-			chord = "down"
-		case *v.CursorRow > p.Row:
-			chord = "up"
-		default:
-			cur := 0
-			if v.CursorColumn != nil {
-				cur = e.params()[*v.CursorColumn].Col
-			}
-			chord = "left"
-			if p.Col > cur {
-				chord = "right"
-			}
+		path := nextMoves(here, target, known, nowhere)
+		if path == nil {
+			break
 		}
-		if v, err = e.Press(chord); err != nil {
-			return v, err
+		for i, chord := range path {
+			from := here
+			expected, planned := known[from][chord]
+			if v, err = e.Press(chord); err != nil {
+				return v, err
+			}
+			if v.Kind != kind {
+				return v, &Interference{fmt.Sprintf("the M8 left the %s view while omm8 was moving to %s (now %s): "+
+					"the user is using the M8; stopped", v.Kind, label, v.Summary())}
+			}
+			if here, ok = e.cursorPlace(); !ok {
+				return v, errorf("cursor not found (%s)", v.Summary())
+			}
+			if here == from {
+				if nowhere[from] == nil {
+					nowhere[from] = map[string]int{}
+				}
+				nowhere[from][chord]++
+			} else {
+				if known[from] == nil {
+					known[from] = map[string]place{}
+				}
+				known[from][chord] = here
+			}
+			if i < len(path)-1 && (!planned || here != expected) {
+				break // not where the path expected: plan again
+			}
 		}
 	}
 	return v, errorf("could not reach parameter %q (%s)", label, v.Summary())
+}
+
+// place is a cursor's screen row and first column.
+type place struct{ row, col int }
+
+// moves are the cursor moves on a parameter screen.
+var moves = []string{"up", "down", "left", "right"}
+
+// nextMoves plans the next presses towards target: the known moves to the
+// nearest place with a move not tried yet, then that move. The most direct
+// untried move wins (rows first, then columns), then the nearest place.
+// nil: nothing is left to try.
+func nextMoves(here, target place, known map[place]map[string]place, nowhere map[place]map[string]int) []string {
+	// rank orders the moves from a place: towards the target's row, then
+	// its column, then the others.
+	rank := func(at place, move string) int {
+		switch {
+		case move == "down" && at.row < target.row, move == "up" && at.row > target.row:
+			return 0
+		case move == "right" && at.col < target.col, move == "left" && at.col > target.col:
+			return 1
+		}
+		return 2
+	}
+	// Breadth first over the known moves: the path to each place.
+	paths := map[place][]string{here: {}}
+	queue := []place{here}
+	bestRank, best := 3, []string(nil)
+	for len(queue) > 0 {
+		at := queue[0]
+		queue = queue[1:]
+		if at == target {
+			return paths[at]
+		}
+		for _, m := range moves {
+			if _, tried := known[at][m]; tried || nowhere[at][m] >= 2 {
+				continue
+			}
+			if r := rank(at, m); r < bestRank {
+				bestRank, best = r, append(slices.Clone(paths[at]), m)
+			}
+		}
+		for _, m := range moves {
+			if next, ok := known[at][m]; ok {
+				if _, seen := paths[next]; !seen {
+					paths[next] = append(slices.Clone(paths[at]), m)
+					queue = append(queue, next)
+				}
+			}
+		}
+	}
+	return best
+}
+
+// cursorPlace is where the cursor is on the screen.
+func (e *Editor) cursorPlace() (place, bool) {
+	var p place
+	found := false
+	e.conn.WithScreen(func(s *raster.Screen) {
+		for _, h := range s.Cursor() {
+			if strings.TrimSpace(h.Text) != "" {
+				p, found = place{h.Row, h.ColStart}, true
+				return
+			}
+		}
+	})
+	return p, found
 }
 
 // gotoProjectItem puts the cursor on item of the project view's row label
@@ -443,6 +535,12 @@ func (e *Editor) Where() view.Position { return e.knownView(400 * time.Milliseco
 // when a step fails it gives up quietly, since the action already finished
 // and the cursor's place is only a courtesy.
 func (e *Editor) Restore(p view.Position) {
+	if p.Kind == "mixer" {
+		if _, err := e.GotoMixer(); err == nil && p.Column != "" {
+			e.MoveToParam(p.Column)
+		}
+		return
+	}
 	if !e.onMainRow(p.Kind) && p.Kind != "live" {
 		return
 	}

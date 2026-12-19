@@ -100,12 +100,18 @@ type M8 struct {
 
 	picking bool // the effect picker is open (EDIT held on a command)
 	pickAt  int  // the command under its cursor
+
+	// Mixer holds the mixer's levels by name (mixer.go).
+	Mixer      map[string]int
+	mixerAt    string // the mixer cell under the cursor
+	mixerFresh bool   // the mixer just opened: it ignores the first move
 }
 
 // New returns a virtual M8 with an empty project, for profile p.
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
-		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F}}
+		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
+		Mixer: newMixer(), mixerAt: "MX"}
 	for r := range m.Song {
 		for t := range m.Song[r] {
 			m.Song[r][t] = empty
@@ -340,6 +346,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 	case "phrase":
 		m.phraseRow = clamp(m.phraseRow+dr, 0, 15)
 		m.phrCol = clamp(m.phrCol+dc, 0, len(m.columns())-1)
+	case "mixer":
+		m.mixerMove(dir)
 	}
 }
 
@@ -359,6 +367,10 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind = "song"
 	case dir == wire.Left && m.kind == "phrase":
 		m.kind = "chain"
+	case dir == wire.Down && m.kind == "song":
+		m.openMixer()
+	case dir == wire.Up && m.kind == "mixer":
+		m.kind = "song"
 	}
 }
 
@@ -373,6 +385,12 @@ func (m *M8) at() (*int, string) {
 			return &r.Phrase, "phrase"
 		}
 		return &r.Transpose, "transpose"
+	case "mixer":
+		if _, ok := m.Mixer[m.mixerAt]; !ok {
+			return nil, "mixer" // EQ, the second input
+		}
+		v := m.Mixer[m.mixerAt]
+		return &v, "mixer" // written back by adjust
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
@@ -498,6 +516,9 @@ func (m *M8) adjust(dir wire.Buttons) {
 		*p = clamp(*p+d, 0, 0xFF)
 	}
 	m.last[col] = *p
+	if col == "mixer" {
+		m.Mixer[m.mixerAt] = *p
+	}
 }
 
 // -- drawing ---------------------------------------------------------------------
@@ -585,6 +606,9 @@ func (m *M8) screen() [][]cell {
 		}
 		c := cs[m.phrCol]
 		curRow, curCol, curW = lay.GridTop+m.phraseRow, c.Col, c.Width
+	case "mixer":
+		title = "MIXER"
+		curRow, curCol, curW = m.drawMixer(put)
 	}
 	put(lay.TitleRow, 1, title, white, black)
 	for i := range curW {
@@ -612,8 +636,12 @@ func (m *M8) screen() [][]cell {
 	put(vm.FirstRow+1, vm.FirstCol, "P", white, black)
 	put(vm.FirstRow+2, vm.FirstCol, "SCPIT", white, black)
 	put(vm.FirstRow+3, vm.FirstCol, "V", white, black)
-	i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
-	g[vm.FirstRow+2][vm.FirstCol+i].fg = accent
+	if m.kind == "mixer" { // the row below the main row
+		g[vm.FirstRow+3][vm.FirstCol].fg = accent
+	} else {
+		i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
+		g[vm.FirstRow+2][vm.FirstCol+i].fg = accent
+	}
 	return g
 }
 

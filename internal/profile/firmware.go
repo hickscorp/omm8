@@ -55,12 +55,16 @@ type Layout struct {
 	ViewMap Area
 	// Message is the help and status text at the bottom.
 	Message Area
-	// Params is where parameter screens (instrument, mixer...) put their
+	// Params is where parameter screens (instrument, project...) put their
 	// labels and values.
 	Params Area
 	// TextParams are the parameters that hold free text (names): EDIT on
 	// them types characters, so they are not set like values.
 	TextParams []string
+	// Mixer places the mixer view's values. Its labels are below their
+	// values or missing (track volumes), so they are named here, not read.
+	// Empty: the mixer is read like the other parameter screens.
+	Mixer []Cell
 
 	// Prompt is how a confirmation prompt shows.
 	Prompt Prompt
@@ -109,6 +113,12 @@ func (g Grid) Index(name string) int {
 	return slices.IndexFunc(g.Columns, func(c Column) bool { return c.Name == name })
 }
 
+// Cell is a named value at a place on the screen.
+type Cell struct {
+	Name            string
+	Row, Col, Width int
+}
+
 // Area is a block of screen rows and columns, both ends included.
 type Area struct {
 	FirstRow, LastRow int
@@ -136,6 +146,9 @@ type Navigation struct {
 	MainRow []string
 	// BackToMain is the chord that returns from a view off the main row.
 	BackToMain map[string]string
+	// Reach is the chord that opens a view off the main row from the song
+	// view.
+	Reach map[string]string
 	// Step moves between numbered instruments and tables: "+1", "-1", "+16"
 	// and "-16" to their chords.
 	Step map[string]string
@@ -226,8 +239,21 @@ var firmware6 = Firmware{
 		Message:    Area{FirstRow: 22, LastRow: 23, FirstCol: 0, LastCol: 39},
 		Params:     Area{FirstRow: 4, LastRow: 21, FirstCol: 1, LastCol: 33},
 		TextParams: []string{"NAME"},
-		Prompt:     Prompt{OK: "OK", Cancel: "CANCEL"},
-		Picker:     Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
+		// The mixer of the Model:02 with the large font, toured on 6.6.5
+		// (md/protocol-notes.md). Left out: EQ (a sub-view) and the second
+		// INPUT volume ('--' until dual mono is on).
+		Mixer: []Cell{
+			{"OUTPUT VOL", 5, 13, 2},
+			{"TRACK 1", 12, 1, 2}, {"TRACK 2", 12, 4, 2}, {"TRACK 3", 12, 7, 2}, {"TRACK 4", 12, 10, 2},
+			{"TRACK 5", 12, 13, 2}, {"TRACK 6", 12, 16, 2}, {"TRACK 7", 12, 19, 2}, {"TRACK 8", 12, 22, 2},
+			{"MX", 17, 1, 2}, {"DE", 17, 4, 2}, {"RE", 17, 7, 2},
+			{"INPUT", 17, 13, 2}, {"USB", 17, 19, 2},
+			{"INPUT MX", 19, 13, 2}, {"INPUT DE", 20, 13, 2}, {"INPUT RE", 21, 13, 2},
+			{"USB MX", 19, 19, 2}, {"USB DE", 20, 19, 2}, {"USB RE", 21, 19, 2},
+			{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
+		},
+		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
+		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		CellFormats: map[string]string{
 			"song":       `[0-9A-F]{2}|--`,
 			"phrase":     `[0-9A-F]{2}|--`,
@@ -237,6 +263,7 @@ var firmware6 = Firmware{
 			"instrument": `[0-9A-F]{2}|--`,
 			"fx":         `[A-Z0-9]{3}|---`,
 			"fx_value":   `[0-9A-F]{2}`,
+			"mixer":      `[0-9A-F]{2}`,
 		},
 	},
 	Nav: Navigation{
@@ -245,6 +272,7 @@ var firmware6 = Firmware{
 			"project": "shift+down", "groove": "shift+down",
 			"mixer": "shift+up", "live": "shift+left",
 		},
+		Reach: map[string]string{"mixer": "shift+down"},
 		// Seen on the instrument view: up adds 16, down takes 16 away.
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
 	},

@@ -300,10 +300,16 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 			v.CursorRow = ptr(cursor.Row)
 			v.CursorText = ptr(strings.TrimSpace(cursor.Text))
 			// The parameter whose value starts nearest left of the cursor,
-			// on its row; the larger label wins a tie.
+			// on its row; the larger label wins a tie. The mixer's values
+			// are placed: the cursor is on one or on none (the EQ button, a
+			// value the profile leaves out).
+			placed := kind == "mixer" && len(lay.Mixer) > 0
 			best, bestCol := "", -1
 			for _, k := range slices.Sorted(maps.Keys(params)) {
 				p := params[k]
+				if placed && p.Col != cursor.ColStart {
+					continue
+				}
 				if p.Row == cursor.Row && p.Col <= cursor.ColStart && p.Col >= bestCol {
 					best, bestCol = k, p.Col
 				}

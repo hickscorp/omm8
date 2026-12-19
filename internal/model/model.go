@@ -41,11 +41,12 @@ const (
 	Phrase     = "phrase"
 	Table      = "table"
 	Instrument = "instrument"
+	Mixer      = "mixer"
 )
 
 // Key names one cell: a song cell (Row, Track), a grid cell of a chain,
 // phrase or table (Number, Row, Column), or an instrument parameter
-// (Number, Column).
+// (Number, Column), or a mixer parameter (Column).
 type Key struct {
 	Kind   string
 	Number int
@@ -62,6 +63,9 @@ func GridKey(kind string, number, row int, column string) Key {
 	return Key{Kind: kind, Number: number, Row: row, Column: column}
 }
 
+// MixerKey is a parameter of the mixer.
+func MixerKey(label string) Key { return Key{Kind: Mixer, Column: label} }
+
 // InstrumentKey is a parameter of an instrument.
 func InstrumentKey(number int, label string) Key {
 	return Key{Kind: Instrument, Number: number, Column: label}
@@ -74,14 +78,17 @@ func (k Key) Name() string {
 		return fmt.Sprintf("song row %02X track %d", k.Row, k.Track)
 	case Instrument:
 		return fmt.Sprintf("instrument %02X %s", k.Number, k.Column)
+	case Mixer:
+		return "mixer " + k.Column
 	}
 	return fmt.Sprintf("%s %02X row %X %s", k.Kind, k.Number, k.Row, k.Column)
 }
 
-// group is what an edit of k may also change: its row, or its instrument.
+// group is what an edit of k may also change: its row, its instrument, or
+// the mixer.
 func (k Key) group() Key {
 	switch k.Kind {
-	case Instrument:
+	case Instrument, Mixer:
 		return Key{Kind: k.Kind, Number: k.Number}
 	case Song:
 		return k
@@ -147,6 +154,7 @@ type Model struct {
 	formats  map[string]*regexp.Regexp
 	columns  map[string][]string // grid columns in order, by kind
 	gridRows int                 // rows a whole grid view shows (the layout's GridRows)
+	mixer    []string            // the mixer's cells (the layout's Mixer)
 
 	cells       map[Key]Entry
 	ui          UI
@@ -179,6 +187,10 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gridRows = lay.GridRows
+	m.mixer = nil
+	for _, c := range lay.Mixer {
+		m.mixer = append(m.mixer, c.Name)
+	}
 	m.formats = map[string]*regexp.Regexp{}
 	for k, f := range lay.CellFormats {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
@@ -425,6 +437,15 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 				}
 			}
 		}
+	case v.Kind == Mixer && len(m.mixer) > 0:
+		for _, l := range m.mixer {
+			if value, ok := v.Params[l]; !ok || !m.wellFormed(Mixer, value) {
+				return // half drawn
+			}
+		}
+		for _, l := range m.mixer {
+			m.put(MixerKey(l), strings.TrimSpace(v.Params[l]), now)
+		}
 	}
 }
 
@@ -622,7 +643,7 @@ func (m *Model) Known() []string {
 	defer m.mu.Unlock()
 	set := map[string]bool{}
 	for k := range m.cells {
-		if k.Kind != Song {
+		if k.Kind != Song && k.Kind != Mixer { // not numbered
 			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
 		}
 	}
