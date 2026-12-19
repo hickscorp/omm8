@@ -146,8 +146,8 @@ func (e *Editor) OpenPhrase(songRow, track, chainRow int) (view.View, error) {
 	}
 	if !isHexCell(v.CursorText) {
 		if v.Shared {
-			return v, errorf("chain %02X is used elsewhere in the song (title mark %s): a new phrase in it "+
-				"would play in every use; use another chain", deref(v.Number), quote(v.Marks))
+			return v, errorf("chain %02X is used elsewhere in the song (title mark %s%s): a new phrase in it "+
+				"would play in every use; use another chain", deref(v.Number), quote(v.Marks), e.usedAt(deref(v.Number)))
 		}
 		return e.createHere("phrase", "phrase")
 	}

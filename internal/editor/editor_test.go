@@ -772,3 +772,16 @@ func TestPreviewOffScreen(t *testing.T) {
 		t.Fatalf("Stop left the song playing\n%s", r.m8.Text())
 	}
 }
+
+// A chain in two song cells is refused, and the refusal says where it is.
+func TestSharedChainSaysWhere(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[2][0], m.Song[5][3], m.Chains[7][0].Phrase = 7, 7, 3
+	})
+	ed := r.editor()
+	_, err := ed.SetChain(7, map[int]ChainRow{1: {Phrase: ptr("04")}}, false)
+	if err == nil || !strings.Contains(err.Error(), "in song row 02 track 1, song row 05 track 4") {
+		t.Fatalf("want the song cells named, got %v", err)
+	}
+}

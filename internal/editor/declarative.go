@@ -343,6 +343,22 @@ func (e *Editor) SetSong(cells map[SongCell]*int) (view.View, error) {
 	return v, nil
 }
 
+// usedAt says where omm8 saw chain in the song, for a refusal: "; in song
+// row 10 track 1, song row 11 track 2".
+func (e *Editor) usedAt(chain int) string {
+	if e.model == nil {
+		return ""
+	}
+	var names []string
+	for _, k := range e.model.SongCells(chain) {
+		names = append(names, k.Name())
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "; in " + strings.Join(names, ", ")
+}
+
 // SetChain sets chain rows. exact: rows not given are emptied, fields not
 // given cleared.
 func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact bool) (view.View, error) {
@@ -354,8 +370,8 @@ func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact bool) (view.Vi
 		return v, err
 	}
 	if v.Shared {
-		return v, errorf("chain %02X is used elsewhere in the song (title mark %s): editing it changes every use; "+
-			"use another chain", chain, quote(v.Marks))
+		return v, errorf("chain %02X is used elsewhere in the song (title mark %s%s): editing it changes every use; "+
+			"use another chain, or empty the song cells it shouldn't be in (m8_set_song)", chain, quote(v.Marks), e.usedAt(chain))
 	}
 	for r := range 16 {
 		want, given := rows[r]

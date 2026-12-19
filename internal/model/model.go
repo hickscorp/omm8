@@ -21,6 +21,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -520,6 +521,21 @@ func (m *Model) FindSongCell(chain int) (row, track int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.findSongCell(chain)
+}
+
+// SongCells returns the fresh song cells holding chain, by row then track.
+func (m *Model) SongCells(chain int) []Key {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := fmt.Sprintf("%02X", chain)
+	var out []Key
+	for k, e := range m.cells {
+		if k.Kind == Song && e.Value == want && !e.Seen.Before(m.staleBefore) {
+			out = append(out, k)
+		}
+	}
+	slices.SortFunc(out, func(a, b Key) int { return cmp.Or(a.Row-b.Row, a.Track-b.Track) })
+	return out
 }
 
 // findSongCell is FindSongCell for a caller that holds the lock: the first
