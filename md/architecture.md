@@ -109,6 +109,10 @@ Features the jams asked for:
 - **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). `m8_batch` now runs a timed series of tool calls in the background; a skill of repeatable live moves (sweeps, melody variations put back afterwards) built on it is still to write.
 - **Composite tools** that do the clicking around in one call, such as saving the song under a new name, would spare agents a batch of checked presses.
 
+For developing omm8:
+
+- **Lend the port.** `TIOCEXCL` lets one process hold the M8, and a running `omm8 serve` keeps it. A second command (`screen`, `press`, `call`, `bridge`, `make device`) then fails, and so does a dev build tried beside a jam. Worse, a server whose web UI is open, or with `--pty`, retries every 2 s and takes the port back as soon as it is freed. The holder could lend it instead. `omm8 serve` listens on a control socket (`$XDG_RUNTIME_DIR/omm8.sock`). When `device.Open` finds the port busy, it asks the holder through the socket. The holder takes the turns lock (`Raw`), drops its connection, and its `Conn` answers BUSY ("lent to `omm8 screen`, pid N") until the borrower's socket closes, crash included. The UI stream and the pty go through `Conn`, so they wait too. Then the next call reconnects, and `MarkStale` re-reads what changed meanwhile. The borrower is one more party taking turns on the M8. Releasing the port while idle would not do: the observer must keep watching the player.
+
 From before:
 
 - **Try m8c on the device.** The pty passed with a stand-in for m8c; it has not met the real thing. (MIDI has: CCs, mappings, sweeps and cues work on the Model:02.)
