@@ -198,6 +198,10 @@ type Safety struct {
 	DangerousProjectItems []string
 	// SafeProjectRows are project rows whose items only open views.
 	SafeProjectRows []string
+	// KeyjazzRecords are the views where a keyjazz note is written into
+	// the cell under the cursor instead of only heard: view kind to the
+	// column it happens on.
+	KeyjazzRecords map[string]string
 }
 
 // clone copies the maps and slices, so a patch can change a resolved
@@ -215,6 +219,7 @@ func (f Firmware) clone() Firmware {
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Layout.Blocks = slices.Clone(f.Layout.Blocks)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
+	f.Safety.KeyjazzRecords = maps.Clone(f.Safety.KeyjazzRecords)
 	return f
 }
 
@@ -322,5 +327,9 @@ var firmware6 = Firmware{
 			"RENDER", "BUNDLE",
 		},
 		SafeProjectRows: []string{"MIDI"},
+		// The manual: notes are inserted with the cursor on a phrase's note
+		// column, previewed elsewhere. Keyjazz too (fw 6.6.5): it wrote the
+		// step's volume and instrument, and cleared its note.
+		KeyjazzRecords: map[string]string{"phrase": "note"},
 	},
 }

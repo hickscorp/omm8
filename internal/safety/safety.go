@@ -181,3 +181,21 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 	}
 	return nil
 }
+
+// Keyjazz refuses a keyjazz note where the M8 would write it into the cell
+// under the cursor (a phrase's note column) instead of only playing it.
+func Keyjazz(c *device.Conn, fw *profile.Firmware) (err error) {
+	c.WithScreen(func(s *raster.Screen) { err = CheckKeyjazz(view.ParseWith(s, &fw.Layout), fw) })
+	return err
+}
+
+// CheckKeyjazz is Keyjazz on a view already read. A cursor not found
+// there counts as on the column.
+func CheckKeyjazz(v view.View, fw *profile.Firmware) error {
+	col, ok := fw.Safety.KeyjazzRecords[v.Kind]
+	if !ok || v.CursorColumn != nil && *v.CursorColumn != col {
+		return nil
+	}
+	return &Error{Reason: fmt.Sprintf("on the %s view the M8 writes a keyjazz note into the %s under the cursor: "+
+		"move the cursor off the %s column, or to another view, to only hear it", v.Kind, col, col)}
+}

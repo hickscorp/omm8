@@ -162,3 +162,30 @@ func TestDeleteInName(t *testing.T) {
 		t.Error("edit+option allowed on TEMPO")
 	}
 }
+
+// Keyjazz is refused on a phrase's note column, where the M8 writes it,
+// and where the cursor can't be read; elsewhere it is only heard.
+func TestKeyjazz(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	for _, c := range []struct {
+		v  view.View
+		ok bool
+	}{
+		{view.View{Kind: "phrase", CursorColumn: ptr("note")}, false},
+		{view.View{Kind: "phrase"}, false},
+		{view.View{Kind: "phrase", CursorColumn: ptr("volume")}, true},
+		{view.View{Kind: "instrument", CursorColumn: ptr("CUTOFF")}, true},
+		{view.View{Kind: "song", CursorColumn: ptr("track1")}, true},
+	} {
+		if err := CheckKeyjazz(c.v, &fw); (err == nil) != c.ok {
+			t.Errorf("%s on %s: %v", c.v.Kind, *or(c.v.CursorColumn, "none"), err)
+		}
+	}
+}
+
+func or(p *string, s string) *string {
+	if p == nil {
+		return &s
+	}
+	return p
+}

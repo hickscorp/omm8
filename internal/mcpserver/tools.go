@@ -272,7 +272,9 @@ user explicitly asked for that action.`,
 		Velocity   *int `json:"velocity,omitempty" jsonschema:"0-127, default 100"`
 		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
 	}
-	tool(ts, "m8_keyjazz", "Audition a note (0-127) on the current instrument for `duration_ms`.\nNothing is written to the song.",
+	tool(ts, "m8_keyjazz", `Audition a note (0-127) on the current instrument for `+"`duration_ms`"+`.
+Nothing is written to the song. Refused while the M8 shows a phrase with
+the cursor on its note column: the M8 writes keyjazz notes there.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(
@@ -283,7 +285,13 @@ user explicitly asked for that action.`,
 			if bad != nil {
 				return bad, nil
 			}
+			var refused string
 			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+				fw := c.Profile().Firmware
+				if err := safety.Keyjazz(c, &fw); err != nil {
+					refused = "REFUSED: " + err.Error()
+					return nil
+				}
 				if err := c.Keyjazz(uint8(in.Note), uint8(velocity)); err != nil {
 					return err
 				}
@@ -293,6 +301,9 @@ user explicitly asked for that action.`,
 				}
 				return c.KeyjazzOff()
 			})
+			if refused != "" {
+				return text(refused), err
+			}
 			return text("ok"), err
 		})
 
