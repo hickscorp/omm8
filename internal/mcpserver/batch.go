@@ -329,6 +329,17 @@ func resultText(res *mcp.CallToolResult, err error) string {
 	return text
 }
 
+// earliestLast is the earliest the last step can start, in ms from the
+// start: each step starts after the one before plus its wait_ms, and no
+// earlier than its at_ms (steps taking no time).
+func earliestLast(steps []batchStep) int {
+	t := 0
+	for _, st := range steps {
+		t = max(t+st.WaitMS, st.AtMS)
+	}
+	return t
+}
+
 // addBatch adds m8_batch, which calls the tools in ts.
 func (s *Server) addBatch(ts toolset) {
 	tool(ts, "m8_batch", `Run several tool calls in one call: `+"`steps`"+` is a list of
@@ -387,10 +398,7 @@ run in the background.`,
 				answer := runBatch(stepCtx, waitCtx, steps, in.KeepGoing, in.Quiet, func(n int) { s.bat.progress(run, n) })
 				s.bat.end(run, answer)
 			}()
-			last := 0
-			for _, st := range steps {
-				last = max(last, st.AtMS)
-			}
+			last := earliestLast(steps)
 			return text(fmt.Sprintf("%sok: batch %d runs in the background: %s, the last no earlier than %d ms from now. "+
 				"m8_state shows how it goes; m8_batch stop=true stops it.", stopped, run.id, plural(len(steps), "step"), last)), nil
 		})

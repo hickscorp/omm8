@@ -180,3 +180,14 @@ func TestBatchStopLetsTheStepFinish(t *testing.T) {
 		t.Fatalf("state: %+v", r)
 	}
 }
+
+// The earliest the last step starts counts wait_ms as well as at_ms.
+func TestEarliestLast(t *testing.T) {
+	var steps []batchStep
+	for _, st := range []BatchStep{{}, {WaitMS: 300}, {WaitMS: 300}, {WaitMS: 3000}, {AtMS: 1000}, {WaitMS: 3000}} {
+		steps = append(steps, batchStep{BatchStep: st})
+	}
+	if got := earliestLast(steps); got != 6600 {
+		t.Fatalf("got %d, want 6600", got)
+	}
+}
