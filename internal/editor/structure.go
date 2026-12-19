@@ -231,14 +231,41 @@ func (e *Editor) scratchErr(err error, scratch, track, songRow int) error {
 		case oerr == nil && !ok:
 			return fmt.Errorf("%w (nothing was left at song row %02X track %d)", err, scratch, track)
 		case oerr == nil:
-			if _, cerr := e.SetSong(map[SongCell]*int{{scratch, track}: nil}); cerr == nil {
-				return fmt.Errorf("%w (chain %02X, built at song row %02X track %d, was taken out of the song again)",
-					err, chain, scratch, track)
+			// Emptied first: an unused chain or phrase that keeps its content
+			// is what the M8's double tap offers next, and is then not new.
+			if cerr := e.emptyChain(chain); cerr == nil {
+				if _, cerr = e.SetSong(map[SongCell]*int{{scratch, track}: nil}); cerr == nil {
+					e.OpenSongCell(songRow, track, false)
+					return fmt.Errorf("%w (chain %02X, built at song row %02X track %d, was emptied and taken out "+
+						"of the song again)", err, chain, scratch, track)
+				}
 			}
 		}
 	}
 	return fmt.Errorf("%w (the new chain is at song row %02X track %d, not yet at row %02X: "+
 		"m8_set_song can empty that cell)", err, scratch, track, songRow)
+}
+
+// emptyChain empties a chain omm8 built, and the phrases in it, which it
+// created with it.
+func (e *Editor) emptyChain(chain int) error {
+	v, err := e.OpenChainNumber(chain)
+	if err != nil {
+		return err
+	}
+	var phrases []int
+	for _, r := range v.Rows {
+		if n, ok := hex(r.Cells["phrase"]); ok && !slices.Contains(phrases, n) {
+			phrases = append(phrases, n)
+		}
+	}
+	for _, p := range phrases {
+		if _, err := e.SetPhrase(p, nil, true, false); err != nil {
+			return err
+		}
+	}
+	_, err = e.SetChain(chain, nil, true)
+	return err
 }
 
 // songPlaying tells whether the song plays, from the view and what omm8

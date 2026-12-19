@@ -665,3 +665,44 @@ func TestReceiptsAcrossTwoWrites(t *testing.T) {
 		}
 	}
 }
+
+// A write that fails halfway through a chain built out of the way empties
+// that chain and its phrase before taking it out of the song: an unused
+// phrase that keeps notes would be offered by the next double tap, and
+// rejected as not new.
+func TestFailedScratchChainIsEmptied(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	ed := r.editor()
+	_, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{
+		0: {Note: ptr("E-4")},
+		1: {Note: ptr("F-4"), FX: []*FX{{Command: "ZZZ", Value: "00"}}},
+	}, false)
+	if err == nil || !strings.Contains(err.Error(), "was emptied and taken out of the song again") {
+		t.Fatalf("want a failure that emptied the chain, got %v", err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		for row := range 256 {
+			if row != 0 && m.Song[row][1] >= 0 {
+				t.Errorf("song row %02X track 2 holds chain %02X", row, m.Song[row][1])
+			}
+		}
+		for c := 1; c < 4; c++ {
+			for i, cr := range m.Chains[c] {
+				if cr.Phrase >= 0 {
+					t.Errorf("chain %02X row %X still holds phrase %02X", c, i, cr.Phrase)
+				}
+			}
+		}
+		for p := 1; p < 4; p++ {
+			for i, st := range m.Phrases[p] {
+				if st.Note >= 0 || st.Volume >= 0 || st.Instrument >= 0 {
+					t.Errorf("phrase %02X row %X still holds %+v", p, i, st)
+				}
+			}
+		}
+	})
+}
