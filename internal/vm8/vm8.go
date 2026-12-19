@@ -463,6 +463,17 @@ func (m *M8) editTap() {
 		m.tapCell = ""
 	case *p == empty:
 		*p = m.last[col]
+		// A note on an empty step brings the last volume and instrument
+		// used (Model:02, firmware 6.6.5).
+		if col == "note" && m.kind == "phrase" {
+			st := &m.Phrases[m.phrase][m.phraseRow]
+			if st.Volume == empty {
+				st.Volume = m.last["volume"]
+			}
+			if st.Instrument == empty {
+				st.Instrument = m.last["instrument"]
+			}
+		}
 	}
 }
 

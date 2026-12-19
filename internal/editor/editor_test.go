@@ -580,3 +580,28 @@ func TestFailedScratchChainIsRemoved(t *testing.T) {
 		}
 	}
 }
+
+// A note on an empty step brings the last volume and instrument used: the
+// receipts say those cells were empty, so a revert empties them again.
+func TestReceiptsOfFilledCells(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("C-4")}, 1: {Note: ptr("D-4"), Volume: ptr("40")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	got := map[string]string{}
+	for _, rc := range ed.Receipts() {
+		got[rc.Cell] = rc.Before + ">" + rc.After
+	}
+	for cell, want := range map[string]string{
+		"phrase 00 row 0 note": "--->C-4", "phrase 00 row 0 volume": "-->7F", "phrase 00 row 0 instrument": "-->00",
+		"phrase 00 row 1 volume": "-->40",
+	} {
+		if got[cell] != want {
+			t.Errorf("%s: %q, want %q (all: %v)", cell, got[cell], want, got)
+		}
+	}
+}

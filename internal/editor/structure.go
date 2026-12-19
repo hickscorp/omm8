@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"omm8/internal/model"
 	"omm8/internal/view"
 	"omm8/internal/wire"
 )
@@ -365,6 +366,30 @@ func (e *Editor) writeFX(row int, fx []*FX) (view.View, error) {
 	return v, nil
 }
 
+// rowReceipts makes the receipts of a phrase or table row tell the truth,
+// once omm8 is done with it: a note inserted on an empty step fills its
+// volume and instrument with the last values used, and the effect picker
+// carries the last value over, so a cell's first edit can find a value
+// omm8 itself put there, and those filled cells have no edit of their own.
+// Every cell of the row that changed, or that has a receipt, gets before
+// from was, the view before the row was touched.
+func (e *Editor) rowReceipts(was view.View, row int) {
+	now := e.View()
+	if was.Number == nil || now.Number == nil || *now.Number != *was.Number || now.Kind != was.Kind ||
+		row >= len(was.Rows) || row >= len(now.Rows) {
+		return
+	}
+	for _, c := range e.columns(was.Kind) {
+		before, after := strings.TrimSpace(was.Rows[row].Cells[c]), strings.TrimSpace(now.Rows[row].Cells[c])
+		key := model.GridKey(was.Kind, *was.Number, row, c)
+		if _, ok := e.receiptIdx[key]; !ok && before == after {
+			continue
+		}
+		r := e.receiptFor(key, before)
+		r.Before, r.After = before, after
+	}
+}
+
 // WriteTable writes rows into the table on screen.
 func (e *Editor) WriteTable(rows map[int]TableRow) (view.View, error) {
 	v := e.View()
@@ -374,6 +399,7 @@ func (e *Editor) WriteTable(rows map[int]TableRow) (view.View, error) {
 	var err error
 	for _, r := range sortedKeys(rows) {
 		t := rows[r]
+		defer e.rowReceipts(v, r)
 		if _, err = e.setHexAt(r, "transpose", t.Transpose); err != nil {
 			return e.View(), err
 		}
@@ -390,6 +416,7 @@ func (e *Editor) WriteTable(rows map[int]TableRow) (view.View, error) {
 // writeStep writes one phrase step.
 func (e *Editor) writeStep(row int, s Step) (view.View, error) {
 	v := e.View()
+	defer e.rowReceipts(v, row)
 	var err error
 	if s.Note != nil {
 		if _, err = e.MoveCursor(&row, "note"); err != nil {
