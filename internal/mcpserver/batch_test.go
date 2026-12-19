@@ -152,3 +152,31 @@ func TestBatchBackground(t *testing.T) {
 		t.Fatalf("stop again: %s", out)
 	}
 }
+
+// stop=true lets the step under way finish (a write then puts the user's
+// cursor back), and ends the batch before its next step.
+func TestBatchStopLetsTheStepFinish(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_keyjazz", "args": map[string]any{"note": 60, "duration_ms": 700}},
+		{"tool": "m8_docs"},
+	}})
+	time.Sleep(200 * time.Millisecond)
+	start := time.Now()
+	out := call(t, cs, "m8_batch", map[string]any{"stop": true})
+	if took := time.Since(start); took < 300*time.Millisecond || took > 2*time.Second ||
+		out != "ok: stopped batch 1 after 1 of 2 steps" {
+		t.Fatalf("stop after %v: %s", took, out)
+	}
+	var r struct {
+		Batches []struct{ Answer string }
+	}
+	if err := json.Unmarshal([]byte(call(t, cs, "m8_state", nil)), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Batches) != 1 || !strings.HasPrefix(r.Batches[0].Answer, "STOPPED: cancelled before step 2 of 2; 1 of 2 steps not run") ||
+		!strings.Contains(r.Batches[0].Answer, "-- step 1: m8_keyjazz at 0 ms\nok") {
+		t.Fatalf("state: %+v", r)
+	}
+}

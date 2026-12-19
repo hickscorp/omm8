@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,27 +55,35 @@ type batches struct {
 type batchRun struct {
 	id, steps, done int
 	started, ended  time.Time
-	stop            context.CancelFunc
+	stopWaits       context.CancelFunc // ends the batch before its next step
+	stopSteps       context.CancelFunc // cancels the step under way too
 	finished        chan struct{}
 	answer          string
 }
 
-// start registers a background batch of n steps running in ctx.
-func (b *batches) start(ctx context.Context, n int) (*batchRun, context.Context, error) {
+// stepGrace is how long m8_batch stop=true lets a step under way finish
+// (a write, which then puts the user's cursor back) before cancelling it.
+const stepGrace = 3 * time.Second
+
+// start registers a background batch of n steps. Its steps run in
+// stepCtx; it waits for them, and decides to go on, in waitCtx.
+func (b *batches) start(ctx context.Context, n int) (r *batchRun, stepCtx, waitCtx context.Context, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return nil, nil, errors.New("omm8 is shutting down")
+		return nil, nil, nil, errors.New("omm8 is shutting down")
 	}
 	if b.running == nil {
 		b.running = map[int]*batchRun{}
 	}
 	b.next++
-	ctx, stop := context.WithCancel(ctx)
-	r := &batchRun{id: b.next, steps: n, started: time.Now(), stop: stop, finished: make(chan struct{})}
+	stepCtx, stopSteps := context.WithCancel(ctx)
+	waitCtx, stopWaits := context.WithCancel(stepCtx)
+	r = &batchRun{id: b.next, steps: n, started: time.Now(), stopWaits: stopWaits, stopSteps: stopSteps,
+		finished: make(chan struct{})}
 	b.running[r.id] = r
 	b.wg.Add(1)
-	return r, ctx, nil
+	return r, stepCtx, waitCtx, nil
 }
 
 // progress records that r has run done steps.
@@ -87,7 +96,7 @@ func (b *batches) progress(r *batchRun, done int) {
 // end records r's answer.
 func (b *batches) end(r *batchRun, answer string) {
 	b.mu.Lock()
-	r.stop()
+	r.stopSteps()
 	r.answer, r.ended = answer, time.Now()
 	delete(b.running, r.id)
 	b.ended = append(b.ended, *r)
@@ -100,22 +109,32 @@ func (b *batches) end(r *batchRun, answer string) {
 }
 
 // stopAll stops the running batches and waits for them to end, or for ctx.
-// It answers what it stopped.
+// A batch stops before its next step; a step under way gets stepGrace to
+// finish, so a write ends cleanly and puts the user's cursor back, and is
+// cancelled after that. It answers what it stopped.
 func (b *batches) stopAll(ctx context.Context) string {
 	b.mu.Lock()
 	var runs []*batchRun
 	for _, r := range b.running {
-		r.stop()
+		r.stopWaits()
 		runs = append(runs, r)
 	}
 	b.mu.Unlock()
 	if len(runs) == 0 {
 		return "no batch was running"
 	}
+	slices.SortFunc(runs, func(a, b *batchRun) int { return a.id - b.id })
+	grace := time.After(stepGrace)
 	var out []string
 	for _, r := range runs {
 		select {
 		case <-r.finished:
+		case <-grace:
+			r.stopSteps()
+			select {
+			case <-r.finished:
+			case <-ctx.Done():
+			}
 		case <-ctx.Done():
 		}
 		b.mu.Lock()
@@ -125,12 +144,13 @@ func (b *batches) stopAll(ctx context.Context) string {
 	return "stopped " + strings.Join(out, ", ")
 }
 
-// close stops every batch for good, and waits for them to end.
+// close stops every batch for good, cancelling the steps under way, and
+// waits for them to end.
 func (b *batches) close() {
 	b.mu.Lock()
 	b.closed = true
 	for _, r := range b.running {
-		r.stop()
+		r.stopSteps()
 	}
 	b.mu.Unlock()
 	b.wg.Wait()
@@ -226,8 +246,10 @@ func checkBatch(handlers map[string]stepHandler, in batchIn) ([]batchStep, error
 }
 
 // runBatch runs the steps in order, each when it is due, and answers with a
-// status line and the steps' answers. progress is told how many steps ran.
-func runBatch(ctx context.Context, steps []batchStep, keepGoing, quiet bool, progress func(int)) string {
+// status line and the steps' answers. The steps run in stepCtx; the batch
+// waits for them, and goes on to the next, while waitCtx lasts. progress is
+// told how many steps ran.
+func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, quiet bool, progress func(int)) string {
 	start := time.Now()
 	ms := func(t time.Time) int64 { return t.Sub(start).Milliseconds() }
 	var blocks, bad []string     // answers shown, steps that didn't succeed
@@ -242,15 +264,15 @@ func runBatch(ctx context.Context, steps []batchStep, keepGoing, quiet bool, pro
 		if wait := time.Until(due); wait > 0 {
 			select {
 			case <-time.After(wait):
-			case <-ctx.Done():
+			case <-waitCtx.Done():
 			}
 		}
-		if ctx.Err() != nil {
+		if waitCtx.Err() != nil {
 			stopped = fmt.Sprintf("STOPPED: cancelled before step %d of %d", i+1, len(steps))
 			break
 		}
 		at := time.Now()
-		res, err := st.run(ctx, st.args)
+		res, err := st.run(stepCtx, st.args)
 		prev = time.Now()
 		ran = i + 1
 		progress(ran)
@@ -332,7 +354,8 @@ wait for them, and they can step in between two steps.
 
 background=true answers at once and runs the steps on their own;
 m8_state lists the batches running and the last ones to end. stop=true
-stops the background batches (then runs `+"`steps`"+`, if any). m8_state can't
+stops the background batches before their next step, letting a step under
+way finish (up to 3 s), then runs `+"`steps`"+`, if any. m8_state can't
 run in the background.`,
 		func(ctx context.Context, in batchIn) (*mcp.CallToolResult, error) {
 			steps, err := checkBatch(ts.handlers, in)
@@ -351,17 +374,17 @@ run in the background.`,
 				return failed("no steps"), nil
 			}
 			if !in.Background {
-				return text(stopped + runBatch(ctx, steps, in.KeepGoing, in.Quiet, func(int) {})), nil
+				return text(stopped + runBatch(ctx, ctx, steps, in.KeepGoing, in.Quiet, func(int) {})), nil
 			}
 			// The batch lives as long as the server, and its steps still
 			// know who called (Server.reader).
 			bctx := context.WithValue(s.ctx, sessionKey{}, ctx.Value(sessionKey{}))
-			run, bctx, err := s.bat.start(bctx, len(steps))
+			run, stepCtx, waitCtx, err := s.bat.start(bctx, len(steps))
 			if err != nil {
 				return nil, err
 			}
 			go func() {
-				answer := runBatch(bctx, steps, in.KeepGoing, in.Quiet, func(n int) { s.bat.progress(run, n) })
+				answer := runBatch(stepCtx, waitCtx, steps, in.KeepGoing, in.Quiet, func(n int) { s.bat.progress(run, n) })
 				s.bat.end(run, answer)
 			}()
 			last := 0

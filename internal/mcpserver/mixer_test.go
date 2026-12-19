@@ -34,3 +34,11 @@ func TestMixerTool(t *testing.T) {
 		t.Fatalf("typo: %s", out)
 	}
 }
+
+func TestMixerNameGivenTwice(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	if out := call(t, cs, "m8_mixer", map[string]any{"params": map[string]any{"mix": "10", "MIX": "20"}}); out != "FAILED: MIX is given twice" {
+		t.Fatalf("%s", out)
+	}
+}

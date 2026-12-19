@@ -360,7 +360,8 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 	known := map[place]map[string]place{} // where each move went
 	nowhere := map[place]map[string]int{} // moves that went nowhere, and how often
 	var err error
-	for range 40 {
+	presses := 0
+	for presses < maxParamPresses {
 		if v.CursorColumn != nil && *v.CursorColumn == label {
 			return e.placed(v), nil
 		}
@@ -369,8 +370,8 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 			return v, errorf("cursor not found (%s)", v.Summary())
 		}
 		path := nextMoves(here, target, known, nowhere)
-		if path == nil {
-			break
+		if len(path) == 0 {
+			break // nothing left to try, or on the target's place without its name
 		}
 		for i, chord := range path {
 			from := here
@@ -378,6 +379,7 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 			if v, err = e.Press(chord); err != nil {
 				return v, err
 			}
+			presses++
 			if v.Kind != kind {
 				return v, &Interference{fmt.Sprintf("the M8 left the %s view while omm8 was moving to %s (now %s): "+
 					"the user is using the M8; stopped", v.Kind, label, v.Summary())}
@@ -386,6 +388,9 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 				return v, errorf("cursor not found (%s)", v.Summary())
 			}
 			if here == from {
+				// A move that went nowhere: forget where it went before (a
+				// dropped press looks the same), and give up on it after two.
+				delete(known[from], chord)
 				if nowhere[from] == nil {
 					nowhere[from] = map[string]int{}
 				}
@@ -403,6 +408,9 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 	}
 	return v, errorf("could not reach parameter %q (%s)", label, v.Summary())
 }
+
+// maxParamPresses bounds the presses MoveToParam makes to reach a value.
+const maxParamPresses = 60
 
 // place is a cursor's screen row and first column.
 type place struct{ row, col int }

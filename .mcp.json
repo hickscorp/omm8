@@ -2,7 +2,7 @@
   "mcpServers": {
     "m8": {
       "command": "bin/omm8",
-      "args": ["serve", "127.0.0.1:8008"]
+      "args": ["serve"]
     }
   }
 }

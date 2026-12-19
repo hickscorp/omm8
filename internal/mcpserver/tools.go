@@ -411,7 +411,11 @@ DJC...: m8_docs('effects')).`,
 		func(ctx context.Context, in mixerIn) (*mcp.CallToolResult, error) {
 			params := map[string]string{}
 			for l, v := range in.Params {
-				params[strings.ToUpper(strings.TrimSpace(l))] = v
+				name := strings.ToUpper(strings.TrimSpace(l))
+				if _, dup := params[name]; dup {
+					return failed("%s is given twice", name), nil
+				}
+				params[name] = v
 			}
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				if len(params) > 0 {

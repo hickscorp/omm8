@@ -57,3 +57,17 @@ func TestSetMixer(t *testing.T) {
 		t.Fatalf("%d presses for a bad label or value", r.m8.Presses()-presses)
 	}
 }
+
+func TestSetMixerDroppedPresses(t *testing.T) {
+	r := newRig(t)
+	r.m8.DropEvery = 4
+	ed := r.editor()
+	if _, err := ed.SetMixer(map[string]string{"OTT": "30", "TRACK 6": "B0", "USB DE": "10"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Mixer["OTT"] != 0x30 || m.Mixer["TRACK 6"] != 0xB0 || m.Mixer["USB DE"] != 0x10 {
+			t.Errorf("OTT %02X, TRACK 6 %02X, USB DE %02X", m.Mixer["OTT"], m.Mixer["TRACK 6"], m.Mixer["USB DE"])
+		}
+	})
+}

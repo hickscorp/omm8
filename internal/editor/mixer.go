@@ -75,17 +75,19 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 	}
 	for _, l := range labels {
 		if v, err = e.SetParam(l, params[l]); err != nil {
-			return v, err
+			break
 		}
 	}
-	if song != nil && song.Row >= 0 {
-		w, err := e.GotoView("song")
-		if err == nil && w.CursorColumn != nil && *w.CursorColumn != song.Column {
+	// Put the song's track column back, after a failure too; but not when
+	// the user took the cursor, nor when the action was cancelled.
+	if song != nil && song.Row >= 0 && !IsInterference(err) && e.ctx.Err() == nil {
+		w, gerr := e.GotoView("song")
+		if gerr == nil && w.CursorColumn != nil && *w.CursorColumn != song.Column {
 			row := song.Row
 			e.MoveCursor(&row, song.Column)
 		}
 	}
-	return v, nil
+	return v, err
 }
 
 // ReadMixer returns the mixer's parameters by label.
