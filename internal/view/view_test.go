@@ -80,3 +80,26 @@ func TestValueWordsInTheLabelsColour(t *testing.T) {
 		t.Errorf("PULSE read as a label: %v", params)
 	}
 }
+
+// The character picker of a name has no title: it is known by its bottom
+// row, RANDOM and the layout switch.
+func TestCharPicker(t *testing.T) {
+	p := profile.Fallback()
+	s := raster.NewScreen(raster.ConfigFor(p))
+	cell := p.Hardware.Fonts[0].Cell
+	white := wire.Color{R: 0xFF, G: 0xFF, B: 0xFF}
+	draw := func(row, col int, text string) {
+		for i, ch := range []byte(text) {
+			s.Apply(wire.DrawChar{Char: ch, X: (col + i) * cell.X, Y: row * cell.Y, FG: white})
+		}
+	}
+	draw(9, 4, "1 2 3 4 5 6 7 8 9 0")
+	draw(11, 4, "Q W E R T Y U I O P")
+	if v := view.Parse(s); v.Kind != "unknown" {
+		t.Fatalf("keys alone read as %s", v.Kind)
+	}
+	draw(17, 4, "RANDOM      QWERTY>")
+	if v := view.Parse(s); v.Kind != "charpicker" {
+		t.Errorf("read as %s", v.Kind)
+	}
+}

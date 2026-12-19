@@ -227,6 +227,8 @@ which only exists while EDIT is held. Following items are pressed with
 EDIT still down ('right~', ...), even in a later call: the first item
 without '~' is pressed with it down too, then everything is released
 (a plain 'edit' only lets go). Letting go in a picker writes its choice.
+Names are typed this way: 'edit~' on a character shows the character
+picker, the arrows with '~' move in it, 'edit' writes the character.
 
 Unlike the writes, m8_press doesn't wait for the user to leave the
 buttons alone: read the screen (m8_state) right before.
@@ -236,7 +238,8 @@ on PROJECT > NEW/LOAD/SAVE/USB-DRIVE/SETTINGS/CLEAR UNUSED/RENDER/BUNDLE,
 on a confirmation prompt (except a lone EDIT on its cancel button), and
 on views omm8 doesn't know, such as file browsers and system settings.
 edit+option, and a lone EDIT repeated ('edit*2'), are allowed on song,
-chain, phrase and table views only. Set allow_dangerous only when the
+chain, phrase and table views only. A chord refused in a picker keeps
+EDIT held, so the picker stays open. Set allow_dangerous only when the
 user explicitly asked for that action.`,
 		func(ctx context.Context, in pressIn) (*mcp.CallToolResult, error) {
 			var out string

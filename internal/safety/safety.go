@@ -39,10 +39,16 @@ var gridKinds = []string{"song", "live", "chain", "phrase", "table"}
 
 // known tells whether omm8 knows what EDIT does on a view of this kind.
 // File browsers, system and MIDI settings are not: EDIT there loads,
-// deletes or changes settings.
+// deletes or changes settings. In the pickers EDIT is already held, the
+// arrows move, and letting go writes the choice.
 func known(kind string, lay *profile.Layout) bool {
-	return kind == "live" || kind == "picker" || slices.Contains(slices.Collect(maps.Values(lay.Titles)), kind)
+	return kind == "live" || Picker(kind) || slices.Contains(slices.Collect(maps.Values(lay.Titles)), kind)
 }
+
+// Picker tells whether a view is one of the pickers that only show while
+// EDIT is held (effect commands, the characters of a name): letting go of
+// EDIT there writes the choice under the cursor.
+func Picker(kind string) bool { return kind == "picker" || kind == "charpicker" }
 
 // Check returns an *Error if pressing b count times on the view v looks
 // dangerous. b includes the buttons still held from an earlier chord.
@@ -68,6 +74,7 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 		return &Error{Reason: fmt.Sprintf("refusing %s on a view omm8 doesn't know (%s): in file browsers and "+
 			"settings EDIT loads, deletes or changes things", b, v.Summary()), unread: true}
 	}
+	// The effect picker opens from a grid cell, and refuses nothing more.
 	grid := slices.Contains(gridKinds, v.Kind) || v.Kind == "picker"
 	if b&wire.Option != 0 && !grid {
 		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it deletes a value on song, chain, phrase "+
@@ -127,9 +134,17 @@ func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, f
 	return err
 }
 
+// inPicker tells whether the connection's screen shows a picker.
+func inPicker(c *device.Conn, fw *profile.Firmware) (in bool) {
+	c.WithScreen(func(s *raster.Screen) { in = Picker(view.ParseWith(s, &fw.Layout).Kind) })
+	return in
+}
+
 // Press presses a sequence of chords ('shift+right down*4 edit*2'),
 // checking each against the screen first unless allowDangerous. A refused
-// chord, or any error, lets go of every button.
+// chord, or any error, lets go of every button, except EDIT held in a
+// picker: letting go there would write the choice under its cursor, so it
+// stays down and the refusal says so.
 func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bool) error {
 	tokens, err := device.ParseSequence(chords)
 	if err != nil {
@@ -144,6 +159,11 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 				return err
 			}
 			if refused := CheckConn(ctx, c, t.Chord, t.Count, &fw); refused != nil {
+				if e, ok := refused.(*Error); ok && c.Held()&wire.Edit != 0 && inPicker(c, &fw) {
+					e.Reason += ". EDIT is still held, so the picker stays open: 'edit' lets go and writes " +
+						"the choice under its cursor"
+					return e
+				}
 				c.Release(context.WithoutCancel(ctx))
 				return refused
 			}

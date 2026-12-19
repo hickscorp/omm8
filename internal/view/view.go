@@ -21,8 +21,9 @@ import (
 
 // View is what the M8 is showing. Optional values are nil when unknown.
 type View struct {
-	// Kind is song, live, chain, phrase, instrument, table, project, mixer...
-	// or "unknown".
+	// Kind is song, live, chain, phrase, instrument, table, project, mixer...,
+	// "picker" (effect commands), "charpicker" (the characters of a name) or
+	// "unknown".
 	Kind string `json:"kind"`
 	// Number of the chain, phrase, instrument or table.
 	Number *int `json:"number"`
@@ -227,6 +228,13 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		}
 	}
 
+	if kind == "unknown" && charPicker(text, lay.CharPicker) {
+		v.Kind = "charpicker"
+		if cursor != nil {
+			v.CursorRow, v.CursorText = ptr(cursor.Row), ptr(strings.TrimSpace(cursor.Text))
+		}
+		return v
+	}
 	if kind == "unknown" && cursor != nil {
 		if choices, at, ok := pickerChoices(lines, *cursor, lay.Picker, lay.ContentCols); ok {
 			v.Kind, v.Choices, v.Chosen = "picker", choices, &at
@@ -543,6 +551,25 @@ func pickerChoices(lines []line, cursor raster.Highlight, p profile.Picker, cont
 		choices = append(choices, row(lines[r]))
 	}
 	return choices, [2]int{cursor.Row - first, (cursor.ColStart - p.FirstCol) / p.Stride}, true
+}
+
+// charPicker tells whether the character picker of names shows: a line
+// with its RANDOM button and its layout switch.
+func charPicker(lines []string, p profile.CharPicker) bool {
+	if p.Random == "" {
+		return false
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, p.Random) {
+			continue
+		}
+		for _, layout := range p.Layouts {
+			if strings.Contains(l, layout) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // commandRe is an effect command's name.

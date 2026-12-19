@@ -71,6 +71,9 @@ type Layout struct {
 	// Picker is the effect command picker, shown while EDIT is held on an
 	// effect command.
 	Picker Picker
+	// CharPicker is the character picker of names, shown while EDIT is
+	// held on a text parameter.
+	CharPicker CharPicker
 
 	// CellFormats is what a fully drawn grid cell looks like (a regular
 	// expression), by column: "song" for song cells, "fx" for every effect
@@ -138,6 +141,14 @@ type Prompt struct {
 type Picker struct {
 	HeaderMark              string
 	FirstCol, Stride, Width int
+}
+
+// CharPicker is known by its bottom row: Random and one of Layouts (the
+// layout switch) on one line. Holding EDIT opens it; the arrows move in
+// it, and letting go writes the character under its cursor.
+type CharPicker struct {
+	Random  string
+	Layouts []string
 }
 
 // Navigation is how views connect.
@@ -254,6 +265,8 @@ var firmware6 = Firmware{
 		},
 		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
 		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
+		// Model:02, firmware 6.6.5 (md/protocol-notes.md).
+		CharPicker: CharPicker{Random: "RANDOM", Layouts: []string{"ABC>", "QWERTY>"}},
 		CellFormats: map[string]string{
 			"song":       `[0-9A-F]{2}|--`,
 			"phrase":     `[0-9A-F]{2}|--`,

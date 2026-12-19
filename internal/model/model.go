@@ -345,7 +345,7 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	// A prompt opening or closing, and the effect picker, are the user's
 	// doing too, though neither has a cursor row.
 	prompted := (v.Prompt == nil) != (ui.Prompt == nil)
-	if !ui.Seen.IsZero() && !omm8Moving && (moved && (v.CursorRow != nil || v.Kind == "picker") || prompted) {
+	if !ui.Seen.IsZero() && !omm8Moving && (moved && (v.CursorRow != nil || v.Kind == "picker" || v.Kind == "charpicker") || prompted) {
 		m.userActive = now
 		m.userWhat = "moved to " + v.Summary()
 		if prompted && v.Prompt != nil {

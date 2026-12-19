@@ -1,10 +1,16 @@
 package safety
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
+	"time"
 
+	"omm8/internal/device"
 	"omm8/internal/profile"
 	"omm8/internal/view"
+	"omm8/internal/vm8"
 	"omm8/internal/wire"
 )
 
@@ -85,5 +91,53 @@ func TestOptionAndRepeats(t *testing.T) {
 	picker := view.View{Kind: "picker", CursorText: ptr("ARP")}
 	if Check(picker, wire.Edit|wire.Right, 1, &fw) != nil {
 		t.Error("moving in the picker with EDIT held refused")
+	}
+}
+
+// In the character picker of a name EDIT is held: the arrows move, and
+// letting go writes the character. edit+option and a repeated EDIT are not
+// for it.
+func TestCharPicker(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	keys := view.View{Kind: "charpicker", CursorText: ptr("8")}
+	for _, b := range []wire.Buttons{wire.Edit, wire.Edit | wire.Down, wire.Edit | wire.Right} {
+		if Check(keys, b, 1, &fw) != nil {
+			t.Errorf("%s refused in the character picker", b)
+		}
+	}
+	if Check(keys, wire.Edit|wire.Option, 1, &fw) == nil || Check(keys, wire.Edit, 2, &fw) == nil {
+		t.Error("edit+option or edit*2 allowed in the character picker")
+	}
+}
+
+// Names are typed as the docs say: 'edit~' opens the character picker, the
+// arrows move with EDIT held, 'edit' lets go. A chord refused in the picker
+// keeps EDIT held: letting go would write a character nobody chose.
+func TestPressInCharPicker(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	m := vm8.New(profile.Fallback())
+	c, err := device.New(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.Do(func(m *vm8.M8) { m.Naming = true })
+	if err := Press(ctx, c, "edit~ down~ down~ right~", false); err != nil {
+		t.Fatalf("moving in the character picker: %v", err)
+	}
+	err = Press(ctx, c, "edit+option", false)
+	var refused *Error
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "EDIT is still held") {
+		t.Fatalf("edit+option in the character picker: %v", err)
+	}
+	if c.Held()&wire.Edit == 0 {
+		t.Fatal("the refusal let go of EDIT")
+	}
+	if err := Press(ctx, c, "edit", false); err != nil || c.Held() != 0 {
+		t.Fatalf("letting go: %v, held %s", err, c.Held())
 	}
 }

@@ -217,6 +217,10 @@ func (t *Turns) inTheMiddle(conn *device.Conn, force bool) string {
 	case v.Kind == "picker":
 		// Never forced: letting go would write whatever the picker shows.
 		return "the effect picker is open (EDIT held): finish it first (m8_press 'edit' lets go and writes its choice)"
+	case v.Kind == "charpicker":
+		// Never forced either: letting go would write a character into the name.
+		return "the character picker of a name is open (EDIT held): finish it first " +
+			"(m8_press 'edit' lets go and writes the character under its cursor)"
 	case force:
 		return ""
 	case v.Prompt != nil:

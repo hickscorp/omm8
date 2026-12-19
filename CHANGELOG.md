@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Names can be typed as documented: `m8_press` with `edit~`, the arrows with `~`, then `edit`. The character picker of a name has no title, so the safety guard took it for a view it doesn't know and refused the arrows; letting go of EDIT then wrote the character under the picker's cursor. omm8 now reads it as the `charpicker` view, where EDIT with the arrows is allowed (`edit+option` and `edit*2` are not). A chord refused in a picker keeps EDIT held instead of writing the choice, and the declarative tools wait while the character picker is open, as they do for the effect picker.
+
 ## 0.2.0 - 2026-12-19
 
 - `m8_mixer` sets mixer levels by name (the main mix, the output volume, the track volumes, the effect returns, the input sends, the limiter, the DJ filter, OTT) with receipts, or reads them all. The mixer's values are placed by the profile, since its labels sit below them or are missing; the cursor finds its way around the mixer's irregular moves, and the song view's track column, which the mixer's track row moves, is put back. `m8_state` reports the user's mixer changes.

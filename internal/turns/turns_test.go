@@ -186,3 +186,21 @@ func TestPickerIsBusy(t *testing.T) {
 	}
 	r.conn.Release(ctx)
 }
+
+// The character picker of a name is never gone through either: letting go
+// of EDIT would write a character into the name.
+func TestCharPickerIsBusy(t *testing.T) {
+	r, tu := newRig(t)
+	ctx := context.Background()
+	r.m8.Do(func(m *vm8.M8) { m.Naming = true })
+	if err := r.conn.Hold(ctx, wire.Edit, 0); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	ran := false
+	res := tu.Do(ctx, Options{Force: true}, func(*editor.Editor) (any, error) { ran = true; return nil, nil })
+	if res.Status != Busy || ran || !strings.Contains(res.Reason, "character picker") {
+		t.Fatalf("ran %v: %s", ran, res.Text())
+	}
+	r.conn.Release(ctx)
+}

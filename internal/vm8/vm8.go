@@ -98,6 +98,13 @@ type M8 struct {
 	// AfterPress runs after each of omm8's presses, with the lock held.
 	AfterPress func(m *M8)
 
+	// Naming puts the cursor on a name: EDIT held shows the character
+	// picker, the arrows move in it, and letting go closes it (the name
+	// itself is not kept).
+	Naming   bool
+	charOpen bool // the character picker shows
+	charAt   int  // the character under its cursor, in charKeys
+
 	picking bool // the effect picker is open (EDIT held on a command)
 	pickAt  int  // the command under its cursor
 
@@ -250,6 +257,13 @@ func (m *M8) setButtons(b wire.Buttons) {
 			}()
 		}
 	}
+	if m.Naming {
+		m.charOpen = b&wire.Edit != 0
+		if dr, dc := step(down & (wire.Up | wire.Down | wire.Left | wire.Right)); m.charOpen {
+			m.charAt = clamp(m.charAt+dr*10+dc, 0, len(charKeys)-1)
+		}
+		return
+	}
 	if m.picking {
 		m.pick(b, was, down)
 		return
@@ -300,6 +314,9 @@ func step(dir wire.Buttons) (dr, dc int) {
 	}
 	return 0, 0
 }
+
+// charKeys are the character picker's keys, ten to a row.
+const charKeys = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM_."
 
 // clamp keeps n between lo and hi.
 func clamp(n, lo, hi int) int { return max(lo, min(hi, n)) }
@@ -554,6 +571,15 @@ func (m *M8) screen() [][]cell {
 	if m.picking {
 		kind = "picker"
 		curRow, curCol, curW = m.drawPicker(put)
+	}
+	if m.charOpen {
+		// No title: the keys, and RANDOM with the layout switch below them.
+		kind = "charpicker"
+		for i := range len(charKeys) {
+			put(9+2*(i/10), 4+2*(i%10), charKeys[i:i+1], white, black)
+		}
+		put(17, 4, "RANDOM      QWERTY>", white, black)
+		curRow, curCol, curW = 9+2*(m.charAt/10), 4+2*(m.charAt%10), 1
 	}
 	switch kind {
 	case "song":
