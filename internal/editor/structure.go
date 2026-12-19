@@ -175,9 +175,26 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	return v, nil
 }
 
-// scratchErr says where a chain built out of the way was left.
+// scratchErr takes a chain built out of the way back out of the song after
+// a failure of omm8's own, and says so; the chain and its phrase stay in
+// the project, unused. When the user stepped in, or the call was
+// cancelled, omm8 presses nothing more and says where the chain was left.
 func (e *Editor) scratchErr(err error, scratch, track, songRow int) error {
-	return fmt.Errorf("%w (the new chain is at song row %02X track %d, not yet at row %02X)", err, scratch, track, songRow)
+	if !IsInterference(err) && e.ctx.Err() == nil {
+		v, oerr := e.OpenSongCell(scratch, track, false)
+		chain, ok := cursorHex(v)
+		switch {
+		case oerr == nil && !ok:
+			return fmt.Errorf("%w (nothing was left at song row %02X track %d)", err, scratch, track)
+		case oerr == nil:
+			if _, cerr := e.SetSong(map[SongCell]*int{{scratch, track}: nil}); cerr == nil {
+				return fmt.Errorf("%w (chain %02X, built at song row %02X track %d, was taken out of the song again)",
+					err, chain, scratch, track)
+			}
+		}
+	}
+	return fmt.Errorf("%w (the new chain is at song row %02X track %d, not yet at row %02X: "+
+		"m8_set_song can empty that cell)", err, scratch, track, songRow)
 }
 
 // songPlaying tells whether the song plays, from the view and what omm8

@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_write_phrase` no longer takes the screen redrawn after the effect picker closes for someone else's edit: during playback a read could catch the cell half drawn (`A N` for `DEL`) and stop the write. When a write that built its chain out of the way fails, the chain is taken back out of the song instead of staying parked at the end of the track; when the user stepped in, the answer says where it was left and that `m8_set_song` can empty that cell.
 - `m8_docs('instruments')` numbers the FM synth's algorithms 05 to 0B as the M8 shows them on firmware 6.6.5 (`07` is `[A>B]+[C>D]`, not `09`).
 - `m8_instrument` says in its description that the song needs a chain with a phrase (the M8 opens instruments only from a phrase), and its error on a new project says to write one first with `m8_write_phrase`.
 - `m8_instrument` refuses a parameter whose value is several cells side by side, such as an FM synth's `RATIO` and `LEV/FB` (one per operator), before changing anything: it used to step operator A as if the value were a name, fail, and step it back. Set those with `m8_press` for now.

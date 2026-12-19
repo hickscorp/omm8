@@ -97,6 +97,10 @@ type M8 struct {
 	Preview map[int]string
 	// AfterPress runs after each of omm8's presses, with the lock held.
 	AfterPress func(m *M8)
+	// MissDoubleTaps misses the next double taps, as a press dropped
+	// during playback does: their second tap does nothing, so the first
+	// one's insert (the last number used) stays.
+	MissDoubleTaps int
 
 	// Naming puts the cursor on a name: EDIT held shows the character
 	// picker, the arrows move in it, and letting go closes it (the name
@@ -446,6 +450,11 @@ func (m *M8) editTap() {
 	id := m.cellID()
 	double := id == m.tapCell && time.Since(m.tapAt) < m.prof.Firmware.Edit.DoubleTap
 	m.tapCell, m.tapAt = id, time.Now()
+	if double && m.MissDoubleTaps > 0 {
+		m.MissDoubleTaps--
+		m.tapCell = ""
+		return
+	}
 	switch {
 	case double && (col == "song" || col == "phrase"):
 		*p = empty // the first tap's insert is replaced

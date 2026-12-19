@@ -94,6 +94,23 @@ func (e *Editor) pickCommand(target string) (view.View, error) {
 		err = rerr
 	}
 	w := e.waitFor(func(w view.View) bool { return w.Kind != "picker" }, time.Second)
+	// The view under the picker is redrawn once it closes, and a read in
+	// between can catch the cursor or its cell half drawn ('A N' for DEL,
+	// during playback): wait for the cell omm8 expects, then for the text
+	// to settle, before taking a difference for someone else's doing.
+	want := func(w view.View) bool {
+		if w.Kind == "picker" || w.Position() != v.Position() {
+			return false
+		}
+		return err != nil || !found || w.CursorText != nil && strings.TrimSpace(*w.CursorText) == target
+	}
+	if !want(w) {
+		if w = e.waitFor(want, 600*time.Millisecond); !want(w) {
+			if _, qerr := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); qerr == nil {
+				w = e.View()
+			}
+		}
+	}
 	if w.Position() != v.Position() {
 		if err != nil && IsInterference(err) {
 			return w, err

@@ -526,3 +526,29 @@ func TestSongPlaysScrolledAway(t *testing.T) {
 		t.Fatal("no song screen scrolled away from the playing rows in editor1.bin")
 	}
 }
+
+// When building a chain out of the way fails, the chain is taken back out
+// of the song: nothing is left parked at the end of the track.
+func TestFailedScratchChainIsRemoved(t *testing.T) {
+	r := newRig(t)
+	armed := false
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.AfterPress = func(m *vm8.M8) {
+			if !armed && m.Song[0xFF][1] >= 1 { // the new chain is built: miss the phrase's taps
+				armed, m.MissDoubleTaps = true, 2
+			}
+		}
+	})
+	ed := r.editor()
+	_, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false)
+	if err == nil || !strings.Contains(err.Error(), "taken out of the song again") {
+		t.Fatalf("want a failure that removed the chain, got %v", err)
+	}
+	for row := range 256 {
+		if row != 0 && r.m8.Song[row][1] >= 0 {
+			t.Errorf("song row %02X track 2 holds chain %02X", row, r.m8.Song[row][1])
+		}
+	}
+}
