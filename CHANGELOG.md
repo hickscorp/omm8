@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_write_phrase` ends on the song row it wrote, not at the end of the song where it built the chain while the song played.
 - When a write that built its chain out of the way fails, omm8 empties that chain and its new phrase before taking the chain out of the song: an unused phrase that keeps its notes is what the M8's double tap offers next, and omm8 then rejects it as not new.
 - A phrase or table volume above 7F, the highest the M8 takes, is refused before any press: it used to be pressed up to 7F, left there, and reported as stuck.
 - `m8_set_chain`, `m8_set_phrase` and the tools that open a chain or phrase by number find it anywhere in the song: they used to look only in the 16 song rows on screen, so after a restart omm8 could not find a phrase it had written further down. They now read the song a screen at a time until they find it.

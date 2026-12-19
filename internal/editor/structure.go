@@ -212,11 +212,12 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	if v, err = e.SetSong(map[SongCell]*int{{songRow, track}: &chain}); err != nil {
 		return v, e.scratchErr(err, scratch, track, songRow)
 	}
-	if v, err = e.SetSong(map[SongCell]*int{{scratch, track}: nil}); err != nil {
-		return v, fmt.Errorf("%w (chain %02X is at song row %02X and still at row %02X track %d: clear that one)",
+	if _, err = e.SetSong(map[SongCell]*int{{scratch, track}: nil}); err != nil {
+		return e.View(), fmt.Errorf("%w (chain %02X is at song row %02X and still at row %02X track %d: clear that one)",
 			err, chain, songRow, scratch, track)
 	}
-	return v, nil
+	// Back to the row written, not the end of the song where it was built.
+	return e.OpenSongCell(songRow, track, false)
 }
 
 // scratchErr takes a chain built out of the way back out of the song after

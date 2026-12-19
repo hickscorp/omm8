@@ -369,6 +369,10 @@ func TestNewChainWhilePlaying(t *testing.T) {
 			t.Errorf("song row %02X track 2 still holds chain %02X", row, r.m8.Song[row][1])
 		}
 	}
+	// The cursor ends on the row written, not where the chain was built.
+	if v := ed.View(); v.Kind != "song" || v.CursorRow == nil || *v.CursorRow != 1 {
+		t.Errorf("ended on %s, want song row 01", v.Summary())
+	}
 }
 
 // An effect command from another group (mixer after sequencer, and back)
