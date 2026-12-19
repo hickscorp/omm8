@@ -35,7 +35,7 @@ make golden                 # rewrite the golden files, after a deliberate chang
 make md                     # format the Markdown (Prettier) and check its spelling (cSpell)
 make dist                   # the release binaries and SHA256SUMS, in build/dist
 bin/omm8 screen             # the M8's screen as text
-bin/omm8 serve              # MCP server (registered in .mcp.json)
+bin/omm8 serve              # MCP server (register it only when needed: DEVELOPMENT.md)
 bin/omm8 bridge             # web UI on http://127.0.0.1:8008
 bin/omm8 call m8_state '{}' # MCP tool calls through a real client
 ```

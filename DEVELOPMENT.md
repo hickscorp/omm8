@@ -40,7 +40,7 @@ make md                # format the Markdown (Prettier) and check its spelling (
 ### Trying a change on the M8
 
 - **By hand:** `bin/omm8 bridge`, then the web UI. Its Tools card calls the MCP tools as an agent does.
-- **With an agent:** an agent started in this folder finds the dev build through [.mcp.json](.mcp.json). `make build` replaces `bin/omm8` in place; reconnect the server (`/mcp` in Claude Code) to run the new one.
+- **With an agent:** the repository registers no MCP server, because every agent started in this folder would run one, and an idle `omm8 serve` keeps the M8's port from the next command. When a session needs the tools, register the dev build for yourself only: `claude mcp add --scope local m8 -- bin/omm8 serve` in Claude Code (`claude mcp remove m8` when done), or `.omp/mcp.json` in Oh My Pi ([md/clients.md](md/clients.md)), which git ignores. `make build` replaces `bin/omm8` in place; reconnect the server (`/mcp` in Claude Code) to run the new one.
 - **From scripts:** `bin/omm8 call TOOL JSON` calls tools through a real MCP client, and `tools/dev/m8call.sh` through a running bridge ([md/tools.md](md/tools.md)).
 
 ## Design rules
@@ -60,7 +60,7 @@ Claude Code, Goose and Oh My Pi all read [AGENTS.md](AGENTS.md) at the project r
 
 - **Claude Code** reads it when the project has no `CLAUDE.md` (v2.1.277 or later). With an older version, add a `CLAUDE.md` whose first line is `@AGENTS.md`.
 - **Goose** reads it by default (`CONTEXT_FILE_NAMES`), and inlines the memory index it references.
-- **Oh My Pi** reads it, and `.mcp.json` too.
+- **Oh My Pi** reads it.
 
 ## Releases
 

@@ -12,6 +12,9 @@ tools/firmware/
 /.devcontainer/compose.local.yml
 # Agents' own folders stay out of the repository: AGENTS.md is the project's instructions
 /.claude/
+/.omp/
+# The MCP server is registered per developer, not for every agent started here (DEVELOPMENT.md)
+/.mcp.json
 # Secrets
 .env
 .env.*

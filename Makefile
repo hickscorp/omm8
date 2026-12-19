@@ -9,7 +9,7 @@ export CGO_ENABLED := 0
 
 .PHONY: build dist test race lint md device golden clean
 
-# bin/omm8 is what .mcp.json runs, maybe at this very moment: build next to it, then rename over
+# bin/omm8 may be running as an MCP server at this very moment: build next to it, then rename over
 # it, so a running server is never half-written.
 build:
 	@mkdir -p bin

@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "m8": {
-      "command": "bin/omm8",
-      "args": ["serve"]
-    }
-  }
-}

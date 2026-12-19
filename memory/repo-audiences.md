@@ -8,7 +8,7 @@ metadata:
 The repository is for the development of omm8, and it is public. Two audiences, kept apart:
 
 - **Users** download a release binary and never check out the repository. The README alone gets them started: install, the udev rule (inline), the web UI, connecting an agent, and the `m8-compose` skill (inline, to save in their own folders). User pages: README, md/clients.md, md/mcp-tools.md, md/sharing-the-m8.md, md/models.md, md/cli.md.
-- **Developers** (us, and coding agents) start from DEVELOPMENT.md. AGENTS.md, memory/, tools/, .mcp.json and the dev pages (md/dev-container.md, md/tools.md, md/architecture.md, md/protocol-notes.md, md/releases.md) are theirs.
+- **Developers** (us, and coding agents) start from DEVELOPMENT.md. AGENTS.md, memory/, tools/ and the dev pages (md/dev-container.md, md/tools.md, md/architecture.md, md/protocol-notes.md, md/releases.md) are theirs.
 
 Everything but the omm8 binary runs in the dev container: no host fallbacks (no Podman-built lint image, no root scripts), and nothing about one person's machine or infrastructure.
 
