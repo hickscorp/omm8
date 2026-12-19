@@ -347,6 +347,16 @@ func (m *Model) drawing(k Key, value string, now time.Time) bool {
 	return strings.HasPrefix(value, old.Value)
 }
 
+// cut tells whether a parameter of several cells side by side (an FM
+// synth's RATIO or MOD, one per operator) was caught with only its first
+// cells drawn ("----" for "----- ----- ----- -----"). Such a value keeps
+// its number of cells when it changes, so a value that is the start of
+// the one known is the screen being drawn, and the one known stays.
+func (m *Model) cut(k Key, value string) bool {
+	old, had := m.cells[k]
+	return had && value != old.Value && strings.HasPrefix(old.Value, value) && view.MultiCell(old.Value)
+}
+
 // eqPtr compares two optional values: equal when both are nil, or both set
 // to the same value.
 func eqPtr[T comparable](a, b *T) bool {
@@ -456,6 +466,9 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 			value := strings.TrimSpace(v.Params[l])
 			if m.drawing(k, value, now) {
 				m.cells[k] = Entry{value, now}
+				continue
+			}
+			if m.cut(k, value) {
 				continue
 			}
 			m.put(k, value, now)

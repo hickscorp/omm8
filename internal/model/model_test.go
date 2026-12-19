@@ -343,3 +343,22 @@ func TestMods(t *testing.T) {
 		t.Errorf("the instrument's DEC: %+v %v", e, ok)
 	}
 }
+
+// A parameter of several cells caught with only its first ones drawn,
+// however long after it was last seen, is no change either.
+func TestCutParameter(t *testing.T) {
+	m := newModel()
+	full := "----- ----- ----- -----"
+	inst := view.View{Kind: "instrument", Number: ptr(0x40), Params: map[string]string{"TYPE": "FMSYNTH", "MOD": full, "FINE": "100"}}
+	m.Observe(inst, at(1), false)
+	inst.Params = map[string]string{"TYPE": "FMSYNTH", "MOD": "----", "FINE": "100"}
+	m.Observe(inst, at(20), false)
+	inst.Params = map[string]string{"TYPE": "FMSYNTH", "MOD": full, "FINE": "100"}
+	m.Observe(inst, at(25), false)
+	if c := m.ChangesSince("test"); len(c) != 0 {
+		t.Fatalf("changes: %+v", c)
+	}
+	if got := m.Instrument(0x40)["MOD"].Value; got != full {
+		t.Fatalf("MOD %q", got)
+	}
+}

@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- An FM parameter of several cells caught with only its first cells drawn (`MOD` read as `----`) is no longer reported as two changes by the player, there and back.
 - `m8_instrument` sets an instrument's modulators (`mods`: `{"MOD1": "LFO", "MOD1 DEST": "CUTOFF"}`), and `m8_read` of an instrument returns them under `mods`. omm8 also watches the modulators view, so the player's changes there show in `changes`.
 - An instrument parameter caught half drawn (`----- -` before `----- ----- ----- -----`) is no longer reported as a change by the player a moment later: a value that only extends the one seen less than a second before is the screen being drawn.
 - On the instrument's modulators view, each label is named after its modulator (`MOD1 DEST`, `MOD2 AMT`...): the labels repeat in each block, so omm8 merged them, and `m8_state` gave no cursor column there.
