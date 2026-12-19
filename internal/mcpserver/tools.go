@@ -325,10 +325,10 @@ user explicitly asked for that action.`,
 created (new unused numbers). While the song plays, a new chain is built
 out of the way and put in its song cell once its phrase is written, so the
 track never plays it empty; if the write fails, it is taken back out of the
-song (when the user stepped in, the answer says where it was left). A chain shorter than the others of its song
-row still makes its track run ahead: write its other rows before the song
-reaches it, or restart playback. Only the given fields of the given steps
-change. A phrase used elsewhere (title mark) is refused unless
+song (when the user stepped in, the answer says where it was left). A
+chain shorter than the others of its song row still makes its track run
+ahead: write its other rows before the song reaches it, or restart
+playback. Only the given fields of the given steps change. A phrase used elsewhere (title mark) is refused unless
 allow_shared, since the change would apply to every use. Every value is
 checked on screen. Returns 'ok' and the receipts of the cells written
 ('FAILED: why' or 'STOPPED: ...' with the screen otherwise).`,

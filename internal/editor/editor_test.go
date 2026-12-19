@@ -641,3 +641,27 @@ func TestVolumeAboveTheTop(t *testing.T) {
 		t.Fatalf("%d presses before the refusals", n)
 	}
 }
+
+// Two writes of the same row in one action: the receipt keeps the value
+// from before the first.
+func TestReceiptsAcrossTwoWrites(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{3: {Note: ptr("C-4"), Volume: ptr("40")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{3: {Note: ptr("D-4")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	for _, rc := range ed.Receipts() {
+		if rc.Cell == "phrase 00 row 3 volume" && (rc.Before != "--" || rc.After != "40") {
+			t.Fatalf("volume receipt %s > %s, want -- > 40", rc.Before, rc.After)
+		}
+		if rc.Cell == "phrase 00 row 3 note" && (rc.Before != "---" || rc.After != "D-4") {
+			t.Fatalf("note receipt %s > %s, want --- > D-4", rc.Before, rc.After)
+		}
+	}
+}
