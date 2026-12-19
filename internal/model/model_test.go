@@ -238,8 +238,7 @@ func TestUIIsACopy(t *testing.T) {
 }
 
 // A value that is the start of the one before is a real change: the name
-// words of a value are read with it (view.ParamLayout), so a parameter is
-// never seen half drawn.
+// words of a value are read with it (view.ParamLayout).
 func TestShorterValueIsAChange(t *testing.T) {
 	m := newModel()
 	inst := view.View{Kind: "instrument", Number: ptr(2), Params: map[string]string{"TYPE": "WAVSYNTH", "FINE": "100"}}
@@ -298,5 +297,28 @@ func TestMixer(t *testing.T) {
 	}
 	if k := m.Known(); len(k) != 0 {
 		t.Fatalf("known %v", k)
+	}
+}
+
+// A parameter caught half drawn, then whole a moment later, is no change.
+func TestHalfDrawnParameter(t *testing.T) {
+	m := newModel()
+	inst := view.View{Kind: "instrument", Number: ptr(0x40), Params: map[string]string{"TYPE": "FMSYNTH", "MOD": "----- -"}}
+	m.Observe(inst, at(1), false)
+	inst.Params = map[string]string{"TYPE": "FMSYNTH", "MOD": "----- ----- ----- -----"}
+	m.Observe(inst, at(1.3), false)
+	if c := m.ChangesSince("test"); len(c) != 0 {
+		t.Fatalf("changes: %+v", c)
+	}
+	if got := m.Instrument(0x40)["MOD"].Value; got != "----- ----- ----- -----" {
+		t.Fatalf("MOD %q", got)
+	}
+	// Later, a real change is one.
+	inst.Params = map[string]string{"TYPE": "FMSYNTH", "MOD": "----- ----- ----- -----", "CUTOFF": "FF"}
+	m.Observe(inst, at(5), false)
+	inst.Params["CUTOFF"] = "F0"
+	m.Observe(inst, at(9), false)
+	if c := m.ChangesSince("test"); len(c) != 1 {
+		t.Fatalf("changes: %+v", c)
 	}
 }

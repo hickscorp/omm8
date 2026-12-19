@@ -324,6 +324,21 @@ func (m *Model) put(k Key, value string, now time.Time) {
 	}
 }
 
+// drawing tells whether a parameter's new value only finishes drawing the
+// one seen a moment ago. A value is read whole with its name words
+// (view.ParamLayout), but a row of several cells can be caught half drawn
+// ("----- -" before "----- ----- ----- -----"), and parameters have no
+// format to tell it by: a value that extends one seen less than a second
+// before is the screen being drawn, not a change. A shorter value is a
+// change ("100" to "10").
+func (m *Model) drawing(k Key, value string, now time.Time) bool {
+	old, had := m.cells[k]
+	if !had || old.Value == value || now.Sub(old.Seen) > time.Second {
+		return false
+	}
+	return strings.HasPrefix(value, old.Value)
+}
+
 // eqPtr compares two optional values: equal when both are nil, or both set
 // to the same value.
 func eqPtr[T comparable](a, b *T) bool {
@@ -429,6 +444,10 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		for _, l := range labels {
 			k := InstrumentKey(*v.Number, l)
 			value := strings.TrimSpace(v.Params[l])
+			if m.drawing(k, value, now) {
+				m.cells[k] = Entry{value, now}
+				continue
+			}
 			m.put(k, value, now)
 		}
 		// Another type has other parameters: forget those of the old one.

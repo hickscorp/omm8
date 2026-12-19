@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- An instrument parameter caught half drawn (`----- -` before `----- ----- ----- -----`) is no longer reported as a change by the player a moment later: a value that only extends the one seen less than a second before is the screen being drawn.
 - On the instrument's modulators view, each label is named after its modulator (`MOD1 DEST`, `MOD2 AMT`...): the labels repeat in each block, so omm8 merged them, and `m8_state` gave no cursor column there.
 - A background `m8_batch` says when its last step can start counting `wait_ms`, not only `at_ms`.
 - `m8_write_phrase` ends on the song row it wrote, not at the end of the song where it built the chain while the song played.
