@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Putting the player's cursor back after a write looks for their chain or phrase only where omm8 saw it and on screen: when the write had taken it out of the song, omm8 read the whole song and every chain looking for it, which made a one-cell `m8_set_chain` take 30 s.
 - An FM parameter of several cells caught with only its first cells drawn (`MOD` read as `----`) is no longer reported as two changes by the player, there and back.
 - `m8_instrument` sets an instrument's modulators (`mods`: `{"MOD1": "LFO", "MOD1 DEST": "CUTOFF"}`), and `m8_read` of an instrument returns them under `mods`. omm8 also watches the modulators view, so the player's changes there show in `changes`.
 - An instrument parameter caught half drawn (`----- -` before `----- ----- ----- -----`) is no longer reported as a change by the player a moment later: a value that only extends the one seen less than a second before is the screen being drawn.

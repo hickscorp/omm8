@@ -31,8 +31,13 @@ func isEditError(err error) bool {
 	return errors.As(err, &e)
 }
 
-// OpenChainNumber shows chain number, from any screen.
-func (e *Editor) OpenChainNumber(chain int) (view.View, error) {
+// OpenChainNumber shows chain number, from any screen, looking for it in
+// the whole song when it isn't where omm8 saw it or on screen.
+func (e *Editor) OpenChainNumber(chain int) (view.View, error) { return e.openChain(chain, true) }
+
+// openChain shows chain number: where the model saw it, then on the song
+// rows on screen, then (whole) in the rest of the song.
+func (e *Editor) openChain(chain int, whole bool) (view.View, error) {
 	v, err := e.Home()
 	if err != nil {
 		return v, err
@@ -58,7 +63,7 @@ func (e *Editor) OpenChainNumber(chain int) (view.View, error) {
 		return v, err
 	}
 	row, track, ok := songCellOnScreen(v, chain)
-	if !ok { // in the rest of the song: omm8 may not have seen it yet (a new session)
+	if !ok && whole { // in the rest of the song: omm8 may not have seen it yet (a new session)
 		err := e.eachSongPage(func(page map[int]map[int]string) bool {
 			row, track, ok = songCellIn(page, chain)
 			return ok
@@ -66,9 +71,9 @@ func (e *Editor) OpenChainNumber(chain int) (view.View, error) {
 		if err != nil {
 			return e.View(), err
 		}
-		if !ok {
-			return e.View(), errorf("chain %02X is in no song cell: put it in the song with m8_set_song", chain)
-		}
+	}
+	if !ok {
+		return e.View(), errorf("chain %02X is in no song cell: put it in the song with m8_set_song", chain)
 	}
 	if v, err = e.openSongCell(row, track); err != nil {
 		return v, err
@@ -140,8 +145,15 @@ func numText(n *int) string {
 	return fmt.Sprintf("%02X", *n)
 }
 
-// OpenPhraseNumber shows phrase number, from any screen.
-func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) {
+// OpenPhraseNumber shows phrase number, from any screen, looking for it
+// in the chains of the whole song when it isn't where omm8 saw it or on
+// screen.
+func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) { return e.openPhrase(phrase, true) }
+
+// openPhrase shows phrase number: where the model saw it, then in the
+// chains of the song rows on screen, then (whole) in those of the rest of
+// the song.
+func (e *Editor) openPhrase(phrase int, whole bool) (view.View, error) {
 	start, err := e.Home()
 	if err != nil {
 		return start, err
@@ -153,7 +165,7 @@ func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) {
 	// in the song) means the model was out of date: look on the screen.
 	if e.model != nil {
 		if chain, row, ok := e.model.FindChainRow(phrase); ok {
-			v, err := e.openChainRow(chain, row)
+			v, err := e.openChainRow(chain, row, whole)
 			if err == nil && shows(v, "phrase", phrase) {
 				return v, nil
 			}
@@ -170,14 +182,14 @@ func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) {
 		chain = *start.Number
 	}
 	if !ok {
-		if chain, row, ok, err = e.discoverPhrase(phrase); err != nil {
+		if chain, row, ok, err = e.discoverPhrase(phrase, whole); err != nil {
 			return start, err
 		}
 	}
 	if !ok {
 		return start, errorf("phrase %02X is in none of the chains of the song: put it in a chain with m8_set_chain", phrase)
 	}
-	v, err := e.openChainRow(chain, row)
+	v, err := e.openChainRow(chain, row, whole)
 	if err != nil {
 		return v, err
 	}
@@ -197,9 +209,9 @@ func chainRowOnScreen(v view.View, phrase int) (row int, ok bool) {
 	return 0, false
 }
 
-// openChainRow opens the phrase in a chain row.
-func (e *Editor) openChainRow(chain, row int) (view.View, error) {
-	if v, err := e.OpenChainNumber(chain); err != nil {
+// openChainRow opens the phrase in a chain row (whole: see openChain).
+func (e *Editor) openChainRow(chain, row int, whole bool) (view.View, error) {
+	if v, err := e.openChain(chain, whole); err != nil {
 		return v, err
 	}
 	if v, err := e.MoveCursor(&row, "phrase"); err != nil {
@@ -209,10 +221,10 @@ func (e *Editor) openChainRow(chain, row int) (view.View, error) {
 }
 
 // discoverPhrase looks for phrase in the chains of the song rows on
-// screen, then in those of the rest of the song (omm8 may not have seen
-// them yet, in a new session), reading each chain (they then are known to
-// the model).
-func (e *Editor) discoverPhrase(phrase int) (chain, row int, ok bool, err error) {
+// screen, then (whole) in those of the rest of the song (omm8 may not have
+// seen them yet, in a new session), reading each chain (they then are
+// known to the model).
+func (e *Editor) discoverPhrase(phrase int, whole bool) (chain, row int, ok bool, err error) {
 	v, err := e.GotoView("song")
 	if err != nil {
 		return 0, 0, false, err
@@ -226,7 +238,7 @@ func (e *Editor) discoverPhrase(phrase int) (chain, row int, ok bool, err error)
 		}
 	}
 	slices.Sort(chains)
-	if chain, row, ok, err = e.searchChains(chains, phrase); ok || err != nil {
+	if chain, row, ok, err = e.searchChains(chains, phrase); ok || err != nil || !whole {
 		return chain, row, ok, err
 	}
 	var serr error

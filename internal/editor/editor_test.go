@@ -728,3 +728,21 @@ func TestCheckMods(t *testing.T) {
 		t.Fatalf("a new modulator type: %v", err)
 	}
 }
+
+// Putting the cursor back on a phrase omm8 can't see near (in no chain of
+// the song rows on screen) gives up rather than read the whole song.
+func TestRestoreLooksNear(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0x40][2], m.Chains[9][3].Phrase = 9, 0x15
+	})
+	ed := r.editor()
+	before := r.m8.Presses()
+	ed.Restore(view.Position{Kind: "phrase", Number: 0x15, Row: -1})
+	if v := ed.View(); shows(v, "phrase", 0x15) {
+		t.Fatalf("Restore read the song down to row 40 (%d presses)", r.m8.Presses()-before)
+	}
+	if _, err := ed.OpenPhraseNumber(0x15); err != nil {
+		r.fail(t, ed, err)
+	}
+}

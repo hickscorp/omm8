@@ -575,10 +575,12 @@ func (e *Editor) Restore(p view.Position) {
 			e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 500*time.Millisecond)
 		}
 		return
+	// Only where omm8 saw it or on screen: reading the whole song to put
+	// a cursor back on a chain or phrase that left the song took 30 s.
 	case p.Kind == "chain" && p.Number >= 0:
-		_, err = e.OpenChainNumber(p.Number)
+		_, err = e.openChain(p.Number, false)
 	case p.Kind == "phrase" && p.Number >= 0:
-		_, err = e.OpenPhraseNumber(p.Number)
+		_, err = e.openPhrase(p.Number, false)
 	case (p.Kind == "instrument" || p.Kind == "table") && p.Number >= 0:
 		_, err = e.GotoNumbered(p.Kind, p.Number)
 	default:
