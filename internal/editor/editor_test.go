@@ -746,3 +746,29 @@ func TestRestoreLooksNear(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 }
+
+// A preview note in the track display, with the song cursor where no play
+// marker would show: Stop's PLAY starts the song, which it then can't see
+// but in the track display. It stops it again.
+func TestPreviewOffScreen(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0x30][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.Preview = map[int]string{1: "D-6"}
+		m.StartRows = map[int]int{1: 0x30} // seen on the M8 (fw 6.6.5)
+	})
+	ed := r.editor()
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	row := 0x50
+	if _, err := ed.MoveCursor(&row, "track1"); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.Stop(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if r.m8.Playing() {
+		t.Fatalf("Stop left the song playing\n%s", r.m8.Text())
+	}
+}

@@ -614,32 +614,26 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 	return v, nil
 }
 
-// Stop stops the song.
+// Stop stops the song. PLAY toggles playback, and only an empty track
+// display shows the song stopped wherever the song view is scrolled: the
+// play markers can be off screen, and a note shown there can be a preview
+// (keyjazz, a MIDI note) on a stopped song, which PLAY then starts. So
+// Stop presses PLAY until the track display is empty: twice for a
+// preview, and once more for a press dropped on the way.
 func (e *Editor) Stop() (view.View, error) {
 	v, err := e.GotoView("song")
 	if err != nil || !songPlays(v) {
 		return v, err
 	}
-	marked := playing(v)
-	if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) || !marked && playing(w) },
-		800*time.Millisecond); err != nil {
-		return v, err
-	}
-	if !marked && playing(v) {
-		// Only notes showed, and PLAY started the song from the cursor: they
-		// were a preview. Stop it again.
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !playing(w) }, 800*time.Millisecond); err != nil {
+	for range 3 {
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) }, 800*time.Millisecond); err != nil {
 			return v, err
 		}
-		if playing(v) {
-			return v, errorf("the notes shown were a preview: PLAY started the song, and pressing it again did not stop it")
+		if !songPlays(v) {
+			return v, nil
 		}
-		return v, nil
 	}
-	if songPlays(v) {
-		return v, errorf("pressed PLAY but the song is still playing")
-	}
-	return v, nil
+	return v, errorf("pressed PLAY three times but the song is still playing")
 }
 
 // -- project ---------------------------------------------------------------------

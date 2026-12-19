@@ -93,8 +93,13 @@ type M8 struct {
 	// play marker left of that cell. The rows don't advance.
 	PlayRows map[int]int
 	// Preview is a note the track display shows for a track (1-8) that does
-	// not play, as keyjazz or a MIDI note would.
+	// not play, as keyjazz or a MIDI note would. Stopping playback clears
+	// it, as on the M8 (fw 6.6.5).
 	Preview map[int]string
+	// StartRows has tracks (1-8) start playing on another song row than the
+	// cursor's when PLAY is pressed, as the M8 did with tracks empty on the
+	// cursor's row: their play markers are then off screen.
+	StartRows map[int]int
 	// AfterPress runs after each of omm8's presses, with the lock held.
 	AfterPress func(m *M8)
 	// MissDoubleTaps misses the next double taps, as a press dropped
@@ -879,7 +884,7 @@ func (m *M8) drawPicker(put func(r, c int, s string, fg, bg wire.Color)) (curRow
 // lock.
 func (m *M8) play() {
 	if len(m.PlayRows) > 0 {
-		m.PlayRows = nil
+		m.PlayRows, m.Preview = nil, nil
 		return
 	}
 	if m.kind != "song" {
@@ -892,6 +897,12 @@ func (m *M8) play() {
 			}
 			m.PlayRows[t+1] = m.songRow
 		}
+	}
+	for t, row := range m.StartRows {
+		if m.PlayRows == nil {
+			m.PlayRows = map[int]int{}
+		}
+		m.PlayRows[t] = row
 	}
 }
 

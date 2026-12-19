@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_stop` no longer starts the song when the track display shows only a keyjazz or MIDI note and the song view is scrolled away from the rows playback would start on: it took the note for playback, its PLAY started the song out of sight, and it failed with the song playing. It now presses PLAY until the track display is empty, three times at most.
 - `m8_state`'s description says that a keyjazz note stays in the track display after it ends, so `playing` is true while nothing plays.
 - A cursor move made with `m8_press` is no longer reported as the user's (`user_last_action`) when the screen settles slowly: `m8_press` records where its presses led before it ends.
 - `m8_read` of an instrument refuses a number above 7F at once, as `m8_instrument` does: it used to step up to instrument 7F and fail there.
