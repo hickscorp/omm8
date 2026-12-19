@@ -134,8 +134,8 @@ func (e *Editor) reachInstruments() (view.View, error) {
 			}
 		}
 		if len(cells) == 0 {
-			return v, errorf("the song has no chain on screen: write a phrase first " +
-				"(the M8 only opens instruments from a phrase)")
+			return v, errorf("the song has no chain on screen, and the M8 only opens instruments from a " +
+				"phrase: write a phrase first (m8_write_phrase creates its chain and phrase), then try again")
 		}
 		here := 0
 		if v.CursorRow != nil {
@@ -162,7 +162,8 @@ func (e *Editor) reachInstruments() (view.View, error) {
 			}
 		}
 		if len(rows) == 0 {
-			return v, errorf("chain %02X has no phrase: write a phrase first", deref(v.Number))
+			return v, errorf("chain %02X has no phrase, and the M8 only opens instruments from a phrase: "+
+				"write a phrase first (m8_write_phrase at that song cell), then try again", deref(v.Number))
 		}
 		if _, err := e.MoveCursor(&rows[0], "phrase"); err != nil {
 			return v, err

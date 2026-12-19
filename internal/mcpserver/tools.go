@@ -381,8 +381,12 @@ label, e.g. {"CUTOFF": "60", "RES": "40", "SHAPE": "05", "FILTER": "01"}.
 Hex values are set exactly; named values (ON/OFF, types) are stepped until
 the screen shows them. NAME is text, and parameters of several cells
 side by side (an FM synth's RATIO and LEV/FB, one per operator) can't be
-set by label yet: both are refused before anything is written. Returns 'ok', the receipts, and all parameters of the
-instrument as they are now (they depend on the type).`,
+set by label yet: both are refused before anything is written.
+Returns 'ok', the receipts, and all parameters of the instrument as they
+are now (they depend on the type).
+The M8 opens instruments only from a phrase: the song needs a chain
+with a phrase in it (on a new project, write one first with
+m8_write_phrase).`,
 		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				n := must(instrumentArg(in.Number, "number"))
