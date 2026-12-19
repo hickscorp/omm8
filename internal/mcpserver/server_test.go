@@ -185,6 +185,7 @@ func TestMIDIRanges(t *testing.T) {
 		{"m8_set_table", map[string]any{"instrument": "01", "exact": true, "rows": nil}, "exact=true without rows"},
 		{"m8_read", map[string]any{"what": "song", "first_row": "100"}, "first_row must be 00-FF"},
 		{"m8_read", map[string]any{"what": "song", "rows": 0}, "rows must be 1-256"},
+		{"m8_read", map[string]any{"what": "instrument", "number": "FF"}, "number must be 00-7F"},
 		{"m8_midi_cc", map[string]any{"cc": 1, "value": 1, "from_value": 300, "duration_ms": 100}, "from_value must be 0-127"},
 		{"m8_midi_cue", map[string]any{"song_row": "01", "channel": 0}, "channel must be 1-16"},
 		{"m8_keyjazz", map[string]any{"note": 128}, "note must be 0-127"},

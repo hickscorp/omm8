@@ -605,8 +605,12 @@ puts the user's cursor back). refresh=true always visits.`,
 			}
 			n := 0
 			if in.Number != nil {
+				arg := hexArg
+				if what == "instrument" {
+					arg = instrumentArg // 00-7F
+				}
 				var err error
-				if n, err = hexArg(*in.Number, "number"); err != nil {
+				if n, err = arg(*in.Number, "number"); err != nil {
 					return failed("%v", err), nil
 				}
 			}

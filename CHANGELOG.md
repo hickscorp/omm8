@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_read` of an instrument refuses a number above 7F at once, as `m8_instrument` does: it used to step up to instrument 7F and fail there.
 - `m8_keyjazz` is refused while the M8 shows a phrase with the cursor on its note column: the M8 writes keyjazz notes into the step there, so an audition changed the player's phrase, and omm8 reported it as the player's change.
 - Putting the player's cursor back after a write looks for their chain or phrase only where omm8 saw it and on screen: when the write had taken it out of the song, omm8 read the whole song and every chain looking for it, which made a one-cell `m8_set_chain` take 30 s.
 - An FM parameter of several cells caught with only its first cells drawn (`MOD` read as `----`) is no longer reported as two changes by the player, there and back.
