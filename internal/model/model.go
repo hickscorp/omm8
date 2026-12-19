@@ -334,18 +334,15 @@ func (m *Model) put(k Key, value string, now time.Time) {
 }
 
 // drawing tells whether a parameter's new value only finishes drawing the
-// one seen a moment ago. A value is read whole with its name words
-// (view.ParamLayout), but a row of several cells can be caught half drawn
-// ("----- -" before "----- ----- ----- -----"), and parameters have no
-// format to tell it by: a value that extends one seen less than a second
-// before is the screen being drawn, not a change. A shorter value is a
-// change ("100" to "10").
-func (m *Model) drawing(k Key, value string, now time.Time) bool {
+// one known. A value is read whole with its name words (view.ParamLayout),
+// but a row of several cells side by side (an FM synth's MOD, one per
+// operator) can be caught half drawn ("----- -" before
+// "----- ----- ----- -----"). Such a value keeps its number of cells when
+// it changes, so one that extends the known value is the screen being
+// drawn. Other values are whole: a longer one is a change.
+func (m *Model) drawing(k Key, value string) bool {
 	old, had := m.cells[k]
-	if !had || old.Value == value || now.Sub(old.Seen) > time.Second {
-		return false
-	}
-	return strings.HasPrefix(value, old.Value)
+	return had && old.Value != value && strings.HasPrefix(value, old.Value) && view.MultiCell(value)
 }
 
 // cut tells whether a parameter of several cells side by side (an FM
@@ -465,7 +462,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		for _, l := range labels {
 			k := Key{Kind: v.Kind, Number: *v.Number, Column: l}
 			value := strings.TrimSpace(v.Params[l])
-			if m.drawing(k, value, now) {
+			if m.drawing(k, value) {
 				m.cells[k] = Entry{value, now}
 				continue
 			}

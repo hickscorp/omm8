@@ -362,3 +362,16 @@ func TestCutParameter(t *testing.T) {
 		t.Fatalf("MOD %q", got)
 	}
 }
+
+// A single value that grows is a change, however soon after: only values
+// of several cells are drawn a cell at a time.
+func TestLongerValueIsAChange(t *testing.T) {
+	m := newModel()
+	inst := view.View{Kind: "instrument", Number: ptr(1), Params: map[string]string{"TYPE": "WAVSYNTH", "SHAPE": "00PULSE"}}
+	m.Observe(inst, at(1), false)
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "SHAPE": "00PULSE 12%"}
+	m.Observe(inst, at(1.2), false)
+	if c := m.ChangesSince("test"); len(c) != 1 {
+		t.Fatalf("changes: %+v", c)
+	}
+}
