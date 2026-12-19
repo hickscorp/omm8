@@ -225,10 +225,14 @@ func (e *Editor) FreeSongRow(track, avoid int) (int, error) {
 
 // SetInstrument shows instrument number and sets its type and parameters.
 func (e *Editor) SetInstrument(number int, typ string, params map[string]string) (view.View, error) {
-	// Refuse a text parameter before pressing anything, so nothing is half done.
-	for l := range params {
+	// Refuse a text or multi-cell parameter before pressing anything, so
+	// nothing is half done.
+	for l, value := range params {
 		if slices.Contains(e.layout().TextParams, l) {
 			return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
+		}
+		if view.MultiCell(value) {
+			return e.View(), multiCellErr(l, value)
 		}
 	}
 	v, err := e.GotoNumbered("instrument", number)
@@ -245,6 +249,14 @@ func (e *Editor) SetInstrument(number int, typ string, params map[string]string)
 		labels = append(labels, l)
 	}
 	slices.Sort(labels) // maps have no order: set them in a stable one
+	// Before the first value changes: a label whose value is several cells
+	// on screen (an FM synth's RATIO, LEV/FB) is refused.
+	shown := e.params()
+	for _, l := range labels {
+		if p, ok := shown[l]; ok && view.MultiCell(p.Value) {
+			return v, multiCellErr(l, p.Value)
+		}
+	}
 	for _, l := range labels {
 		if v, err = e.SetParam(l, params[l]); err != nil {
 			return v, err

@@ -246,6 +246,12 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 	if slices.Contains(e.layout().TextParams, label) {
 		return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", label)
 	}
+	if view.MultiCell(value) {
+		return e.View(), multiCellErr(label, value)
+	}
+	if p, ok := e.params()[label]; ok && view.MultiCell(p.Value) {
+		return e.View(), multiCellErr(label, p.Value)
+	}
 	if v, err := e.MoveToParam(label); err != nil {
 		return v, err
 	}
@@ -260,6 +266,14 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 		}, int(n), e.prof.Firmware.Edit.BigStep, false)
 	}
 	return e.cycleTo(label, target)
+}
+
+// multiCellErr refuses a parameter whose value is several cells side by
+// side, such as an FM synth's RATIO or LEV/FB (one per operator).
+func multiCellErr(label, value string) error {
+	return errorf("%s is several cells side by side (%s, such as one per FM operator A B C D), which omm8 "+
+		"can't set by label yet; nothing was changed: set them with m8_press (move onto the cell, then "+
+		"edit+right/left steps by 1, edit+up/down by 16)", label, quote(value))
 }
 
 var numberedName = regexp.MustCompile(`^[0-9A-F]{2}\S`)

@@ -379,8 +379,9 @@ WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL; the
 type changes which parameters exist), then parameters by their on-screen
 label, e.g. {"CUTOFF": "60", "RES": "40", "SHAPE": "05", "FILTER": "01"}.
 Hex values are set exactly; named values (ON/OFF, types) are stepped until
-the screen shows them. NAME is text and is refused (nothing is
-written). Returns 'ok', the receipts, and all parameters of the
+the screen shows them. NAME is text, and parameters of several cells
+side by side (an FM synth's RATIO and LEV/FB, one per operator) can't be
+set by label yet: both are refused before anything is written. Returns 'ok', the receipts, and all parameters of the
 instrument as they are now (they depend on the type).`,
 		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {

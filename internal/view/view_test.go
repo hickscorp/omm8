@@ -81,6 +81,17 @@ func TestValueWordsInTheLabelsColour(t *testing.T) {
 	}
 }
 
+func TestMultiCell(t *testing.T) {
+	for value, want := range map[string]bool{
+		"80/00 80/00 80/00 80/00": true, "01.00 01.00 14.00 01.00": true, "3F 00": true,
+		"00PULSE 12%": false, "03SQUARE SOFT": false, "80/00": false, "120.00": false, "": false,
+	} {
+		if got := view.MultiCell(value); got != want {
+			t.Errorf("MultiCell(%q) = %v", value, got)
+		}
+	}
+}
+
 // The character picker of a name has no title: it is known by its bottom
 // row, RANDOM and the layout switch.
 func TestCharPicker(t *testing.T) {

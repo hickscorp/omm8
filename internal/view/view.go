@@ -572,5 +572,25 @@ func charPicker(lines []string, p profile.CharPicker) bool {
 	return false
 }
 
+// MultiCell tells whether a parameter's value is several cells side by
+// side, such as an FM synth's LEV/FB ("80/00 80/00 80/00 80/00", one per
+// operator): it is not one value to set, nor a name to step to.
+func MultiCell(value string) bool {
+	words := strings.Fields(value)
+	if len(words) < 2 {
+		return false
+	}
+	for _, w := range words {
+		if !cellRe.MatchString(w) {
+			return false
+		}
+	}
+	return true
+}
+
+// cellRe is one plain cell of a multi-cell value: "80", "80/00", "01.00",
+// "--". Not "00PULSE" or "12%", which are one value with its unit or name.
+var cellRe = regexp.MustCompile(`^(?:[0-9A-F]{2}(?:[/.][0-9A-F]{2})?|-+)$`)
+
 // commandRe is an effect command's name.
 var commandRe = regexp.MustCompile(`^[A-Z0-9]{3}$`)

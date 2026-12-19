@@ -273,6 +273,21 @@ func TestNameIsRefusedBeforeAnyPress(t *testing.T) {
 	}
 }
 
+// An FM synth's LEV/FB and RATIO are one cell per operator: stepping the
+// first as a named value changed operator A and then failed.
+func TestMultiCellIsRefusedBeforeAnyPress(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	before := r.m8.Presses()
+	_, err := ed.SetInstrument(1, "FMSYNTH", map[string]string{"LEV/FB": "38/00 80/00 14/00 80/00", "ALGO": "07"})
+	if err == nil || !strings.Contains(err.Error(), "LEV/FB is several cells") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	if n := r.m8.Presses() - before; n != 0 {
+		t.Fatalf("%d presses before the refusal: %v", n, ed.Log)
+	}
+}
+
 // ccPort is a MIDI port for tests: a CC away from rest changes the volume
 // of every step of phrase 00 when mapped, as a mapped parameter would.
 type ccPort struct {

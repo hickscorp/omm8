@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_instrument` refuses a parameter whose value is several cells side by side, such as an FM synth's `RATIO` and `LEV/FB` (one per operator), before changing anything: it used to step operator A as if the value were a name, fail, and step it back. Set those with `m8_press` for now.
 - Names can be typed as documented: `m8_press` with `edit~`, the arrows with `~`, then `edit`. The character picker of a name has no title, so the safety guard took it for a view it doesn't know and refused the arrows; letting go of EDIT then wrote the character under the picker's cursor. omm8 now reads it as the `charpicker` view, where EDIT with the arrows is allowed (`edit+option` and `edit*2` are not). A chord refused in a picker keeps EDIT held instead of writing the choice, and the declarative tools wait while the character picker is open, as they do for the effect picker.
 
 ## 0.2.0 - 2026-12-19
