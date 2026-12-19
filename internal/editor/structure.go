@@ -336,8 +336,13 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 		return v, err
 	}
 	// The modulators' names are checked on their view before anything
-	// changes, so a typo changes nothing.
-	if len(mods) > 0 {
+	// changes, so a typo changes nothing. An instrument of type NONE has
+	// no modulators until it has a type: then setMods checks them.
+	none := strings.TrimSpace(v.Params["TYPE"]) == "NONE"
+	if len(mods) > 0 && none && typ == "" {
+		return v, errorf("instrument %02X has no type (NONE), so no modulators: give it a type too", number)
+	}
+	if len(mods) > 0 && !none {
 		m, err := e.openMods()
 		if err != nil {
 			return m, err
