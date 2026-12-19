@@ -130,13 +130,13 @@ func TestWriteAndRead(t *testing.T) {
 	var st struct {
 		View    string
 		Changes []map[string]any
-		Known   []string
+		Known   map[string]string
 	}
 	if err := json.Unmarshal([]byte(out), &st); err != nil {
 		t.Fatalf("state: %v\n%s", err, out)
 	}
 	if st.View != "song" || len(st.Changes) != 1 || st.Changes[0]["cell"] != "song row 01 track 1" ||
-		st.Changes[0]["source"] != "user" || !slices.Contains(st.Known, "phrase 00") {
+		st.Changes[0]["source"] != "user" || st.Known["phrase"] != "00" {
 		t.Fatalf("state: %s", out)
 	}
 	if out := call(t, cs, "m8_write_phrase", map[string]any{

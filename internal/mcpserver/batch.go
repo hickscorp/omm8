@@ -282,7 +282,7 @@ func runBatch(ctx context.Context, steps []batchStep, keepGoing, quiet bool, pro
 	case len(bad) > 0:
 		head = fmt.Sprintf("%s: %d of %d steps did not succeed: %s", firstBad, len(bad), len(steps), strings.Join(bad, ", "))
 	default:
-		head = fmt.Sprintf("ok: %d steps in %d ms", len(steps), ms(time.Now()))
+		head = fmt.Sprintf("ok: %s in %d ms", plural(len(steps), "step"), ms(time.Now()))
 	}
 	return strings.Join(append([]string{head}, blocks...), "\n")
 }
@@ -368,7 +368,15 @@ run in the background.`,
 			for _, st := range steps {
 				last = max(last, st.AtMS)
 			}
-			return text(fmt.Sprintf("%sok: batch %d runs in the background: %d steps, the last no earlier than %d ms from now. "+
-				"m8_state shows how it goes; m8_batch stop=true stops it.", stopped, run.id, len(steps), last)), nil
+			return text(fmt.Sprintf("%sok: batch %d runs in the background: %s, the last no earlier than %d ms from now. "+
+				"m8_state shows how it goes; m8_batch stop=true stops it.", stopped, run.id, plural(len(steps), "step"), last)), nil
 		})
+}
+
+// plural is "1 step" or "2 steps".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }

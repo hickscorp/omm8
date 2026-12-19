@@ -22,7 +22,7 @@ Each change is marked:
 
 Cursor and view moves count as the user's when omm8 hasn't pressed anything for half a second.
 
-`m8_state` lists the changes since the caller's last `m8_state`, so an agent can follow what the player does. An agent and the web UI's tools card each have their own bookmark, and a write reports what the user changed during it without taking those changes from the next `m8_state`.
+`m8_state` lists the changes the user made since the caller's last `m8_state`, so an agent can follow what the player does: one per cell, from its first value to its last, the latest 40. omm8's own changes are only counted there, since its answers carry their receipts; the web UI lists both. An agent and the web UI's tools card each have their own bookmark, and a write reports what the user changed during it without taking those changes from the next `m8_state`.
 
 ## Taking turns on the cursor
 

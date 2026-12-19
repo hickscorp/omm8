@@ -575,10 +575,13 @@ puts the user's cursor back). refresh=true always visits.`,
 
 	tool(ts, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
 cursor, what plays, an open prompt, whether the user is using the M8,
-and every change seen since the last m8_state call (by the user or by
-omm8), as JSON, and m8_batch's background batches (running, and the last
-to end, with the answer of a batch that did not succeed). Call it to
-follow what the user does.`,
+the cells the user changed since the last m8_state call (one change per
+cell, from its first value to its last; the latest 40, older_changes
+counts the others), how many cells omm8 changed (omm8_changes: its
+answers listed them), what omm8 has seen (known: numbers by kind), and
+m8_batch's background batches (running, and the last to end, with the
+answer of a batch that did not succeed), as JSON. Call it to follow what
+the user does.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)
@@ -790,13 +793,7 @@ func (s *Server) seenRows(kind string, g model.GridSnapshot) map[string]map[stri
 func (s *Server) state(reader string) string {
 	now := time.Now()
 	ui := s.model.UI()
-	var changes []map[string]any
-	for _, c := range s.model.ChangesSince(reader) {
-		changes = append(changes, c.Report(now))
-	}
-	if changes == nil {
-		changes = []map[string]any{}
-	}
+	changes, older, ours := changeReport(s.model.ChangesSince(reader), now)
 	var number any
 	if ui.Number != nil {
 		number = fmt.Sprintf("%02X", *ui.Number)
@@ -836,12 +833,13 @@ func (s *Server) state(reader string) string {
 		"user_active_s_ago": ago,
 		"user_last_action":  last,
 		"changes":           changes,
-		"known":             s.model.Known(),
+		"older_changes":     older,
+		"omm8_changes":      ours,
+		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
 		"batches":           s.bat.report(now),
 	}
-	b, _ := json.MarshalIndent(state, "", " ")
-	return string(b)
+	return compactJSON(state)
 }
 
 // playback is m8_state's playing and playing_tracks. A prompt covers the

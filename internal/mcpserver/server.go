@@ -42,9 +42,10 @@ instruments, modulation, tables, shortcuts, live-performance): read it before
 using commands you are unsure about.
 
 Know before acting:
-- m8_state: the M8's view, cursor, playback, and every change seen since the
-  last call, by the user or by omm8. omm8 watches the screen all the time,
-  so this reflects what the user does on the device. Call it often.
+- m8_state: the M8's view, cursor, playback, and what the user changed
+  since the last call (omm8's own changes are only counted). omm8 watches
+  the screen all the time, so this reflects what the user does on the
+  device. Call it often.
 - m8_read: song rows, a chain, phrase, table or instrument as JSON (from what
   omm8 has seen when current, otherwise it visits the screen).
 

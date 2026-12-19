@@ -140,7 +140,7 @@ func TestBatchBackground(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	start := time.Now()
 	out = call(t, cs, "m8_batch", map[string]any{"stop": true, "steps": []map[string]any{{"tool": "m8_docs"}}})
-	if time.Since(start) > 2*time.Second || !strings.HasPrefix(out, "stopped batch 2 after 1 of 2 steps\nok: 1 steps in ") {
+	if time.Since(start) > 2*time.Second || !strings.HasPrefix(out, "stopped batch 2 after 1 of 2 steps\nok: 1 step in ") {
 		t.Fatalf("stop: %s", out)
 	}
 	r := state()

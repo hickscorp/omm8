@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_state` stays small over a long session: it lists the cells the user changed, once each (from the first value to the last, so stepping a parameter through its values is one change), at most the latest 40 (`older_changes` counts the rest), and only counts omm8's own changes (`omm8_changes`), which its answers already reported. `known` is number ranges by kind (`{"phrase": "00-0F 1A"}`) instead of a list, and the JSON puts one value per line.
 - `m8_batch` runs a list of tool calls in one call, so an agent no longer waits between presses, notes or writes: steps are timed with `at_ms` and `wait_ms`, checked with `expect`, stop at the first one that does not succeed (or not, with `keep_going`), and can run in the background, where `m8_state` shows them and `stop` ends them. Every step is checked against its tool's schema before the first one runs. The `m8-compose` skill in the README batches its calls with it.
 
 ## 0.1.0 - 2026-12-19
