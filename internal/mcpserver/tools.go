@@ -244,7 +244,7 @@ EDIT held, so the picker stays open. Set allow_dangerous only when the
 user explicitly asked for that action.`,
 		func(ctx context.Context, in pressIn) (*mcp.CallToolResult, error) {
 			var out string
-			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				end := c.BeginAction()
 				defer end()
 				// Changes are omm8's while it presses, and a moment after,
@@ -261,6 +261,10 @@ user explicitly asked for that action.`,
 					return err
 				}
 				c.WaitSettled(ctx, 80*time.Millisecond, time.Second)
+				// Record where the presses led while they are still omm8's:
+				// the observer may only get to it after its grace, and
+				// would take the move for the user's.
+				obs.ObserveNow()
 				out = status + screen(c)
 				return nil
 			})
