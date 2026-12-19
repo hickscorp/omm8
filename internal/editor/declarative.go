@@ -58,9 +58,17 @@ func (e *Editor) OpenChainNumber(chain int) (view.View, error) {
 		return v, err
 	}
 	row, track, ok := songCellOnScreen(v, chain)
-	if !ok {
-		return v, errorf("chain %02X is not in the song rows omm8 has seen: put it in the song with m8_set_song, "+
-			"or read the song rows holding it", chain)
+	if !ok { // in the rest of the song: omm8 may not have seen it yet (a new session)
+		err := e.eachSongPage(func(page map[int]map[int]string) bool {
+			row, track, ok = songCellIn(page, chain)
+			return ok
+		})
+		if err != nil {
+			return e.View(), err
+		}
+		if !ok {
+			return e.View(), errorf("chain %02X is in no song cell: put it in the song with m8_set_song", chain)
+		}
 	}
 	if v, err = e.openSongCell(row, track); err != nil {
 		return v, err
@@ -78,6 +86,35 @@ func songCellOnScreen(v view.View, chain int) (row, track int, ok bool) {
 		for t, c := range r.Tracks {
 			if n, isHex := hex(c); isHex && n == chain {
 				return r.Row, t + 1, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// eachSongPage reads the song a screen of rows at a time, from row 00,
+// until found says to stop.
+func (e *Editor) eachSongPage(found func(page map[int]map[int]string) bool) error {
+	n := e.layout().GridRows
+	for first := 0; first < songRows; first += n {
+		page, err := e.ReadSong(first, n)
+		if err != nil {
+			return err
+		}
+		if found(page) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// songCellIn finds the first song cell holding chain in rows read by
+// ReadSong.
+func songCellIn(song map[int]map[int]string, chain int) (row, track int, ok bool) {
+	for _, r := range sortedKeys(song) {
+		for _, t := range sortedKeys(song[r]) {
+			if n, isHex := hex(song[r][t]); isHex && n == chain {
+				return r, t, true
 			}
 		}
 	}
@@ -138,7 +175,7 @@ func (e *Editor) OpenPhraseNumber(phrase int) (view.View, error) {
 		}
 	}
 	if !ok {
-		return start, errorf("phrase %02X is in none of the chains of the song rows on screen: put it in a chain with m8_set_chain", phrase)
+		return start, errorf("phrase %02X is in none of the chains of the song: put it in a chain with m8_set_chain", phrase)
 	}
 	v, err := e.openChainRow(chain, row)
 	if err != nil {
@@ -172,7 +209,9 @@ func (e *Editor) openChainRow(chain, row int) (view.View, error) {
 }
 
 // discoverPhrase looks for phrase in the chains of the song rows on
-// screen, reading each chain (they then are known to the model).
+// screen, then in those of the rest of the song (omm8 may not have seen
+// them yet, in a new session), reading each chain (they then are known to
+// the model).
 func (e *Editor) discoverPhrase(phrase int) (chain, row int, ok bool, err error) {
 	v, err := e.GotoView("song")
 	if err != nil {
@@ -187,6 +226,31 @@ func (e *Editor) discoverPhrase(phrase int) (chain, row int, ok bool, err error)
 		}
 	}
 	slices.Sort(chains)
+	if chain, row, ok, err = e.searchChains(chains, phrase); ok || err != nil {
+		return chain, row, ok, err
+	}
+	var serr error
+	err = e.eachSongPage(func(page map[int]map[int]string) bool {
+		var more []int
+		for _, r := range sortedKeys(page) {
+			for _, c := range page[r] {
+				if n, isHex := hex(c); isHex && !slices.Contains(chains, n) && !slices.Contains(more, n) {
+					more = append(more, n)
+				}
+			}
+		}
+		chains = append(chains, more...)
+		chain, row, ok, serr = e.searchChains(more, phrase)
+		return ok || serr != nil
+	})
+	if err == nil {
+		err = serr
+	}
+	return chain, row, ok, err
+}
+
+// searchChains reads chains, in order, until one holds phrase.
+func (e *Editor) searchChains(chains []int, phrase int) (chain, row int, ok bool, err error) {
 	holds := func(rows map[int]map[string]string) (int, bool) {
 		for _, r := range sortedKeys(rows) {
 			if n, isHex := hex(rows[r]["phrase"]); isHex && n == phrase {

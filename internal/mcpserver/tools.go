@@ -473,7 +473,8 @@ the other chains in the row), not an empty cell.`,
 	}
 	tool(ts, "m8_set_chain", `Set the rows of chain `+"`chain`"+` (hex): phrase numbers and transposes.
 Idempotent. exact=true makes the chain exactly `+"`rows`"+` (other rows
-emptied). The chain must be in a song cell omm8 has seen.`,
+emptied). The chain must be in a song cell: omm8 looks where it saw it,
+then reads the song rows.`,
 		func(ctx context.Context, in setChainIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Rows == nil {
 				return failed("exact=true without rows would empty chain %s: pass rows: [] to empty it on purpose", in.Chain), nil
@@ -502,7 +503,8 @@ emptied). The chain must be in a song cell omm8 has seen.`,
 	tool(ts, "m8_set_phrase", `Set the steps of phrase `+"`phrase`"+` (hex), wherever the M8 is. Idempotent:
 only cells that differ are touched. exact=true makes the phrase exactly
 `+"`steps`"+` (steps and fields not given are cleared). The phrase must be in a
-chain omm8 has seen (m8_read it, or create it with m8_write_phrase).`,
+chain of the song: omm8 looks where it saw it, then reads the song's
+chains (create one with m8_write_phrase).`,
 		func(ctx context.Context, in setPhraseIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Steps == nil {
 				return failed("exact=true without steps would empty phrase %s: pass steps: [] to empty it on purpose", in.Phrase), nil

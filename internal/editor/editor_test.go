@@ -605,3 +605,22 @@ func TestReceiptsOfFilledCells(t *testing.T) {
 		}
 	}
 }
+
+// A phrase in a chain far down the song, which a new session has not seen,
+// is found by reading the whole song.
+func TestPhraseBelowTheScreen(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0x40][2], m.Chains[9][3].Phrase = 9, 0x15
+	})
+	ed := r.editor()
+	if _, err := ed.SetPhrase(0x15, map[int]Step{2: {Note: ptr("D-3")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Phrases[0x15][2].Note; n != 38 {
+		t.Fatalf("phrase 15 row 2 note %d", n)
+	}
+	if _, err := ed.SetChain(9, map[int]ChainRow{4: {Phrase: ptr("16")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+}
