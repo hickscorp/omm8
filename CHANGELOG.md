@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_state`'s description says that a keyjazz note stays in the track display after it ends, so `playing` is true while nothing plays.
 - A cursor move made with `m8_press` is no longer reported as the user's (`user_last_action`) when the screen settles slowly: `m8_press` records where its presses led before it ends.
 - `m8_read` of an instrument refuses a number above 7F at once, as `m8_instrument` does: it used to step up to instrument 7F and fail there.
 - `m8_keyjazz` is refused while the M8 shows a phrase with the cursor on its note column: the M8 writes keyjazz notes into the step there, so an audition changed the player's phrase, and omm8 reported it as the player's change.

@@ -652,7 +652,11 @@ puts the user's cursor back). refresh=true always visits.`,
 	tool(ts, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
 cursor, what plays (playing_tracks; on the song view song_play_rows, the
 song row each playing track is on, when on screen; on a chain, phrase or
-table view play_row, its playing row), an open prompt, whether the user is using the M8,
+table view play_row, its playing row; track_notes, the track display:
+a note there with no playing_tracks or play_row can be a keyjazz note,
+which stays shown after it ends until playback starts or stops, so
+playing is then true while nothing plays), an open prompt, whether the
+user is using the M8,
 the cells the user changed since the last m8_state call (one change per
 cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its
