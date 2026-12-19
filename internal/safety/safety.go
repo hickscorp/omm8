@@ -196,6 +196,10 @@ func CheckKeyjazz(v view.View, fw *profile.Firmware) error {
 	if !ok || v.CursorColumn != nil && *v.CursorColumn != col {
 		return nil
 	}
+	if v.CursorColumn == nil {
+		return &Error{Reason: fmt.Sprintf("the cursor can't be read on the %s view, where the M8 writes a keyjazz note "+
+			"into the %s under the cursor: read the screen (m8_state) and try again", v.Kind, col), unread: true}
+	}
 	return &Error{Reason: fmt.Sprintf("on the %s view the M8 writes a keyjazz note into the %s under the cursor: "+
 		"move the cursor off the %s column, or to another view, to only hear it", v.Kind, col, col)}
 }
