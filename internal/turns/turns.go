@@ -9,6 +9,7 @@
 package turns
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,18 +117,18 @@ func (r Result) Text() string {
 	case string:
 		out = append(out, v)
 	default:
-		b, err := json.MarshalIndent(v, "", " ")
+		b, err := JSON(v, " ")
 		if err != nil {
 			b = []byte(fmt.Sprint(v))
 		}
 		out = append(out, string(b))
 	}
 	if len(r.Receipts) > 0 {
-		b, _ := json.Marshal(r.Receipts)
+		b, _ := JSON(r.Receipts, "")
 		out = append(out, "written: "+string(b))
 	}
 	if len(r.UserChanges) > 0 {
-		b, _ := json.Marshal(r.UserChanges)
+		b, _ := JSON(r.UserChanges, "")
 		out = append(out, "the user changed meanwhile: "+string(b))
 	}
 	if r.Screen != "" {
@@ -293,4 +294,20 @@ func (t *Turns) Raw(ctx context.Context, f func(*device.Conn, *observer.Observer
 		return err
 	}
 	return f(conn, obs)
+}
+
+// JSON writes v for agents to read: '>', '<' and '&' as they are (an FM
+// algorithm reads "07[A>B]+[C>D]"), not escaped for HTML as json.Marshal
+// does. indent "" writes one line.
+func JSON(v any, indent string) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if indent != "" {
+		enc.SetIndent("", indent)
+	}
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }

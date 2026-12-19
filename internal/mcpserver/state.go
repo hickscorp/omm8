@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	"omm8/internal/model"
+	"omm8/internal/turns"
 )
 
 // m8_state is called often over a long session: its answer stays small.
@@ -97,13 +97,13 @@ func compactJSON(v map[string]any) string {
 	var b strings.Builder
 	b.WriteString("{")
 	for i, k := range keys {
-		val, _ := json.Marshal(v[k])
-		key, _ := json.Marshal(k)
+		val, _ := turns.JSON(v[k], "")
+		key, _ := turns.JSON(k, "")
 		if list, ok := v[k].([]map[string]any); ok && len(list) > 0 {
 			// A list of objects: one per line.
 			var items []string
 			for _, item := range list {
-				line, _ := json.Marshal(item)
+				line, _ := turns.JSON(item, "")
 				items = append(items, "  "+string(line))
 			}
 			val = []byte("[\n" + strings.Join(items, ",\n") + "\n ]")

@@ -204,3 +204,11 @@ func TestCharPickerIsBusy(t *testing.T) {
 	}
 	r.conn.Release(ctx)
 }
+
+// Answers keep '>' as it is: an FM algorithm reads "07[A>B]+[C>D]".
+func TestJSONKeepsSymbols(t *testing.T) {
+	b, err := JSON(map[string]string{"ALGO": "07[A>B]+[C>D]"}, "")
+	if err != nil || string(b) != `{"ALGO":"07[A>B]+[C>D]"}` {
+		t.Fatalf("%s %v", b, err)
+	}
+}

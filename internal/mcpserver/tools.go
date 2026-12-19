@@ -600,7 +600,7 @@ puts the user's cursor back). refresh=true always visits.`,
 			}
 			if !in.Refresh && grid {
 				if known, ok := s.model.Grid(what, n); ok && !known.Stale && len(known.Rows) == 16 {
-					b, _ := json.MarshalIndent(map[string]any{"source": "seen", "rows": s.seenRows(what, known)}, "", " ")
+					b, _ := turns.JSON(map[string]any{"source": "seen", "rows": s.seenRows(what, known)}, " ")
 					return text(string(b)), nil
 				}
 			}
