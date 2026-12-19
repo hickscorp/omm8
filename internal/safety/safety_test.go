@@ -141,3 +141,24 @@ func TestPressInCharPicker(t *testing.T) {
 		t.Fatalf("letting go: %v, held %s", err, c.Held())
 	}
 }
+
+// On a name, edit+option deletes the character under the cursor: the only
+// way to shorten it. Elsewhere on the project view it stays refused.
+func TestDeleteInName(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	name := view.View{Kind: "project", CursorText: ptr("A"), CursorColumn: ptr("NAME")}
+	if err := Check(name, wire.Edit|wire.Option, 1, &fw); err != nil {
+		t.Errorf("edit+option refused on NAME: %v", err)
+	}
+	if Check(name, wire.Edit|wire.Option|wire.Up, 1, &fw) == nil {
+		t.Error("edit+option+up allowed on NAME")
+	}
+	blank := view.View{Kind: "project", CursorText: ptr(""), CursorColumn: ptr("NAME")}
+	if err := Check(blank, wire.Edit|wire.Option, 1, &fw); err != nil || Check(blank, wire.Edit, 1, &fw) != nil {
+		t.Errorf("EDIT refused on a blank character of NAME: %v", err)
+	}
+	tempo := view.View{Kind: "project", CursorText: ptr("090.00"), CursorColumn: ptr("TEMPO")}
+	if Check(tempo, wire.Edit|wire.Option, 1, &fw) == nil {
+		t.Error("edit+option allowed on TEMPO")
+	}
+}

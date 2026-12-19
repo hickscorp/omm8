@@ -186,11 +186,18 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 
 	// The cursor is the first highlight that has text under it.
 	var cursor *raster.Highlight
-	for _, h := range s.Cursor() {
+	highlights := s.Cursor()
+	for _, h := range highlights {
 		if strings.TrimSpace(h.Text) != "" {
 			cursor = &h
 			break
 		}
+	}
+	// A cursor on a blank (a space in a name) has no text: on parameter
+	// views a lone highlight is still the cursor.
+	var blank *raster.Highlight
+	if cursor == nil && len(highlights) == 1 {
+		blank = &highlights[0]
 	}
 
 	// The track display, right of every main view: "1 C-4" per track.
@@ -303,6 +310,9 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		params := ParamLayout(s, lay)
 		for k, p := range params {
 			v.Params[k] = p.Value
+		}
+		if cursor == nil && kind != "unknown" {
+			cursor = blank
 		}
 		if cursor != nil {
 			v.CursorRow = ptr(cursor.Row)

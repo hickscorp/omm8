@@ -76,7 +76,9 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 	}
 	// The effect picker opens from a grid cell, and refuses nothing more.
 	grid := slices.Contains(gridKinds, v.Kind) || v.Kind == "picker"
-	if b&wire.Option != 0 && !grid {
+	// On a name, edit+option deletes the character under the cursor.
+	onName := v.CursorColumn != nil && slices.Contains(lay.TextParams, *v.CursorColumn)
+	if b&wire.Option != 0 && !grid && !(onName && b == wire.Edit|wire.Option) {
 		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it deletes a value on song, chain, phrase "+
 			"and table views only", b, v.Kind)}
 	}
@@ -84,7 +86,8 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 		return &Error{Reason: fmt.Sprintf("refusing %s*%d on the %s view: press it once, then read the screen",
 			b, count, v.Kind)}
 	}
-	if v.Kind != "project" {
+	// A name's characters are not project items, blank ones included.
+	if v.Kind != "project" || onName {
 		return nil
 	}
 	if text == "" {

@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_press` allows edit+option on a name (PROJECT > NAME, which deletes the character under the cursor), and EDIT on a blank character of it: a name could be typed but not shortened. omm8 now reads a cursor on a blank on parameter views.
 - A double tap missed while creating a chain or phrase (a press dropped during playback, which inserts the last number used) is undone and tried once more before the write fails. The failure now says why the number the M8 inserted is not new: the cell it found set, or its title mark.
 - `m8_write_phrase` no longer takes the screen redrawn after the effect picker closes for someone else's edit: during playback a read could catch the cell half drawn (`A N` for `DEL`) and stop the write. When a write that built its chain out of the way fails, the chain is taken back out of the song instead of staying parked at the end of the track; when the user stepped in, the answer says where it was left and that `m8_set_song` can empty that cell.
 - `m8_docs('instruments')` numbers the FM synth's algorithms 05 to 0B as the M8 shows them on firmware 6.6.5 (`07` is `[A>B]+[C>D]`, not `09`).
