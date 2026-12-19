@@ -40,6 +40,7 @@ const (
 	Chain      = "chain"
 	Phrase     = "phrase"
 	Table      = "table"
+	Mods       = "inst. mods"
 	Instrument = "instrument"
 	Mixer      = "mixer"
 )
@@ -71,6 +72,11 @@ func InstrumentKey(number int, label string) Key {
 	return Key{Kind: Instrument, Number: number, Column: label}
 }
 
+// ModsKey is a parameter of an instrument's modulators ("MOD1 DEST").
+func ModsKey(number int, label string) Key {
+	return Key{Kind: Mods, Number: number, Column: label}
+}
+
 // Name is how people and agents read a key: "phrase 0A row 3 note".
 func (k Key) Name() string {
 	switch k.Kind {
@@ -78,6 +84,8 @@ func (k Key) Name() string {
 		return fmt.Sprintf("song row %02X track %d", k.Row, k.Track)
 	case Instrument:
 		return fmt.Sprintf("instrument %02X %s", k.Number, k.Column)
+	case Mods:
+		return fmt.Sprintf("instrument %02X mods %s", k.Number, k.Column)
 	case Mixer:
 		return "mixer " + k.Column
 	}
@@ -88,7 +96,7 @@ func (k Key) Name() string {
 // the mixer.
 func (k Key) group() Key {
 	switch k.Kind {
-	case Instrument, Mixer:
+	case Instrument, Mods, Mixer:
 		return Key{Kind: k.Kind, Number: k.Number}
 	case Song:
 		return k
@@ -432,8 +440,10 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 				m.put(GridKey(v.Kind, *v.Number, r.Row, c), Normalize(r.Cells[c]), now)
 			}
 		}
-	case v.Kind == Instrument && v.Number != nil:
-		if _, ok := v.Params["TYPE"]; !ok {
+	case (v.Kind == Instrument || v.Kind == Mods) && v.Number != nil:
+		// An instrument shows its TYPE first; its modulators show nothing
+		// until drawn.
+		if _, ok := v.Params["TYPE"]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
 			return
 		}
 		labels := make([]string, 0, len(v.Params))
@@ -442,7 +452,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		}
 		slices.Sort(labels)
 		for _, l := range labels {
-			k := InstrumentKey(*v.Number, l)
+			k := Key{Kind: v.Kind, Number: *v.Number, Column: l}
 			value := strings.TrimSpace(v.Params[l])
 			if m.drawing(k, value, now) {
 				m.cells[k] = Entry{value, now}
@@ -450,9 +460,10 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 			}
 			m.put(k, value, now)
 		}
-		// Another type has other parameters: forget those of the old one.
+		// Another type has other parameters: forget those of the old one
+		// (an LFO has no DEC).
 		for k := range m.cells {
-			if k.Kind == Instrument && k.Number == *v.Number {
+			if k.Kind == v.Kind && k.Number == *v.Number {
 				if _, ok := v.Params[k.Column]; !ok {
 					delete(m.cells, k)
 				}

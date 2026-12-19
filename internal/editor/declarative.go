@@ -534,7 +534,8 @@ func (e *Editor) ReadGrid(kind string, number int) (Grid, error) {
 }
 
 // ReadInstrument reads an instrument's parameters.
-func (e *Editor) ReadInstrument(number int) (map[string]string, error) {
+// Its modulators are under "mods" (an instrument of type NONE has none).
+func (e *Editor) ReadInstrument(number int) (map[string]any, error) {
 	if _, err := e.GotoNumbered("instrument", number); err != nil {
 		return nil, err
 	}
@@ -542,7 +543,20 @@ func (e *Editor) ReadInstrument(number int) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v.Params, nil
+	out := map[string]any{}
+	for k, p := range v.Params {
+		out[k] = p
+	}
+	if v.Params["TYPE"] == "NONE" || e.prof.Firmware.Nav.Mods.Kind == "" {
+		return out, nil
+	}
+	m, err := e.openMods()
+	if err != nil {
+		return out, err
+	}
+	out["mods"] = m.Params
+	_, err = e.closeMods()
+	return out, err
 }
 
 // -- MIDI mapping ----------------------------------------------------------------

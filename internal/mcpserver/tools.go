@@ -374,6 +374,7 @@ anything: an empty cell is an error (m8_write_phrase creates).`,
 		Number string            `json:"number" jsonschema:"Instrument 00-7F (hex)"`
 		Type   *string           `json:"type,omitempty" jsonschema:"WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL"`
 		Params map[string]string `json:"params,omitempty" jsonschema:"Parameters by on-screen label, such as {\"CUTOFF\": \"60\"}"`
+		Mods   map[string]string `json:"mods,omitempty" jsonschema:"Modulator parameters, such as {\"MOD1\": \"AHD ENV\", \"MOD1 DEST\": \"VOLUME\", \"MOD1 DEC\": \"C0\"}"`
 		Force  bool              `json:"force,omitempty"`
 	}
 	tool(ts, "m8_instrument", `Set up instrument `+"`number`"+` (hex 00-7F): optionally its TYPE (e.g.
@@ -384,15 +385,21 @@ Hex values are set exactly; named values (ON/OFF, types) are stepped until
 the screen shows them. NAME is text, and parameters of several cells
 side by side (an FM synth's RATIO and LEV/FB, one per operator) can't be
 set by label yet: both are refused before anything is written.
+`+"`mods`"+` sets its modulators (the view above the instrument's), by
+modulator and label: "MOD1" (its type: AHD ENV, ADSR ENV, DRUM ENV, LFO,
+TRIG ENV, TRACKING), "MOD1 DEST", "MOD1 AMT", "MOD1 ATK"... as m8_read
+'instrument' shows them under "mods". Every name is checked before
+anything changes, except those of a modulator given another type in the
+same call (an LFO has FREQ, no DEC): they are checked once it has it.
 Returns 'ok', the receipts, and all parameters of the instrument as they
-are now (they depend on the type).
+are now (they depend on the type), its modulators under "mods".
 The M8 opens instruments only from a phrase: the song needs a chain
 with a phrase in it (on a new project, write one first with
 m8_write_phrase).`,
 		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				n := must(instrumentArg(in.Number, "number"))
-				if _, err := ed.SetInstrument(n, or(in.Type, ""), in.Params); err != nil {
+				if _, err := ed.SetInstrument(n, or(in.Type, ""), in.Params, in.Mods); err != nil {
 					return nil, err
 				}
 				return ed.ReadInstrument(n)
@@ -555,7 +562,7 @@ Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
 					if _, err := hexArg(*in.Tic, "tic"); err != nil {
 						return nil, err
 					}
-					if _, err := ed.SetInstrument(n, "", map[string]string{"TBL.TIC": *in.Tic}); err != nil {
+					if _, err := ed.SetInstrument(n, "", map[string]string{"TBL.TIC": *in.Tic}, nil); err != nil {
 						return nil, err
 					}
 				}
@@ -576,7 +583,7 @@ Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
 	}
 	tool(ts, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
 +rows: {row: {track: chain}}), 'chain', 'phrase', 'table' (non-empty rows)
-or 'instrument' (parameters), with `+"`number`"+` (hex). Answers from what omm8
+or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). Answers from what omm8
 has already seen when it is up to date, otherwise visits the screen (and
 puts the user's cursor back). refresh=true always visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) {

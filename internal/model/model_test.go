@@ -322,3 +322,24 @@ func TestHalfDrawnParameter(t *testing.T) {
 		t.Fatalf("changes: %+v", c)
 	}
 }
+
+// The modulators of an instrument are recorded apart from its parameters,
+// and a change to them is the player's.
+func TestMods(t *testing.T) {
+	m := newModel()
+	m.Observe(view.View{Kind: "instrument", Number: ptr(3), Params: map[string]string{"TYPE": "FMSYNTH", "DEC": "10"}}, at(1), false)
+	mods := view.View{Kind: Mods, Number: ptr(3), Params: map[string]string{"MOD1": "AHD ENV", "MOD1 DEST": "OFF", "MOD1 DEC": "80"}}
+	m.Observe(mods, at(2), false)
+	mods.Params = map[string]string{"MOD1": "LFO", "MOD1 DEST": "OFF", "MOD1 FREQ": "10"}
+	m.Observe(mods, at(5), false)
+	cs := m.ChangesSince("test")
+	if len(cs) != 1 || cs[0].Cell != "instrument 03 mods MOD1" || cs[0].Before != "AHD ENV" || cs[0].After != "LFO" || cs[0].Source != "user" {
+		t.Fatalf("changes %+v", cs)
+	}
+	if _, ok := m.Get(ModsKey(3, "MOD1 DEC")); ok {
+		t.Error("the envelope's DEC is still known after MOD1 became an LFO")
+	}
+	if e, ok := m.Get(InstrumentKey(3, "DEC")); !ok || e.Value != "10" {
+		t.Errorf("the instrument's DEC: %+v %v", e, ok)
+	}
+}

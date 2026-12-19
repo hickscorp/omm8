@@ -168,6 +168,14 @@ type Navigation struct {
 	// Step moves between numbered instruments and tables: "+1", "-1", "+16"
 	// and "-16" to their chords.
 	Step map[string]string
+	// Mods is how an instrument's modulators open from its view.
+	Mods Hop
+}
+
+// Hop is a view next to another, off the main row: its kind, and the
+// chords there and back.
+type Hop struct {
+	Kind, There, Back string
 }
 
 // Editing is how values change.
@@ -297,6 +305,8 @@ var firmware6 = Firmware{
 		Reach: map[string]string{"mixer": "shift+down"},
 		// Seen on the instrument view: up adds 16, down takes 16 away.
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
+		// The view map puts the modulators (M) above the instrument (I).
+		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,

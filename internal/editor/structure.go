@@ -312,8 +312,10 @@ func (e *Editor) FreeSongRow(track, avoid int) (int, error) {
 	return -1, nil
 }
 
-// SetInstrument shows instrument number and sets its type and parameters.
-func (e *Editor) SetInstrument(number int, typ string, params map[string]string) (view.View, error) {
+// SetInstrument shows instrument number and sets its type, its
+// parameters, and the parameters of its modulators (mods, by their names
+// on the modulators' view: "MOD1", "MOD1 DEST"...).
+func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]string) (view.View, error) {
 	// Refuse a text or multi-cell parameter before pressing anything, so
 	// nothing is half done.
 	for l, value := range params {
@@ -324,9 +326,29 @@ func (e *Editor) SetInstrument(number int, typ string, params map[string]string)
 			return e.View(), multiCellErr(l, value)
 		}
 	}
+	for l, value := range mods {
+		if view.MultiCell(value) {
+			return e.View(), multiCellErr(l, value)
+		}
+	}
 	v, err := e.GotoNumbered("instrument", number)
 	if err != nil {
 		return v, err
+	}
+	// The modulators' names are checked on their view before anything
+	// changes, so a typo changes nothing.
+	if len(mods) > 0 {
+		m, err := e.openMods()
+		if err != nil {
+			return m, err
+		}
+		if err := checkMods(m, mods); err != nil {
+			e.closeMods()
+			return m, err
+		}
+		if v, err = e.closeMods(); err != nil {
+			return v, err
+		}
 	}
 	if typ != "" {
 		if v, err = e.SetParam("TYPE", typ); err != nil {
@@ -350,6 +372,9 @@ func (e *Editor) SetInstrument(number int, typ string, params map[string]string)
 		if v, err = e.SetParam(l, params[l]); err != nil {
 			return v, err
 		}
+	}
+	if len(mods) > 0 {
+		return e.setMods(mods)
 	}
 	return v, nil
 }

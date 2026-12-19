@@ -264,7 +264,7 @@ func TestNameIsRefusedBeforeAnyPress(t *testing.T) {
 	r := newRig(t)
 	ed := r.editor()
 	before := r.m8.Presses()
-	_, err := ed.SetInstrument(0, "", map[string]string{"CUTOFF": "60", "NAME": "PAD"})
+	_, err := ed.SetInstrument(0, "", map[string]string{"CUTOFF": "60", "NAME": "PAD"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "NAME is text") {
 		t.Fatalf("want a refusal, got %v", err)
 	}
@@ -279,7 +279,7 @@ func TestMultiCellIsRefusedBeforeAnyPress(t *testing.T) {
 	r := newRig(t)
 	ed := r.editor()
 	before := r.m8.Presses()
-	_, err := ed.SetInstrument(1, "FMSYNTH", map[string]string{"LEV/FB": "38/00 80/00 14/00 80/00", "ALGO": "07"})
+	_, err := ed.SetInstrument(1, "FMSYNTH", map[string]string{"LEV/FB": "38/00 80/00 14/00 80/00", "ALGO": "07"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "LEV/FB is several cells") {
 		t.Fatalf("want a refusal, got %v", err)
 	}
@@ -709,4 +709,22 @@ func TestFailedScratchChainIsEmptied(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The modulator labels are checked against the screen, except those of a
+// modulator that the same call gives another type.
+func TestCheckMods(t *testing.T) {
+	v := view.View{Kind: "inst. mods", Params: map[string]string{"MOD1": "AHD ENV", "MOD1 DEST": "OFF", "MOD1 DEC": "80", "MOD2": "AHD ENV", "MOD2 DEC": "80"}}
+	if err := checkMods(v, map[string]string{"MOD1 DEST": "VOLUME", "MOD1 DEC": "C0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkMods(v, map[string]string{"MOD1 FREQ": "10"}); err == nil || !strings.Contains(err.Error(), "MOD1 FREQ") {
+		t.Fatalf("an unknown label: %v", err)
+	}
+	if err := checkMods(v, map[string]string{"MOD1 FREQ": "10", "MOD1": "AHD ENV"}); err == nil {
+		t.Fatal("an unknown label of a modulator keeping its type was allowed")
+	}
+	if err := checkMods(v, map[string]string{"MOD2": "LFO", "MOD2 FREQ": "10"}); err != nil {
+		t.Fatalf("a new modulator type: %v", err)
+	}
 }
