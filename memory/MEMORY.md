@@ -1,3 +1,4 @@
 - [omm8 direction](omm8-direction.md): design principles: shared M8, snapshots not events, declarative writes, MIDI for live moves, macros checked on screen, model profiles, pure Go
 - [Repository audiences](repo-audiences.md): the repo is for development; users start from the README with a release binary, no checkout; all tooling in the dev container
 - [Orca runner](orca-runner.md): CI runs on Orca with rootless Podman and the host network, no Docker; its setup is in the Infrastructure project
+- [No personal paths](no-personal-paths.md): never commit host paths or account names; main is public on GitHub
