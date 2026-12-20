@@ -200,3 +200,22 @@ func TestEarliestLast(t *testing.T) {
 		t.Fatalf("got %d, want 6600", got)
 	}
 }
+
+// m8_state keeps why a step failed, however long the answers of the steps
+// that went well before it.
+func TestFailedPartKeepsTheReason(t *testing.T) {
+	long := strings.Repeat(`"CUTOFF": "C0", `, 300)
+	answer := "FAILED: step 2 of 2 (m8_instrument) answered FAILED\n" +
+		"-- step 1: m8_instrument at 0 ms\nok\n{" + long + "}\n" +
+		"-- step 2: m8_instrument at 900 ms\nFAILED: the modulators of instrument 08 did not open (INSTRUMENT 08)\n" + long
+	got := failedPart(answer)
+	if !strings.HasPrefix(got, "FAILED: step 2 of 2") || strings.Contains(got, "-- step 1:") {
+		t.Errorf("not the status line and the failed step only:\n%.300s", got)
+	}
+	if !strings.Contains(got, "-- step 2: m8_instrument at 900 ms\nFAILED: the modulators of instrument 08 did not open") {
+		t.Errorf("the reason is lost:\n%.300s", got)
+	}
+	if len(got) > 1700 {
+		t.Errorf("%d bytes: the failed step isn't clipped", len(got))
+	}
+}

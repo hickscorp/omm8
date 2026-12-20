@@ -749,7 +749,8 @@ cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its
 answers listed them), what omm8 has seen (known: numbers by kind),
 m8_batch's background batches (running, and the last to end, with the
-answer of a batch that did not succeed), and with serve --ui, the web
+answer of a batch that did not succeed: its status and the steps that
+failed), and with serve --ui, the web
 UI's address (ui), or why it isn't served (its port held elsewhere: omm8
 tries it again every 5 s), as JSON. Call it to follow what
 the user does.`,

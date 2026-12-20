@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_state` gives a background batch that didn't succeed as its status line and the answers of its steps that didn't, each clipped on its own: the whole answer was cut at 2000 characters, so the answers of the steps that went well could push out why one failed.
 - `m8_instrument` with `mods` presses again when its way to the modulators (or back) is dropped, as presses are during playback: one dropped press failed the call after its type and parameters were set.
 - A failed action puts the user's cursor back even when they haven't used the M8 in the last two minutes (unless they took it): a failed search left the song view scrolled to row F0, with the cursor there.
 - `m8_read`, `m8_set_phrase` and the other tools that look for a phrase find one in a new project's chains FD and FE (song row 00, tracks 7 and 8): omm8 skipped those chains, so `m8_read` of phrase FD failed with `phrase FD is in none of the chains of the song`.

@@ -168,7 +168,7 @@ func (b *batches) report(now time.Time) []map[string]any {
 			"answer": status, "ended_s_ago": roundTenth(now.Sub(r.ended))})
 		if batchStatus(r.answer) != "" {
 			// What went wrong, without the steps that went well.
-			out[len(out)-1]["answer"] = clip(r.answer, 2000)
+			out[len(out)-1]["answer"] = failedPart(r.answer)
 		}
 	}
 	for id := 1; id <= b.next; id++ { // in order
@@ -188,6 +188,26 @@ func batchStatus(answer string) string {
 		}
 	}
 	return ""
+}
+
+// failedPart is a batch answer (runBatch) cut down for m8_state: its
+// status line and the answers of the steps that didn't succeed, or of the
+// last step to run when none failed (a batch stopped or cancelled), each
+// clipped on its own, so that the answers of the steps that went well (an
+// instrument's every parameter) can't push out why one failed.
+func failedPart(answer string) string {
+	blocks := strings.Split(answer, "\n-- step ")
+	out := []string{blocks[0]}
+	for _, b := range blocks[1:] {
+		_, body, _ := strings.Cut(b, "\n")
+		if batchStatus(body) != "" {
+			out = append(out, clip("-- step "+b, 1500))
+		}
+	}
+	if len(out) == 1 && len(blocks) > 1 {
+		out = append(out, clip("-- step "+blocks[len(blocks)-1], 1500))
+	}
+	return strings.Join(out, "\n")
 }
 
 // clip shortens s to n bytes at most.
