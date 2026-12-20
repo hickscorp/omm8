@@ -324,18 +324,40 @@ func multiCellErr(label, value string) error {
 
 var numberedName = regexp.MustCompile(`^[0-9A-F]{2}\S`)
 
+// nameMatches tells whether text, a named value as the screen shows it
+// ("01LOWPASS", "03SQUARE SOFT", "HYPERSYN" for HYPERSYNTH cut short), is
+// target. Spaces and punctuation don't count, so the manual's LOW-PASS is
+// the screen's LOWPASS.
+func nameMatches(text, target string) bool {
+	name := text
+	if numberedName.MatchString(text) {
+		name = text[2:]
+	}
+	name, bare, tgt := letters(name), letters(text), letters(target)
+	if tgt == "" {
+		return text == target
+	}
+	return name == tgt || bare == tgt || len(name) >= 6 && strings.HasPrefix(tgt, name)
+}
+
+// letters keeps the letters and digits of s, in upper case.
+func letters(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		}
+		return -1
+	}, s)
+}
+
 // cycleTo steps a named value with edit+right (to the end of the list),
 // then edit+left, until it reads target. A target the list doesn't have
 // is an error, and the value is stepped back to what it was.
 func (e *Editor) cycleTo(label, target string) (view.View, error) {
-	matches := func(text string) bool {
-		// "01LOWPASS", "03SQUARE SOFT", "HYPERSYN" (HYPERSYNTH cut short)
-		name := text
-		if numberedName.MatchString(text) {
-			name = strings.TrimSpace(text[2:])
-		}
-		return name == target || text == target || len(name) >= 6 && strings.HasPrefix(target, name)
-	}
+	matches := func(text string) bool { return nameMatches(text, target) }
 	v, seen, found, err := e.cycle(label, "choosing "+target, matches)
 	if err != nil || found {
 		return v, err

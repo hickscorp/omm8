@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -378,11 +380,7 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 			e.model.SetUp(number)
 		}
 	}
-	labels := make([]string, 0, len(params))
-	for l := range params {
-		labels = append(labels, l)
-	}
-	slices.Sort(labels) // maps have no order: set them in a stable one
+	labels := paramOrder(params)
 	// Before the first value changes: a label whose value is several cells
 	// on screen (an FM synth's RATIO, LEV/FB) is refused.
 	shown := e.params()
@@ -391,15 +389,68 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 			return v, multiCellErr(l, p.Value)
 		}
 	}
-	for _, l := range labels {
+	for i, l := range labels {
 		if v, err = e.SetParam(l, params[l]); err != nil {
-			return v, err
+			return e.putBack(labels[:i], shown, typ, err)
 		}
 	}
 	if len(mods) > 0 {
 		return e.setMods(mods)
 	}
 	return v, nil
+}
+
+// paramOrder is the order SetInstrument sets params in: the named values
+// first, which may turn out not to be in their list, so that a bad name
+// fails before the hex values have changed; each kind sorted, as maps
+// have no order.
+func paramOrder(params map[string]string) []string {
+	labels := slices.Sorted(maps.Keys(params))
+	slices.SortStableFunc(labels, func(a, b string) int {
+		ha := hex2.MatchString(strings.ToUpper(strings.TrimSpace(params[a])))
+		hb := hex2.MatchString(strings.ToUpper(strings.TrimSpace(params[b])))
+		switch {
+		case ha == hb:
+			return 0
+		case hb:
+			return -1
+		}
+		return 1
+	})
+	return labels
+}
+
+// putBack sets the parameters labels, already set by a call that then
+// failed with err, back to their values in was, so that a failed call
+// leaves them as they were. Only after an edit that could not be done:
+// when the user is using the M8, omm8 presses nothing more. A TYPE the
+// call changed stays: changing it back would lose what the M8 carried
+// over to the new type.
+func (e *Editor) putBack(labels []string, was map[string]view.Param, typ string, err error) (view.View, error) {
+	var ee *Error
+	if !errors.As(err, &ee) {
+		return e.View(), err
+	}
+	var back, stuck []string
+	for _, l := range labels {
+		before := strings.TrimSpace(was[l].Value)
+		if _, berr := e.SetParam(l, before); berr != nil {
+			stuck = append(stuck, l)
+			continue
+		}
+		back = append(back, l+" "+before)
+	}
+	more := ""
+	if len(back) > 0 {
+		more += "; put back what this call had set: " + strings.Join(back, ", ")
+	}
+	if len(stuck) > 0 {
+		more += "; could not put back " + strings.Join(stuck, ", ") + ", which keep the values asked for"
+	}
+	if typ != "" {
+		more += "; TYPE stays " + strings.TrimSpace(e.params()["TYPE"].Value)
+	}
+	return e.View(), annotate(err, more)
 }
 
 // OpenTable shows the table of instrument number.

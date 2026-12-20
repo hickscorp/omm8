@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -94,5 +95,41 @@ func TestEmptyCell(t *testing.T) {
 		if got := emptyCell(c.column, c.text); got != c.empty {
 			t.Errorf("emptyCell(%s, %q) = %v", c.column, c.text, got)
 		}
+	}
+}
+
+// The manual's names (LOW-PASS) are the screen's without their punctuation
+// (01LOWPASS).
+func TestNameMatches(t *testing.T) {
+	for _, c := range []struct {
+		text, target string
+		want         bool
+	}{
+		{"01LOWPASS", "LOWPASS", true},
+		{"01LOWPASS", "LOW-PASS", true},
+		{"01LOWPASS", "low pass", true},
+		{"01LOWPASS", "01LOWPASS", true},
+		{"02HIGHPASS", "LOW-PASS", false},
+		{"03SQUARE SOFT", "SQUARE SOFT", true},
+		{"03SQUARE SOFT", "SQUARE", false},
+		{"HYPERSYN", "HYPERSYNTH", true},
+		{"ADSR ENV", "ADSR ENV", true},
+		{"AHD ENV", "ADSR ENV", false},
+		{"07[A>B]+[C>D]", "[A>B]+[C>D]", true},
+		{"ON", "OFF", false},
+	} {
+		if got := nameMatches(c.text, c.target); got != c.want {
+			t.Errorf("nameMatches(%q, %q) = %v, want %v", c.text, c.target, got, c.want)
+		}
+	}
+}
+
+// Named values go first, so that one missing from its list fails before
+// any hex value has changed.
+func TestParamOrder(t *testing.T) {
+	got := paramOrder(map[string]string{"CUTOFF": "C0", "FILTER": "LOW-PASS", "DEGRADE": "10", "SHAPE": "SNARE", "RES": "40"})
+	want := []string{"FILTER", "SHAPE", "CUTOFF", "DEGRADE", "RES"}
+	if !slices.Equal(got, want) {
+		t.Errorf("paramOrder = %v, want %v", got, want)
 	}
 }

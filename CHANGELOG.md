@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_instrument` no longer leaves an instrument half set up when a named value is not in its list: it sets the named values before the hex ones, and puts back the parameters it had set (a TYPE it changed stays). Names are matched without their spaces and punctuation, so the manual's `LOW-PASS` is the screen's `LOWPASS`.
 - `m8_instrument` answers OK to `LOSE CHANGES TO INSTRUMENT?` when it changes the type of an instrument it set up itself from NONE since it connected, and the user hasn't changed: it used to cancel, so an agent couldn't redo or empty its own instrument. The receipt notes it. On any other instrument it still answers CANCEL.
 - A write stopped after putting an effect command into an empty slot, before setting its value, says that the slot may hold the value the M8 brought with the command (the last used), and to check it with `m8_read`: when the user had taken the cursor away, nothing said so.
 - `m8_save` saves the song to the SD card under the project's name, or a new one it types first, and returns its path (`/SONGS/LOFI90.m8s`). It replaces a song of that name only with `overwrite: true`; otherwise it answers CANCEL to the M8's question and saves nothing.

@@ -90,25 +90,32 @@ func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 		e.closeMods()
 		return v, err
 	}
-	labels := slices.Sorted(maps.Keys(mods))
-	slices.SortStableFunc(labels, func(a, b string) int {
-		return boolInt(strings.Contains(a, " ")) - boolInt(strings.Contains(b, " "))
-	})
-	for _, l := range labels {
-		if v, err = e.SetParam(l, mods[l]); err != nil {
-			if isEditError(err) { // not when the user took over
-				e.closeMods()
-			}
-			return v, err
+	// The modulators' types first, as a type decides the labels; then
+	// their parameters, named values before hex ones (paramOrder).
+	types, params := map[string]string{}, map[string]string{}
+	for l, value := range mods {
+		if strings.Contains(l, " ") {
+			params[l] = value
+		} else {
+			types[l] = value
+		}
+	}
+	fail := func(v view.View, err error) (view.View, error) {
+		if isEditError(err) { // not when the user took over
+			e.closeMods()
+		}
+		return v, err
+	}
+	for _, l := range slices.Sorted(maps.Keys(types)) {
+		if v, err = e.SetParam(l, types[l]); err != nil {
+			return fail(v, err)
+		}
+	}
+	labels, shown := paramOrder(params), e.params()
+	for i, l := range labels {
+		if v, err = e.SetParam(l, params[l]); err != nil {
+			return fail(e.putBack(labels[:i], shown, "", err))
 		}
 	}
 	return e.closeMods()
-}
-
-// boolInt is 1 for true.
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
