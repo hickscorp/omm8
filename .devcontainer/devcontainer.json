@@ -16,8 +16,9 @@
   "postCreateCommand": ".devcontainer/post-create",
   // Every start: links the M8's device nodes from the host (See `compose.yml`).
   "postStartCommand": ".devcontainer/post-start",
-  // The web UI (`omm8 bridge`, or `omm8 serve --ui 127.0.0.1:8008`).
-  "forwardPorts": [8008],
+  // The web UI (`omm8 bridge`, or `omm8 serve --ui 127.0.0.1:8008`), forwarded when something in the container
+  // listens on it. Not in `forwardPorts`: VS Code would hold 8008 on the host as long as the container is open,
+  // and an `omm8 serve --ui 127.0.0.1:8008` on the host (an agent jamming) could not serve its UI.
   "portsAttributes": { "8008": { "label": "omm8 web UI", "onAutoForward": "silent" } },
 
   "customizations": {

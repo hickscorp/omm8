@@ -4,7 +4,7 @@ How to start it is in [DEVELOPMENT.md](../DEVELOPMENT.md#the-dev-container); thi
 
 [.devcontainer/](../.devcontainer/) has everything to build and test omm8: Debian, the Go and Node of `.tool-versions` through ASDF, gopls, goimports, dlv, shellcheck, the tools `tools/fetch.sh` uses, ffmpeg and the PipeWire client tools, and Prettier and cSpell for `make md`. Open the folder in VS Code with the Dev Containers extension and rootless Podman (or Docker). `post-create` installs the toolchain and runs `make build`; `bin/` is first on the PATH.
 
-The container sees the host's `/dev` at `/run/host/dev`, and at each start `post-start` links the M8's serial port (`/dev/ttyACM0` to `3`) and MIDI (`/dev/snd`) into its own `/dev`. The container's user is the host user, so it opens what the udev rule ([DEVELOPMENT.md](../DEVELOPMENT.md#the-dev-container)) gives the host user, and an M8 plugged in later works without a restart. tycmd also gets the USB devices, the bootloader's HID nodes and the host's udev database (read-only). The host's PipeWire is reached through its PulseAudio socket (`$XDG_RUNTIME_DIR/pulse`), for recording the M8's audio. VS Code forwards the web UI's port, 8008.
+The container sees the host's `/dev` at `/run/host/dev`, and at each start `post-start` links the M8's serial port (`/dev/ttyACM0` to `3`) and MIDI (`/dev/snd`) into its own `/dev`. The container's user is the host user, so it opens what the udev rule ([DEVELOPMENT.md](../DEVELOPMENT.md#the-dev-container)) gives the host user, and an M8 plugged in later works without a restart. tycmd also gets the USB devices, the bootloader's HID nodes and the host's udev database (read-only). The host's PipeWire is reached through its PulseAudio socket (`$XDG_RUNTIME_DIR/pulse`), for recording the M8's audio. VS Code forwards the web UI's port, 8008, while something in the container listens on it, and not otherwise: an omm8 on the host can then serve its own UI there.
 
 Per-machine mounts (shell and tool settings) go in `.devcontainer/compose.local.yml`, which is gitignored. VS Code creates it empty on the first start; copy into it the lines of `compose.local.example.yml` you want. Every source listed there must exist on the host, or the container won't start, and all of them are optional.
 
@@ -17,7 +17,7 @@ The dev container was made for one machine, and some of it won't carry over:
 - **PipeWire (or PulseAudio) on the host**, with its socket in `$XDG_RUNTIME_DIR/pulse`, which `compose.yml` mounts.
 - **Rootless Podman.** `compose.yml` maps the host user onto the image's `dev` user with `userns_mode: keep-id:uid=1000,gid=1000`, which only Podman knows. Any host uid works: Podman maps it onto 1000.
 - **SELinux hosts** need no relabelling: the container runs with `label=disable`.
-- **Port 8008** free on the host, for the web UI.
+- **Port 8008** free on the host while the web UI runs in the container.
 
 ## Docker instead of Podman
 
