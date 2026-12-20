@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- The screen is read the same in other themes, checked by replaying every recording in other colours. A theme whose accent is the labels' colour no longer reads the value under the cursor as a label (`TYPE NONE` came back as `NONE: LOAD SAVE`). The accent line of `m8_screen` no longer lists every empty cell when the cursor sits on one, or all the text when the theme's accent is its text colour.
 - `m8_play` says how to restart in time: it restarts at once, and `m8_midi_cue` in live mode starts a row at the next quantize point.
 - `m8_read` of the song with `lengths: true` adds each chain's length in rows (`chain_rows`) and the song rows whose chains differ in length (`uneven_rows`): a 1-row chain beside 4-row ones makes its track drift across the sections.
 - `m8_set_chain` takes `allow_shared`, like `m8_set_phrase`: a chain used in several song cells can be changed everywhere at once. Before, it took emptying the other cells, setting the chain and putting them back, with the song playing wrong in between.

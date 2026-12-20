@@ -29,12 +29,16 @@ type rig struct {
 	ctx   context.Context
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { t.Helper(); return newThemedRig(t, nil) }
+
+// newThemedRig is a rig on an M8 drawing with another theme.
+func newThemedRig(t *testing.T, theme map[wire.Color]wire.Color) *rig {
 	t.Helper()
 	t.Parallel() // each on its own M8; the M8's double-tap window makes them slow
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	m8 := vm8.New(profile.Fallback())
+	m8.Theme = theme
 	conn, err := device.New(m8, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -65,6 +65,8 @@ A profile is **hardware × firmware × font**, resolved from the M8's SystemInfo
 
 Code asks the profile for capabilities, never for a model.
 
+Themes are not in the profile: the player picks the colours. The reading tells roles apart by their colours being different, never by their values: the cursor by its corner bars or background, labels by the colour of the words at column 1, the accent by the cursor's text. `TestOtherThemes` (`internal/golden`) replays every recording repainted (inverted, rotated, and with two roles merged into one colour) and checks that it reads the same, and `TestThemes` (`internal/editor`) writes through a virtual M8 drawing in other themes. A theme whose accent is its text colour loses only the view map's level (a fallback for finding the way back) and the accent line.
+
 ## Concurrency
 
 - **One goroutine reads the connection.** It decodes, applies draw commands under a mutex, and wakes waiters by closing a channel that is then replaced. Waits take a context and a condition.

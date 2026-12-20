@@ -88,8 +88,11 @@ type M8 struct {
 	DropEvery int
 	// DropPresses drops the next presses of a chord, by chord: how many.
 	DropPresses map[wire.Buttons]int
-	presses     int
-	interrupt   map[int]wire.Buttons
+	// Theme repaints the screen: each colour drawn is replaced by its
+	// entry here, the clear's black included (another theme on the M8).
+	Theme     map[wire.Color]wire.Color
+	presses   int
+	interrupt map[int]wire.Buttons
 
 	// PlayRows has tracks play (track 1-8 -> song row): the song view draws a
 	// play marker left of that cell. The rows don't advance.
@@ -864,7 +867,8 @@ func (m *M8) redraw() {
 		p = binary.LittleEndian.AppendUint16(p, 0)
 		p = binary.LittleEndian.AppendUint16(p, uint16(size.X))
 		p = binary.LittleEndian.AppendUint16(p, uint16(size.Y))
-		m.send(append(p, 0, 0, 0))
+		bg := m.paint(black)
+		m.send(append(p, bg.R, bg.G, bg.B))
 	}
 	for r := range g {
 		for c, x := range g[r] {
@@ -874,7 +878,8 @@ func (m *M8) redraw() {
 			p := []byte{0xFD, x.ch}
 			p = binary.LittleEndian.AppendUint16(p, uint16(c*cell.X))
 			p = binary.LittleEndian.AppendUint16(p, uint16(r*cell.Y))
-			m.send(append(p, x.fg.R, x.fg.G, x.fg.B, x.bg.R, x.bg.G, x.bg.B))
+			fg, bg := m.paint(x.fg), m.paint(x.bg)
+			m.send(append(p, fg.R, fg.G, fg.B, bg.R, bg.G, bg.B))
 		}
 	}
 	m.drawn = g
@@ -1036,3 +1041,21 @@ func (m *M8) Playing() bool {
 	defer m.mu.Unlock()
 	return len(m.PlayRows) > 0
 }
+
+// paint is the colour the theme draws for c.
+func (m *M8) paint(c wire.Color) wire.Color {
+	if t, ok := m.Theme[c]; ok {
+		return t
+	}
+	return c
+}
+
+// The default theme's colours, for a Theme to replace.
+var (
+	ColorText      = white
+	ColorBG        = black
+	ColorAccent    = accent
+	ColorCursor    = cursor
+	ColorLabel     = labelColor
+	ColorRowAccent = rowAccent
+)

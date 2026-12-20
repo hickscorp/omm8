@@ -101,8 +101,13 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 		rows = append(rows, rowToks{r, tokens(g[r], lay.ContentCols)})
 	}
 	cursorRows := map[int]bool{}
+	type cellAt struct{ r, c int }
+	underCursor := map[cellAt]bool{}
 	for _, h := range s.Cursor() {
 		cursorRows[h.Row] = true
+		for c := h.ColStart; c <= h.ColEnd; c++ {
+			underCursor[cellAt{h.Row, c}] = true
+		}
 	}
 	var firsts counterColor
 	for _, rt := range rows {
@@ -145,7 +150,9 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			// the next label ('FILTER 01LOWPASS MFX 00').
 			afterValue := cur != nil && cur.value != "" && closeNext && labelRe.MatchString(text)
 			// nxt is never nil in beforeValue: spaced and afterValue need closeNext.
-			inLabelColor := hasLabelColor && t.color == labelColor && !hexish(t.text)
+			// The cursor is on a value: its word in the labels' colour (a
+			// theme whose accent is the labels' colour) is no label for that.
+			inLabelColor := hasLabelColor && t.color == labelColor && !hexish(t.text) && !underCursor[cellAt{rt.r, t.col}]
 			beforeValue := (spaced || afterValue) && !hexish(t.text) && hexish(nxt.text)
 			// A word touching the value before it, with no space, is the rest
 			// of that value even in the labels' colour: "00" "PULSE" "12%".

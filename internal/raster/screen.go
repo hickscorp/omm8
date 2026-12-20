@@ -482,7 +482,11 @@ func (s *Screen) Accents() []Highlight {
 		return nil
 	}
 	cells := newOmap[rc, wire.Color]()
+	text := 0
 	s.chars.All(func(k pt, c Cell) bool {
+		if c.Char != ' ' {
+			text++
+		}
 		if c.FG == accent && c.Char != ' ' {
 			r, col := m.cellAt(k.x, k.y)
 			cells.Set(rc{r, col}, accent)
@@ -490,6 +494,12 @@ func (s *Screen) Accents() []Highlight {
 		return true
 	})
 	cells.DeleteFunc(func(k rc, _ wire.Color) bool { return in[k] })
+	// A theme whose accent is the text's colour accents nothing: most of
+	// the text would be listed. (A prompt, all in the accent but short,
+	// keeps its.)
+	if cells.Len() > 80 && cells.Len()*2 > text {
+		return nil
+	}
 	var out []Highlight
 	for _, h := range s.runs(cells) {
 		if strings.TrimSpace(h.Text) != "" {

@@ -24,7 +24,11 @@ const Quiet = 80 * time.Millisecond
 // no text was drawn in the view's area (left of 85% of the width) for
 // Quiet, as the observer reads, and before each message omm8 sent, as the
 // editor reads. A frame identical to the previous one is left out.
-func Make(recordingPath string) (*File, error) {
+func Make(recordingPath string) (*File, error) { return MakeWith(recordingPath, nil) }
+
+// MakeWith is Make with every colour the M8 drew replaced by paint's, as
+// if the M8 had another theme. A nil paint keeps the colours.
+func MakeWith(recordingPath string, paint func(wire.Color) wire.Color) (*File, error) {
 	f, err := os.Open(recordingPath)
 	if err != nil {
 		return nil, err
@@ -81,6 +85,9 @@ func Make(recordingPath string) (*File, error) {
 		}
 		for _, p := range dec.Feed(rec.Data) {
 			pkt := parser.Parse(p)
+			if paint != nil {
+				pkt = repaint(pkt, paint)
+			}
 			screen.Apply(pkt)
 			drawn = true
 			if c, ok := pkt.(wire.DrawChar); ok && c.X*100 < screen.Size().X*85 {
@@ -148,4 +155,17 @@ func Write(recordingPath string) (*File, error) {
 	}
 	path := strings.TrimSuffix(recordingPath, filepath.Ext(recordingPath)) + ".golden.json"
 	return g, os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// repaint is a drawing packet in other colours.
+func repaint(p wire.Packet, paint func(wire.Color) wire.Color) wire.Packet {
+	switch d := p.(type) {
+	case wire.DrawChar:
+		d.FG, d.BG = paint(d.FG), paint(d.BG)
+		return d
+	case wire.DrawRect:
+		d.Color = paint(d.Color)
+		return d
+	}
+	return p
 }
