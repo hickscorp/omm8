@@ -38,6 +38,8 @@ Source: Operation Manual [p. 7, 10-47, 56-57, 68] (printed page numbers; p. 68 i
 | Render selection to new instrument (song view, stopped) | [EDIT]+[EDIT] while in selection mode [p. 11, 48]                                                                                             |
 | Song row select (6.6.0 changelog)                       | press [LEFT] twice on track 1 to select the whole row; [PLAY] cues the row; [EDIT]+[UP/DOWN] moves the row and its bookmarks (6.6+ changelog) |
 
+Seen on a Model:02 with firmware 6.6.5, in the song view: [OPTION] copies and leaves, with the cursor on the row below the selection; [EDIT]+[OPTION] empties the cells and nothing moves up; [SHIFT]+[EDIT] pastes by **inserting**: the chains from the cursor down move down by the pasted height, in the pasted tracks only, and the cursor ends below the pasted rows. A second paste inserts again: it is not an undo there. The copy buffer survives across sessions and holds what was last copied, possibly by the player. A paste near the end pushes the last rows past FF, where they are lost. omm8's `m8_song_rows` inserts copies or empty rows with these keys and checks the result. [OPTION]+[UP/DOWN] scrolls the page by 16 rows and the cursor keeps its place on screen.
+
 ## 3. Song view [p. 10-11]
 
 | Action                                               | Keys                                                                                |

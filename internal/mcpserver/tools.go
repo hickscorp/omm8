@@ -230,6 +230,17 @@ without '~' is pressed with it down too, then everything is released
 Names are typed this way: 'edit~' on a character shows the character
 picker, the arrows with '~' move in it, 'edit' writes the character.
 
+Jumps save presses: option+up/down moves 16 rows in the song view, 16
+numbers in the instrument and table views; in the chain view it opens
+the chain above or below in the song, in the phrase view the phrase
+above or below in the chain, and option+left/right changes the track.
+Selections (song, chain, phrase, table): shift+option starts one, the
+arrows extend it, option copies it and leaves, edit+option cuts it (the
+cells empty, nothing moves up), shift+edit pastes at the cursor. In the
+song view the paste inserts: the rows below move down. To copy or insert
+song rows, m8_song_rows does it in one call, checked. More keys:
+m8_docs topic 'shortcuts'.
+
 Unlike the writes, m8_press doesn't wait for the user to leave the
 buttons alone: read the screen (m8_state) right before.
 
