@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A batch that ends early says when one of the steps it didn't run was an `m8_stop`: the song may still be playing.
 - Writing or emptying a phrase skips a step's volume and instrument when inserting or deleting its note already made them what was asked (the M8 fills or clears them with the note): emptying 16 steps took 10 s instead of 18-26 s on the M8.
 - Notes are inserted with edit+right instead of a lone EDIT, which needs no double-tap wait: 16 notes into an empty phrase took 21 s instead of 25 s on the M8.
 - A named value the M8 doesn't offer (`m8_instrument` with `"FILTER": "BADNAME"`) is stepped back to what it was: the failed search used to leave it on the last name of the list.

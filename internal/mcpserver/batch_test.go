@@ -43,6 +43,15 @@ func TestBatch(t *testing.T) {
 		!strings.Contains(out, "FAILED: the answer doesn't contain 'cursor: row 2'") || strings.Contains(out, "step 2") {
 		t.Fatalf("expect:\n%s", out)
 	}
+	// A stop left out is pointed out: the song may still be playing.
+	out = call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+		{"tool": "m8_docs", "expect": "no such text"},
+		{"tool": "m8_docs"},
+		{"tool": "m8_stop"},
+	}})
+	if !strings.Contains(out, "2 of 3 steps not run, among them the m8_stop of step 3: the song may still be playing\n") {
+		t.Fatalf("stop not run:\n%s", out)
+	}
 	out = call(t, cs, "m8_batch", map[string]any{"keep_going": true, "steps": []map[string]any{
 		{"tool": "m8_midi_note", "args": map[string]any{"note": 200}},
 		{"tool": "m8_docs"},

@@ -301,6 +301,12 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 	switch {
 	case stopped != "":
 		head = fmt.Sprintf("%s; %d of %d steps not run", stopped, len(steps)-ran, len(steps))
+		for i := ran; i < len(steps); i++ {
+			if steps[i].Tool == "m8_stop" {
+				head += fmt.Sprintf(", among them the m8_stop of step %d: the song may still be playing", i+1)
+				break
+			}
+		}
 	case len(bad) > 0:
 		head = fmt.Sprintf("%s: %d of %d steps did not succeed: %s", firstBad, len(bad), len(steps), strings.Join(bad, ", "))
 	default:
