@@ -49,7 +49,7 @@ func normNote(note string) string {
 	if n == "" || n == "OFF" {
 		return n
 	}
-	if num, ok := view.NoteNumber(n); ok {
+	if num, ok := view.ParseNote(n); ok {
 		return view.NoteName(num)
 	}
 	return n

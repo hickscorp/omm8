@@ -114,7 +114,7 @@ func guarded(action func(*editor.Editor) (any, error)) func(*editor.Editor) (any
 // PhraseStep is a phrase step as agents give it.
 type PhraseStep struct {
 	Row        string  `json:"row" jsonschema:"Step 0-F (hex)"`
-	Note       *string `json:"note,omitempty" jsonschema:"'C-4', 'D#5', 'OFF' (note-off), '' to clear; omit to keep"`
+	Note       *string `json:"note,omitempty" jsonschema:"'C-4', 'D#5' (C4, D#-4 and flats such as Eb4 are read too), 'OFF' (note-off), '' to clear; omit to keep"`
 	Volume     *string `json:"volume,omitempty" jsonschema:"Hex 00-7F, '' to clear; omit to keep"`
 	Instrument *string `json:"instrument,omitempty" jsonschema:"Hex instrument number, '' to clear; omit to keep"`
 	FX1        *string `json:"fx1,omitempty" jsonschema:"Effect like 'ARP37' (command + hex value), '' to clear"`

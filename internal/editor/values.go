@@ -231,9 +231,9 @@ func (e *Editor) setNote(note string) (view.View, error) {
 			return fmt.Sprintf("shows %s, not OFF", quote(after))
 		})
 	}
-	target, ok := view.NoteNumber(strings.ToUpper(note))
+	target, ok := view.ParseNote(note)
 	if !ok {
-		return v, errorf("bad note %q (expected like C-4, C#4, OFF)", note)
+		return v, errorf("bad note %q (expected like C-4, C#4, Eb4, OFF)", note)
 	}
 	if _, ok := view.NoteNumber(text); !ok {
 		if text == "OFF" {

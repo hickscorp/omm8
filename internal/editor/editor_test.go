@@ -916,3 +916,27 @@ func TestPlayRestartPressDropped(t *testing.T) {
 		t.Fatalf("plays %v, want track 1 from row 20\n%s", rows, r.m8.Text())
 	}
 }
+
+// Notes are read in other spellings than the M8's: D#-4, Eb4, c4.
+func TestNoteSpellings(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	steps := map[int]Step{0: {Note: ptr("D#-4")}, 1: {Note: ptr("Eb4")}, 2: {Note: ptr("c4")}}
+	if _, err := ed.WritePhraseAt(0, 1, 0, steps, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	for row, want := range []int{51, 51, 48} {
+		if n := r.m8.Phrases[0][row].Note; n != want {
+			t.Errorf("row %d note %d, want %d", row, n, want)
+		}
+	}
+	// Written again, they are already there: nothing to do.
+	ed = r.editor()
+	before := r.m8.Presses()
+	if _, err := ed.WritePhraseAt(0, 1, 0, steps, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if got := ed.Receipts(); len(got) != 0 {
+		t.Errorf("rewriting the same notes made receipts: %+v (%d presses)", got, r.m8.Presses()-before)
+	}
+}

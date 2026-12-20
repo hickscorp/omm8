@@ -613,3 +613,34 @@ var cellRe = regexp.MustCompile(`^(?:[0-9A-F]{2}(?:[/.][0-9A-F]{2})?|-+)$`)
 
 // commandRe is an effect command's name.
 var commandRe = regexp.MustCompile(`^[A-Z0-9]{3}$`)
+
+// ParseNote reads a note as agents write it, in any case: the M8's own
+// spelling (C-4, C#4), and also C4, D#-4 and flats (Eb4, Db-4). Octaves
+// above 9 are hex, as the M8 shows them; the highest note is 127 (G-A).
+func ParseNote(text string) (int, bool) {
+	s := strings.ToUpper(strings.TrimSpace(text))
+	if len(s) < 2 {
+		return 0, false
+	}
+	i, ok := map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[s[0]]
+	if !ok {
+		return 0, false
+	}
+	s = s[1:]
+	switch {
+	case s[0] == '#':
+		i, s = i+1, s[1:]
+	case s[0] == 'B' && len(s) >= 2: // a flat; a lone B is octave B
+		i, s = i-1, s[1:]
+	}
+	s = strings.TrimPrefix(s, "-")
+	if len(s) != 1 {
+		return 0, false
+	}
+	oct, err := strconv.ParseInt(s, 16, 0)
+	if err != nil {
+		return 0, false
+	}
+	n := int(oct)*12 + i
+	return n, n >= 0 && n <= 127
+}

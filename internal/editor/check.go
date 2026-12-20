@@ -20,8 +20,8 @@ func CheckSteps(steps map[int]Step) error {
 		}
 		if s.Note != nil {
 			if n := strings.ToUpper(strings.TrimSpace(*s.Note)); n != "" && n != "OFF" {
-				if _, ok := view.NoteNumber(n); !ok {
-					return errorf("row %X: bad note %q (expected like C-4, C#4, OFF)", r, *s.Note)
+				if _, ok := view.ParseNote(n); !ok {
+					return errorf("row %X: bad note %q (expected like C-4, C#4, Eb4, OFF)", r, *s.Note)
 				}
 			}
 		}

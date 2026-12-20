@@ -167,3 +167,20 @@ func TestRepeatedLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNote(t *testing.T) {
+	for in, want := range map[string]int{
+		"C-4": 48, "c-4": 48, "C4": 48, "C#4": 49, "C#-4": 49, "D#-4": 51, "d#4": 51,
+		"Eb4": 51, "EB4": 51, "eb-4": 51, "Bb3": 46, "BB-3": 46, "B-3": 47, "B3": 47,
+		"Cb4": 47, "G-A": 127, "C-0": 0, " A-2 ": 33,
+	} {
+		if got, ok := view.ParseNote(in); !ok || got != want {
+			t.Errorf("ParseNote(%q) = %d %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "C", "H-4", "C-44", "C##4", "Cb0", "G#A", "OFF", "C-Z"} {
+		if n, ok := view.ParseNote(in); ok {
+			t.Errorf("ParseNote(%q) = %d, want refused", in, n)
+		}
+	}
+}
