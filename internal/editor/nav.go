@@ -133,8 +133,23 @@ func (e *Editor) reachInstruments() (view.View, error) {
 				}
 			}
 		}
+		if len(cells) == 0 { // the song view shows rows without chains: look in the rest of the song
+			if err := e.eachSongPage(func(page map[int]map[int]string) bool {
+				for _, r := range sortedKeys(page) {
+					for _, t := range sortedKeys(page[r]) {
+						if _, ok := hex(page[r][t]); ok {
+							cells = append(cells, cell{r, t})
+							return true
+						}
+					}
+				}
+				return false
+			}); err != nil {
+				return v, err
+			}
+		}
 		if len(cells) == 0 {
-			return v, errorf("the song has no chain on screen, and the M8 only opens instruments from a " +
+			return v, errorf("the song has no chain, and the M8 only opens instruments from a " +
 				"phrase: write a phrase first (m8_write_phrase creates its chain and phrase), then try again")
 		}
 		here := 0
