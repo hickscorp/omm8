@@ -149,7 +149,12 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			// of that value even in the labels' colour: "00" "PULSE" "12%".
 			touching := cur != nil && cur.start >= 0 && t.col == end
 			isLabel := (t.col == lay.Params.FirstCol || inLabelColor || beforeValue) && !touching
+			// A label of two words ("LIVE QUANTIZ", "TIME STATS"): the
+			// second follows the first after one space, before any value.
+			labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text)
 			switch {
+			case isLabel && labelGoesOn:
+				cur.label += " " + text
 			case isLabel:
 				cur = &acc{text, rt.r, t.col, rt.r, -1, ""}
 				all = append(all, cur)
