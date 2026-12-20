@@ -417,6 +417,10 @@ anything changes, except those of a modulator given another type in the
 same call (an LFO has FREQ, no DEC): they are checked once it has it.
 Returns 'ok', the receipts, and all parameters of the instrument as they
 are now (they depend on the type), its modulators under "mods".
+A new TYPE on an edited instrument makes the M8 ask LOSE CHANGES TO
+INSTRUMENT?: omm8 answers OK only for an instrument it set up itself from
+NONE since it connected, which the user hasn't changed (the receipt says
+so); for any other it answers CANCEL and fails, changing nothing.
 The M8 opens instruments only from a phrase: the song needs a chain
 with a phrase in it (on a new project, write one first with
 m8_write_phrase).`,

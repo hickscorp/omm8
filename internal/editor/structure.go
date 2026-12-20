@@ -372,6 +372,11 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 		if v, err = e.SetParam("TYPE", typ); err != nil {
 			return v, err
 		}
+		// From NONE, the instrument's settings are omm8's work: a later
+		// TYPE change may lose them (LOSE CHANGES TO INSTRUMENT?).
+		if none && e.model != nil && strings.TrimSpace(e.params()["TYPE"].Value) != "NONE" {
+			e.model.SetUp(number)
+		}
 	}
 	labels := make([]string, 0, len(params))
 	for l := range params {

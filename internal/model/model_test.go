@@ -407,3 +407,35 @@ func TestHeldNotes(t *testing.T) {
 		t.Fatalf("held while something sounded: %v", s)
 	}
 }
+
+// An instrument omm8 set up stays its own until the user changes one of
+// its cells, or omm8 reconnects.
+func TestOwnInstrument(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	inst := view.View{Kind: "instrument", Number: ptr(0x41), Params: map[string]string{"TYPE": "WAVSYNTH", "FINE": "80"}}
+	m.Observe(inst, at(1), false)
+	m.SetUp(0x41)
+	if !m.OwnInstrument(0x41) || m.OwnInstrument(0x42) {
+		t.Fatal("own instruments wrong")
+	}
+	// omm8's own edit keeps it.
+	m.Expect(InstrumentKey(0x41, "FINE"))
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "FINE": "70"}
+	m.Observe(inst, at(2), true)
+	m.EndAction(0)
+	if !m.OwnInstrument(0x41) {
+		t.Fatal("lost by omm8's own edit")
+	}
+	// The user's edit, later, ends it.
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "FINE": "60"}
+	m.Observe(inst, at(10), false)
+	if m.OwnInstrument(0x41) {
+		t.Fatal("still own after the user changed it")
+	}
+	m.SetUp(0x41)
+	m.MarkStale()
+	if m.OwnInstrument(0x41) {
+		t.Fatal("still own after a reconnect")
+	}
+}

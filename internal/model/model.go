@@ -183,6 +183,7 @@ type Model struct {
 	userActive  time.Time
 	userWhat    string
 	targets     map[Key]time.Time // cells the editor is editing, until when
+	setUp       map[int]bool      // instruments omm8 set up (SetUp)
 	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
 	written     map[Key]string    // values omm8 wrote, until seen again
 	seq         int
@@ -312,6 +313,27 @@ func (m *Model) MarkStale() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.staleBefore = m.now()
+	m.setUp = nil // the user may have changed them meanwhile
+}
+
+// SetUp records that omm8 gave instrument n its type, from NONE: the
+// instrument is omm8's own until the user changes any of its cells or
+// omm8 reconnects.
+func (m *Model) SetUp(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.setUp == nil {
+		m.setUp = map[int]bool{}
+	}
+	m.setUp[n] = true
+}
+
+// OwnInstrument tells whether instrument n is one omm8 set up (SetUp), so
+// that losing its settings loses only omm8's work.
+func (m *Model) OwnInstrument(n int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.setUp[n]
 }
 
 // -- observations ----------------------------------------------------------------
@@ -340,6 +362,9 @@ func (m *Model) put(k Key, value string, now time.Time) {
 		if src == "user" {
 			m.userActive = now
 			m.userWhat = "changed " + k.Name()
+			if k.Kind == Instrument || k.Kind == Mods {
+				delete(m.setUp, k.Number) // no longer only omm8's work
+			}
 		}
 	}
 }

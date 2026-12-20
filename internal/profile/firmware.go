@@ -142,6 +142,9 @@ type Area struct {
 // holds CANCEL, and a question ending with '?'.
 type Prompt struct {
 	OK, Cancel string
+	// LoseInstrument is the question a TYPE change asks on an edited
+	// instrument.
+	LoseInstrument string
 }
 
 // Save is PROJECT > SAVE: a directory browser titled Title, whose first
@@ -317,7 +320,7 @@ var firmware6 = Firmware{
 			{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
 		},
 		Blocks: []string{"inst. mods"},
-		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
+		Prompt: Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
 		Save:   Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
 		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		// Model:02, firmware 6.6.5 (md/protocol-notes.md).

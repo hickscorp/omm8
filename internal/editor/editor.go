@@ -346,6 +346,11 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	if err != nil {
 		return w, err
 	}
+	confirmed := false
+	if w.Position() != v.Position() && key.Kind == model.Instrument && key.Column == "TYPE" &&
+		e.model != nil && e.model.OwnInstrument(key.Number) {
+		w, confirmed = e.confirmLoss(w)
+	}
 	if w.Position() != v.Position() {
 		if q, cancelled := e.ownPrompt(w); q != "" {
 			if !cancelled {
@@ -353,7 +358,8 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 					"ask the user to answer it on the M8", q, doing)
 			}
 			return e.View(), errorf("the M8 asked %q while omm8 was %s: omm8 answered CANCEL, nothing changed. "+
-				"This change needs the user's go-ahead (changing the type of an edited instrument loses its settings)", q, doing)
+				"This change needs the user's go-ahead (changing the type of an edited instrument loses its settings; "+
+				"omm8 confirms it only for an instrument it set up itself, from NONE, since it connected)", q, doing)
 		}
 		return w, &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
 			"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
@@ -367,6 +373,9 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	}
 	r := e.receiptFor(key, before)
 	r.After = after
+	if confirmed {
+		r.Notes = append(r.Notes, "confirmed "+e.layout().Prompt.LoseInstrument+": omm8 set this instrument up itself")
+	}
 	if toks, err := device.ParseSequence(chords); err == nil {
 		for _, t := range toks {
 			r.presses += t.Count
@@ -411,6 +420,34 @@ func quote(s string) string { return raster.Quote(s) }
 // can take a moment to be read, so it waits for the screen to settle. Such a
 // prompt is cancelled: question is its text ("" when there is none), and
 // cancelled tells whether OPTION closed it.
+// confirmLoss answers OK to LOSE CHANGES TO INSTRUMENT?, asked by a TYPE
+// change on an instrument omm8 set up itself: only omm8's own work is lost.
+// It tells whether the question was answered and gone; anything else is
+// left for ownPrompt to cancel.
+func (e *Editor) confirmLoss(w view.View) (view.View, bool) {
+	p := e.layout().Prompt
+	if w.Prompt == nil {
+		if _, err := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); err != nil {
+			return w, false
+		}
+		w = e.View()
+	}
+	if p.LoseInstrument == "" || w.Prompt == nil || *w.Prompt != p.LoseInstrument ||
+		w.CursorText == nil || strings.TrimSpace(*w.CursorText) != p.OK {
+		return w, false
+	}
+	// A lone EDIT soon after another is a double tap: let the window pass.
+	if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
+		return w, false
+	}
+	if err := e.pressUnchecked(wire.Edit); err != nil {
+		return e.View(), false
+	}
+	e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
+	w = e.waitFor(func(v view.View) bool { return v.Prompt == nil }, 1500*time.Millisecond)
+	return w, w.Prompt == nil
+}
+
 func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 	if w.Prompt == nil {
 		if _, err := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); err != nil {
