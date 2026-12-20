@@ -58,8 +58,12 @@ func (e *Editor) openChain(chain int, whole bool) (view.View, error) {
 			}
 		}
 	}
-	// On the song rows on screen.
-	if v, err = e.GotoView("song"); err != nil {
+	// On the song rows on screen, recorded in the model (which then knows
+	// every song cell there, as a refusal to edit a shared chain says).
+	if _, err = e.GotoView("song"); err != nil {
+		return e.View(), err
+	}
+	if v, err = e.Observe(); err != nil {
 		return v, err
 	}
 	row, track, ok := songCellOnScreen(v, chain)
