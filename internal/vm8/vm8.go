@@ -86,8 +86,10 @@ type M8 struct {
 
 	// DropEvery drops every Nth button press, as a busy M8 does.
 	DropEvery int
-	presses   int
-	interrupt map[int]wire.Buttons
+	// DropPresses drops the next presses of a chord, by chord: how many.
+	DropPresses map[wire.Buttons]int
+	presses     int
+	interrupt   map[int]wire.Buttons
 
 	// PlayRows has tracks play (track 1-8 -> song row): the song view draws a
 	// play marker left of that cell. The rows don't advance.
@@ -282,6 +284,11 @@ func (m *M8) setButtons(b wire.Buttons) {
 	down := b &^ was
 	if down != 0 {
 		m.presses++
+		if m.DropPresses[b] > 0 {
+			m.DropPresses[b]--
+			m.buttons = was // dropped
+			return
+		}
 		if m.DropEvery > 0 && m.presses%m.DropEvery == 0 {
 			m.buttons = was // dropped
 			return

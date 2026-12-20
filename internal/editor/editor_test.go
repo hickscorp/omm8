@@ -901,3 +901,18 @@ func TestPhraseInChainFD(t *testing.T) {
 		t.Fatalf("phrase FE read no rows")
 	}
 }
+
+// A restart's PLAY dropped during playback is pressed again, once the stop
+// had time to show, rather than failing.
+func TestPlayRestartPressDropped(t *testing.T) {
+	r, ed := playRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Play: 1} })
+	if _, err := ed.Play(0x20); err != nil {
+		r.fail(t, ed, err)
+	}
+	var rows map[int]int
+	r.m8.Do(func(m *vm8.M8) { rows = maps.Clone(m.PlayRows) })
+	if rows[1] != 0x20 {
+		t.Fatalf("plays %v, want track 1 from row 20\n%s", rows, r.m8.Text())
+	}
+}

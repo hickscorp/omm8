@@ -677,20 +677,27 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		return v, err
 	}
 	if e.plays(v) {
+		// PLAY toggles: pressed again before the stop shows, it would start
+		// the song again, so each press waits well past the 0.1 s a stop
+		// takes to show (as Stop does); one that still shows playback then
+		// was dropped, as presses are during playback.
 		marked := playing(v)
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
-			500*time.Millisecond); err != nil {
-			return v, err
+		for range 3 {
+			if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
+				1500*time.Millisecond); err != nil {
+				return v, err
+			}
+			if !marked && playing(v) {
+				// Only notes showed, and PLAY started the song from the cursor:
+				// they were a preview.
+				return v, nil
+			}
+			if !e.plays(v) {
+				break
+			}
 		}
-		if !marked && playing(v) {
-			// Only notes showed, and PLAY started the song from the cursor:
-			// they were a preview.
-			return v, nil
-		}
-		// PLAY toggles: pressing again while it still plays (a dropped press)
-		// would stop the song for good.
 		if e.plays(v) {
-			return v, errorf("pressed PLAY to restart from row %02X but the song still plays (a dropped press?): retry", songRow)
+			return v, errorf("pressed PLAY three times to restart from row %02X but the song still plays", songRow)
 		}
 	}
 	// The song plays from the cursor row, which is on screen: its markers show.
