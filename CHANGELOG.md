@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_play` says how to restart in time: it restarts at once, and `m8_midi_cue` in live mode starts a row at the next quantize point.
 - `m8_read` of the song with `lengths: true` adds each chain's length in rows (`chain_rows`) and the song rows whose chains differ in length (`uneven_rows`): a 1-row chain beside 4-row ones makes its track drift across the sections.
 - `m8_set_chain` takes `allow_shared`, like `m8_set_phrase`: a chain used in several song cells can be changed everywhere at once. Before, it took emptying the other cells, setting the chain and putting them back, with the song playing wrong in between.
 - `m8_read` reads a chain or phrase by its place in the song: `song_row` and `track`, and `chain_row` for a phrase. The answer gives its number. No need to look the number up first, and a phrase reached only through a chain such as FD is read straight from its cell.

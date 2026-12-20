@@ -857,7 +857,8 @@ the user does.`,
 		SongRow *string `json:"song_row,omitempty" jsonschema:"Song row (hex), default 00"`
 		Force   bool    `json:"force,omitempty"`
 	}
-	tool(ts, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing.",
+	tool(ts, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing, at once, out of time with the beat: "+
+		"to restart in time, cue the row with m8_midi_cue in live mode, which starts it at the next quantize point.",
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				_, err := ed.Play(must(hexArg(or(in.SongRow, "00"), "song_row")))
