@@ -95,9 +95,6 @@ func planNudge(cur, target, big int) nudge {
 // twoHex writes a value as the M8 shows a byte: "3F".
 func twoHex(n int) string { return fmt.Sprintf("%02X", n) }
 
-// noteBigStep is what edit+up/down moves a note by: an octave.
-const noteBigStep = 12
-
 // adjust changes the value under the cursor to target with edit+arrows:
 // big is the edit+up/down step, and format writes a value for messages as
 // the screen shows it (twoHex, a note name, a decimal tempo). Every batch
@@ -250,7 +247,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 		}
 		v = e.stepDrawn(v, true)
 	}
-	return e.adjust(readNote, target, noteBigStep, view.NoteName)
+	return e.adjust(readNote, target, e.prof.Firmware.Edit.NoteStep, view.NoteName)
 }
 
 // stepDrawn waits, briefly, for the step under the cursor to show the

@@ -1,0 +1,114 @@
+package profile
+
+import "time"
+
+// Waits are how long omm8 waits for the M8 to draw, by purpose. They
+// follow how fast the hardware redraws its screen and answers the remote
+// display protocol. Those of the Model:02 were found on the device (and
+// the virtual M8): margins over what it took there, not limits it
+// promised.
+type Waits struct {
+	Handshake Handshake
+	// Redraw is the text a press redraws, waited for by the editor after
+	// each press it checks on screen.
+	Redraw Redraw
+	// Pressed: after a press, the screen settles before the next one, for
+	// presses whose screen is not read at once (m8_press, the presses omm8
+	// allows past the safety guard).
+	Pressed Settle
+	// BeforeEdit: the screen settles before m8_press checks an EDIT chord
+	// against it, so the check sees the screen the press lands on, not
+	// one still being drawn.
+	BeforeEdit Settle
+	// Reread: the screen settles before the safety guard looks again at a
+	// screen it could not read (caught half drawn).
+	Reread Settle
+	// EditCell: the cell under the cursor settles before the editor edits
+	// it.
+	EditCell Settle
+	// Prompt: the view settles after a prompt or a picker opened or
+	// closed.
+	Prompt Settle
+	// Observe is how long the view's text must be still before the
+	// observer reads it.
+	Observe time.Duration
+	// OwnMoves: after omm8's last button message, screen moves are still
+	// its own for this long (the M8 is still drawing what it pressed).
+	OwnMoves time.Duration
+	// Cursor is how a reading of the screen catches the cursor's
+	// animation.
+	Cursor Blink
+	// Poll is how often a wait for a view reads the screen again.
+	Poll time.Duration
+	// MapCC paces the CCs that map a parameter to MIDI (OPTION held).
+	MapCC MapCC
+}
+
+// Settle is a wait for the screen to be still: no text drawn for Quiet,
+// waiting at most Limit.
+type Settle struct {
+	Quiet, Limit time.Duration
+}
+
+// Redraw is a wait for the text a press redraws: up to First for its
+// first character, then until no text was drawn for Quiet, up to Limit
+// more.
+type Redraw struct {
+	First, Quiet, Limit time.Duration
+}
+
+// Blink: the cursor's animation erases its corners before drawing them in
+// the next colour, so a reading in between finds no cursor. A reading
+// tries up to Tries times, Gap apart, to catch a frame where it shows.
+type Blink struct {
+	Tries int
+	Gap   time.Duration
+}
+
+// Handshake is the waits of the remote display handshake (device.Conn's
+// Handshake): D, E, then R.
+type Handshake struct {
+	// Disconnect: the pause after D, which ends any old session.
+	Disconnect time.Duration
+	// Info: how long to wait for the SystemInfo E brings.
+	Info time.Duration
+	// Clear: how long to wait for the clear R starts a full redraw with.
+	Clear time.Duration
+	// Drawn: how long to wait for the redraw to reach DrawnChars
+	// characters (the title and the grid), which tells the screen is
+	// drawn; then it must settle (Settle).
+	Drawn      time.Duration
+	DrawnChars int
+	Settle     Settle
+}
+
+// MapCC is the pacing of a MIDI mapping: the M8 assigns the first CC it
+// hears while OPTION is held and wants a second one to settle. Before the
+// first CC, Between the two, After the second.
+type MapCC struct {
+	Before, Between, After time.Duration
+}
+
+// frameWaits were found on the Model:02, also the guess for the others
+// until they are measured.
+var frameWaits = Waits{
+	Handshake: Handshake{
+		Disconnect: 50 * time.Millisecond,
+		Info:       500 * time.Millisecond,
+		Clear:      500 * time.Millisecond,
+		Drawn:      1500 * time.Millisecond,
+		DrawnChars: 40,
+		Settle:     Settle{Quiet: 80 * time.Millisecond, Limit: 500 * time.Millisecond},
+	},
+	Redraw:     Redraw{First: 150 * time.Millisecond, Quiet: 15 * time.Millisecond, Limit: 120 * time.Millisecond},
+	Pressed:    Settle{Quiet: 30 * time.Millisecond, Limit: 300 * time.Millisecond},
+	BeforeEdit: Settle{Quiet: 60 * time.Millisecond, Limit: 500 * time.Millisecond},
+	Reread:     Settle{Quiet: 80 * time.Millisecond, Limit: 600 * time.Millisecond},
+	EditCell:   Settle{Quiet: 25 * time.Millisecond, Limit: 250 * time.Millisecond},
+	Prompt:     Settle{Quiet: 40 * time.Millisecond, Limit: 400 * time.Millisecond},
+	Observe:    80 * time.Millisecond,
+	OwnMoves:   500 * time.Millisecond,
+	Cursor:     Blink{Tries: 10, Gap: 8 * time.Millisecond},
+	Poll:       15 * time.Millisecond,
+	MapCC:      MapCC{Before: 150 * time.Millisecond, Between: 100 * time.Millisecond, After: 150 * time.Millisecond},
+}

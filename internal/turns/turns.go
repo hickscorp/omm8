@@ -149,7 +149,7 @@ func (t *Turns) userBusy(ctx context.Context) string {
 		if !t.now().Before(deadline) || ctx.Err() != nil {
 			return fmt.Sprintf("the user is using the M8 (%s, %.1f s ago)", what, ago.Seconds())
 		}
-		t.sleep(100 * time.Millisecond)
+		t.sleep(100 * time.Millisecond) // polls the model, not the M8: no M8 timing
 	}
 }
 
@@ -247,7 +247,7 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 	action func(*editor.Editor) (any, error)) Result {
 	end := conn.BeginAction()
 	defer func() {
-		t.model.EndAction(observer.OwnMovesGrace)
+		t.model.EndAction(conn.Profile().Hardware.Waits.OwnMoves)
 		end()
 	}()
 	wasLive := t.model.UI().Live

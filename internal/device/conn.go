@@ -531,15 +531,18 @@ func (c *Conn) WaitTextUpdate(ctx context.Context, since int, first, quiet, limi
 func (c *Conn) Handshake(ctx context.Context) error {
 	// Write errors are not checked here: a dead port also ends the reader,
 	// and the waits below return its error.
+	// The M8 has not said what it is yet: these are the waits of the
+	// profile so far (the fallback's, on a first handshake).
+	hw := c.Profile().Hardware.Waits.Handshake
 	for range 3 {
 		_ = c.send(wire.Disconnect)
-		if err := sleep(ctx, 50*time.Millisecond); err != nil {
+		if err := sleep(ctx, hw.Disconnect); err != nil {
 			return err
 		}
 		infos := c.State().Infos
 		_ = c.send(wire.Enable)
 		// No SystemInfo is no failure yet: the redraw below tells.
-		if _, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.state.Infos != infos }); err != nil {
+		if _, err := c.waitFor(ctx, hw.Info, func() bool { return c.state.Infos != infos }); err != nil {
 			return err
 		}
 		ok, err := c.askRedraw(ctx)
@@ -553,22 +556,22 @@ func (c *Conn) Handshake(ctx context.Context) error {
 		// crash) may have left a button down: release everything.
 		_ = c.send(wire.Controller(0))
 		// The clear comes first; then the title and the grid.
-		if _, err := c.waitFor(ctx, 1500*time.Millisecond, func() bool { return c.screen.CharCount() >= 40 }); err != nil {
+		if _, err := c.waitFor(ctx, hw.Drawn, func() bool { return c.screen.CharCount() >= hw.DrawnChars }); err != nil {
 			return err
 		}
-		_, err = c.WaitSettled(ctx, 80*time.Millisecond, 500*time.Millisecond)
+		_, err = c.WaitSettled(ctx, hw.Settle.Quiet, hw.Settle.Limit)
 		return err
 	}
 	return errors.New("the M8 did not send a full screen (no redraw after E and R)")
 }
 
 // askRedraw sends R and tells whether the M8 cleared the screen, which
-// starts a full redraw, within half a second.
+// starts a full redraw, within the profile's Handshake.Clear.
 func (c *Conn) askRedraw(ctx context.Context) (bool, error) {
 	var clears int
 	c.WithScreen(func(s *raster.Screen) { clears = s.Clears })
 	_ = c.send(wire.Reset)
-	return c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+	return c.waitFor(ctx, c.Profile().Hardware.Waits.Handshake.Clear, func() bool { return c.screen.Clears != clears })
 }
 
 // Redraw asks for a full redraw, and handshakes again if none comes.

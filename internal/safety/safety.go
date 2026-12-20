@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"omm8/internal/device"
 	"omm8/internal/profile"
@@ -132,7 +131,8 @@ func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, f
 	}
 	err := check()
 	if e, ok := err.(*Error); ok && e.unread {
-		if _, werr := c.WaitSettled(ctx, 80*time.Millisecond, 600*time.Millisecond); werr != nil {
+		w := c.Profile().Hardware.Waits
+		if _, werr := c.WaitSettled(ctx, w.Reread.Quiet, w.Reread.Limit); werr != nil {
 			return werr
 		}
 		err = check()
@@ -158,11 +158,12 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 	if err != nil {
 		return err
 	}
-	fw := c.Profile().Firmware
+	p := c.Profile()
+	fw, w := p.Firmware, p.Hardware.Waits
 	for _, t := range tokens {
 		if !allowDangerous && (t.Chord|c.Held())&wire.Edit != 0 {
 			// The screen the press lands on, not one still being drawn.
-			if _, err := c.WaitSettled(ctx, 60*time.Millisecond, 500*time.Millisecond); err != nil {
+			if _, err := c.WaitSettled(ctx, w.BeforeEdit.Quiet, w.BeforeEdit.Limit); err != nil {
 				c.Release(context.WithoutCancel(ctx))
 				return err
 			}
@@ -180,7 +181,7 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 			c.Release(context.WithoutCancel(ctx))
 			return err
 		}
-		if _, err := c.WaitSettled(ctx, 30*time.Millisecond, 300*time.Millisecond); err != nil {
+		if _, err := c.WaitSettled(ctx, w.Pressed.Quiet, w.Pressed.Limit); err != nil {
 			return err
 		}
 	}

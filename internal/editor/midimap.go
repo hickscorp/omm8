@@ -102,8 +102,10 @@ func (e *Editor) followsCC(midi CCSender, channel, cc, level int, key model.Key)
 
 // sendMapCC sends the CC twice with pauses around it, while OPTION is held:
 // the M8 assigns the first CC it hears and wants a second one to settle.
+// The pauses are the profile's (Waits.MapCC).
 func (e *Editor) sendMapCC(midi CCSender, channel, cc, level int) error {
-	steps := []time.Duration{150 * time.Millisecond, 100 * time.Millisecond}
+	pace := e.waits().MapCC
+	steps := []time.Duration{pace.Before, pace.Between}
 	for _, pause := range steps {
 		if err := sleep(e.ctx, pause); err != nil {
 			return err
@@ -112,5 +114,5 @@ func (e *Editor) sendMapCC(midi CCSender, channel, cc, level int) error {
 			return err
 		}
 	}
-	return sleep(e.ctx, 150*time.Millisecond)
+	return sleep(e.ctx, pace.After)
 }

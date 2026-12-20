@@ -42,6 +42,8 @@ type Hardware struct {
 	Fonts  []Font
 	Cursor Cursor
 	Press  Timing
+	// Waits are how long omm8 waits for the screen, by purpose.
+	Waits Waits
 	// OwnButtons: the player can press buttons on the device itself, which
 	// omm8 does not see (it infers them from the screen). A headless M8 has
 	// none: its player goes through omm8's bridge.
@@ -133,6 +135,7 @@ var model02 = Hardware{
 	},
 	Cursor:     bracketCursor,
 	Press:      frameTiming,
+	Waits:      frameWaits,
 	OwnButtons: true,
 	MIDI:       true,
 	Verified:   true,
@@ -148,6 +151,7 @@ var model01 = Hardware{
 	MIDIName:   "M8",
 	Cursor:     bracketCursor,
 	Press:      frameTiming,
+	Waits:      frameWaits,
 	OwnButtons: true,
 	MIDI:       true,
 }
@@ -162,6 +166,7 @@ var headless = Hardware{
 	MIDIName: "M8",
 	Cursor:   bracketCursor,
 	Press:    frameTiming,
+	Waits:    frameWaits,
 	MIDI:     true,
 }
 
@@ -174,6 +179,7 @@ var beta = Hardware{
 	MIDIName:   "M8",
 	Cursor:     bracketCursor,
 	Press:      frameTiming,
+	Waits:      frameWaits,
 	OwnButtons: true,
 	MIDI:       true,
 }
@@ -185,6 +191,7 @@ func unknownHardware(id HardwareID) Hardware {
 		Name:   fmt.Sprintf("unknown M8 (hardware %d)", id),
 		Cursor: bracketCursor,
 		Press:  frameTiming,
+		Waits:  frameWaits,
 		// Assume the player has buttons: omm8 then watches for them.
 		OwnButtons: true,
 	}

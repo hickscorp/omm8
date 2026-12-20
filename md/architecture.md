@@ -57,8 +57,8 @@ Every screen coordinate, timing and firmware quirk lives in `internal/profile`, 
 
 A profile is **hardware × firmware × font**, resolved from the M8's SystemInfo packet at connection, and again whenever it changes (the player can switch fonts at any time):
 
-- **Hardware**: screen size, USB IDs, MIDI card name, fonts (cell size and origin), cursor styles, press timing, and capabilities (own buttons, MIDI).
-- **Firmware**: a version range, the layout in character cells (titles, grids and their columns, track display, view map, message rows, prompts), cell formats, the FX list, the double-tap window, transpose step, shared marks, the dangerous project items.
+- **Hardware**: screen size, USB IDs, MIDI card name, fonts (cell size and origin), cursor styles, press timing, the waits for the screen (`Waits`: the handshake, a press's redraw, the screen settling before and after presses and prompts, the cursor's blink, the pacing of a MIDI mapping), and capabilities (own buttons, MIDI).
+- **Firmware**: a version range, the layout in character cells (titles, grids and their columns, track display, view map, message rows, prompts, the parameter an instrument draws first), cell formats, the FX list, the double-tap window, the transpose and note steps, the chords between views (live mode included), shared marks, the dangerous project items.
 - **Patches**: small named changes for one hardware, firmware range or font, each with its evidence, so a model's quirks don't fork the shared descriptions.
 
 `Resolve` always returns a profile. When a part is unknown it picks the nearest one and lists its guesses in `Notes`; the profile is then unverified, and the commands and the UI say so. `safety.CheckConn` refuses EDIT on an unverified profile unless the connection was opened with `--unverified` (`device.Options.Unverified`). The Model:02 on firmware 6.2 to 6.6.5 with the large font is verified. The Model:01, the headless M8 and the beta are described from their specifications but unverified.

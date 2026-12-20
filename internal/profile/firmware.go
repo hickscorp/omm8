@@ -61,6 +61,9 @@ type Layout struct {
 	// TextParams are the parameters that hold free text (names): EDIT on
 	// them types characters, so they are not set like values.
 	TextParams []string
+	// InstrumentFirst is the parameter an instrument view draws first
+	// ("TYPE"): until it shows, the view is still being drawn.
+	InstrumentFirst string
 	// Project are the project view's settings, by their labels on screen
 	// ("LIVE QUANTIZ"): the values m8_project sets and omm8 watches.
 	Project []string
@@ -186,7 +189,7 @@ type Navigation struct {
 	// BackToMain is the chord that returns from a view off the main row.
 	BackToMain map[string]string
 	// Reach is the chord that opens a view off the main row from the song
-	// view.
+	// view (live: it toggles live mode).
 	Reach map[string]string
 	// Step moves between numbered instruments and tables: "+1", "-1", "+16"
 	// and "-16" to their chords.
@@ -208,6 +211,8 @@ type Editing struct {
 	DoubleTap time.Duration
 	// BigStep is edit+up/down on hex values; TransposeStep on transposes.
 	BigStep, TransposeStep int
+	// NoteStep is edit+up/down on notes, in semitones: an octave.
+	NoteStep int
 	// ProbeEmptyZero: an empty transpose shows 00, and the first edit+right
 	// inserts the last value used plus one step.
 	ProbeEmptyZero bool
@@ -305,11 +310,12 @@ var firmware6 = Firmware{
 		TrackDisplay: Area{FirstRow: 7, LastRow: 14, FirstCol: 34, LastCol: 39},
 		// The main row is found, not assumed: the effect settings view puts
 		// a row below the mixer's.
-		ViewMap:    Area{FirstRow: 18, LastRow: 22, FirstCol: 34, LastCol: 39},
-		Message:    Area{FirstRow: 22, LastRow: 23, FirstCol: 0, LastCol: 39},
-		Params:     Area{FirstRow: 4, LastRow: 21, FirstCol: 1, LastCol: 33},
-		TextParams: []string{"NAME"},
-		Project:    []string{"TEMPO", "TRANSPOSE", "GROOVE", "SCALE", "LIVE QUANTIZ", "NAME"},
+		ViewMap:         Area{FirstRow: 18, LastRow: 22, FirstCol: 34, LastCol: 39},
+		Message:         Area{FirstRow: 22, LastRow: 23, FirstCol: 0, LastCol: 39},
+		Params:          Area{FirstRow: 4, LastRow: 21, FirstCol: 1, LastCol: 33},
+		TextParams:      []string{"NAME"},
+		InstrumentFirst: "TYPE",
+		Project:         []string{"TEMPO", "TRANSPOSE", "GROOVE", "SCALE", "LIVE QUANTIZ", "NAME"},
 		// The mixer of the Model:02 with the large font, toured on 6.6.5
 		// (md/protocol-notes.md). Left out: EQ (a sub-view) and the second
 		// INPUT volume ('--' until dual mono is on).
@@ -350,7 +356,7 @@ var firmware6 = Firmware{
 			"project": "shift+down", "groove": "shift+down",
 			"mixer": "shift+up", "live": "shift+left",
 		},
-		Reach: map[string]string{"mixer": "shift+down", "project": "shift+up"},
+		Reach: map[string]string{"mixer": "shift+down", "project": "shift+up", "live": "shift+left"},
 		// Seen on the instrument view: up adds 16, down takes 16 away.
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
 		// The view map puts the modulators (M) above the instrument (I).
@@ -360,6 +366,7 @@ var firmware6 = Firmware{
 		DoubleTap:      600 * time.Millisecond,
 		BigStep:        16,
 		TransposeStep:  12,
+		NoteStep:       12,
 		ProbeEmptyZero: true,
 		MaxVolume:      0x7F, // phrase and table volumes stop there (Model:02, firmware 6.6.5)
 		NoteInsertStep: true, // Model:02, firmware 6.6.5

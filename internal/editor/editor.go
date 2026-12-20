@@ -139,15 +139,16 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // View parses the screen as it is now. The cursor's animation erases its
 // corners before drawing them in the next colour: a read in between finds
-// no cursor, so it tries again briefly.
+// no cursor, so it tries again briefly (the profile's Waits.Cursor).
 func (e *Editor) View() view.View {
 	var v view.View
-	for range 10 {
+	blink := e.waits().Cursor
+	for range blink.Tries {
 		e.conn.WithScreen(func(s *raster.Screen) { v = view.ParseWith(s, e.layout()) })
 		if v.CursorText != nil || v.Kind == "unknown" {
 			return v
 		}
-		time.Sleep(8 * time.Millisecond)
+		time.Sleep(blink.Gap)
 	}
 	return v
 }
@@ -183,41 +184,23 @@ func (e *Editor) knownView(wait time.Duration) view.View {
 
 // -- waiting for the screen -----------------------------------------------------
 
-// How long the editor waits for the screen. These are not the M8's
-// timings (those are in the profile) but margins over them, found on the
-// Model:02 and the virtual M8.
-const (
-	// After a press: up to redrawFirst for the first character it
-	// redraws, then until no text was drawn for redrawQuiet, up to
-	// redrawLimit more.
-	redrawFirst = 150 * time.Millisecond
-	redrawQuiet = 15 * time.Millisecond
-	redrawLimit = 120 * time.Millisecond
-
-	// Before an edit: the cell's text quiet for editQuiet, up to editWait.
-	editQuiet = 25 * time.Millisecond
-	editWait  = 250 * time.Millisecond
-
-	// After a prompt or a picker opens or closes: quiet for settleQuiet,
-	// up to settleWait.
-	settleQuiet = 40 * time.Millisecond
-	settleWait  = 400 * time.Millisecond
-
-	// pollEvery is how often a wait for a view reads the screen again.
-	pollEvery = 15 * time.Millisecond
-)
+// waits are how long the editor waits for the screen (Hardware.Waits):
+// after a press (Redraw), before an edit (EditCell), after a prompt or a
+// picker opens or closes (Prompt), and how often it reads it again (Poll).
+func (e *Editor) waits() *profile.Waits { return &e.prof.Hardware.Waits }
 
 // waitRedraw waits for the text a press redraws: since is the screen's
 // character count (State.Chars) before the press.
 func (e *Editor) waitRedraw(since int) error {
-	_, err := e.conn.WaitTextUpdate(e.ctx, since, redrawFirst, redrawQuiet, redrawLimit)
+	r := e.waits().Redraw
+	_, err := e.conn.WaitTextUpdate(e.ctx, since, r.First, r.Quiet, r.Limit)
 	return err
 }
 
 // settle waits for the view's text to stop changing, after a prompt or a
 // picker opened or closed. It fails only when the context ends.
 func (e *Editor) settle() error {
-	_, err := e.conn.WaitContentQuiet(e.ctx, settleQuiet, settleWait)
+	_, err := e.conn.WaitContentQuiet(e.ctx, e.waits().Prompt.Quiet, e.waits().Prompt.Limit)
 	return err
 }
 
@@ -227,7 +210,7 @@ func (e *Editor) waitFor(ok func(view.View) bool, wait time.Duration) view.View 
 	deadline := time.Now().Add(wait)
 	v := e.View()
 	for !ok(v) && time.Now().Before(deadline) {
-		if sleep(e.ctx, pollEvery) != nil {
+		if sleep(e.ctx, e.waits().Poll) != nil {
 			break
 		}
 		v = e.View()
@@ -310,7 +293,7 @@ func (e *Editor) pressUnchecked(chord wire.Buttons) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.conn.WaitSettled(e.ctx, 30*time.Millisecond, 300*time.Millisecond)
+	_, err = e.conn.WaitSettled(e.ctx, e.waits().Pressed.Quiet, e.waits().Pressed.Limit)
 	return err
 }
 
@@ -523,7 +506,7 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 // the view and the cell's key; a cursor that moved is an *Interference,
 // and a cursor on no editable cell an *Error.
 func (e *Editor) startEdit(doing string) (view.View, model.Key, error) {
-	if _, err := e.conn.WaitContentQuiet(e.ctx, editQuiet, editWait); err != nil {
+	if _, err := e.conn.WaitContentQuiet(e.ctx, e.waits().EditCell.Quiet, e.waits().EditCell.Limit); err != nil {
 		return view.View{}, model.Key{}, err
 	}
 	v := e.View()

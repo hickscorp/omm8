@@ -656,21 +656,25 @@ func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
 	return v, &song, nil
 }
 
-// EnterLive puts the M8 in live mode, in the song view: SHIFT+LEFT there
-// toggles it. Writes leave live mode to edit the song (Home), and the
-// player's cues need it back (bug 45). Presses get dropped during
-// playback, so it tries three times.
+// EnterLive puts the M8 in live mode, in the song view: the profile's
+// Reach chord for "live" there (SHIFT+LEFT) toggles it. Writes leave live
+// mode to edit the song (Home), and the player's cues need it back (bug
+// 45). Presses get dropped during playback, so it tries three times.
 func (e *Editor) EnterLive() (view.View, error) {
 	v := e.knownView(400 * time.Millisecond)
 	if v.Kind == "live" {
 		return v, nil
+	}
+	chord, ok := e.prof.Firmware.Nav.Reach["live"]
+	if !ok {
+		return v, errorf("this M8's profile doesn't say how to enter live mode")
 	}
 	v, err := e.GotoView("song")
 	if err != nil {
 		return v, err
 	}
 	for range 3 {
-		if v, err = e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 600*time.Millisecond); err != nil {
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == "live" }, 600*time.Millisecond); err != nil {
 			return v, err
 		}
 		if v.Kind == "live" {

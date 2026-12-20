@@ -179,6 +179,7 @@ type Model struct {
 	gridRows int                 // rows a whole grid view shows (the layout's GridRows)
 	mixer    []string            // the mixer's cells (the layout's Mixer)
 	project  []string            // the project's settings (the layout's Project)
+	first    string              // what an instrument draws first (the layout's InstrumentFirst)
 
 	cells       map[Key]Entry
 	ui          UI
@@ -217,6 +218,7 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 		m.mixer = append(m.mixer, c.Name)
 	}
 	m.project = slices.Clone(lay.Project)
+	m.first = lay.InstrumentFirst
 	m.formats = map[string]*regexp.Regexp{}
 	for k, f := range lay.CellFormats {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
@@ -546,9 +548,9 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 // modulators (v.Kind), and forgets those it no longer shows. The caller
 // holds the lock.
 func (m *Model) observeInstrument(v view.View, now time.Time) {
-	// An instrument shows its TYPE first; its modulators show nothing
-	// until drawn.
-	if _, ok := v.Params["TYPE"]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
+	// An instrument shows its TYPE first (the layout's InstrumentFirst);
+	// its modulators show nothing until drawn.
+	if _, ok := v.Params[m.first]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
 		return
 	}
 	// In order, so changes are recorded the same way every time.

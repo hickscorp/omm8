@@ -14,24 +14,12 @@ import (
 	"omm8/internal/view"
 )
 
-// OwnMovesGrace: after omm8's last button message, screen moves are still
-// its own for this long.
-const OwnMovesGrace = 500 * time.Millisecond
-
-// Quiet is how long the view's text must be still before it is read.
-const Quiet = 80 * time.Millisecond
-
-// Polling of the loop and of ObserveNow.
-const (
-	// wake: the loop looks at the connection at least this often, so it
-	// notices one that failed without drawing anything.
-	wake = 100 * time.Millisecond
-	// cursorTries and cursorGap: ObserveNow reads the screen up to
-	// cursorTries times, cursorGap apart, to catch a frame of the
-	// cursor's animation where it shows.
-	cursorTries = 10
-	cursorGap   = 8 * time.Millisecond
-)
+// wake: the loop looks at the connection at least this often, so it
+// notices one that failed without drawing anything. It polls omm8's own
+// connection, not the M8's screen: no M8 timing. How long the screen
+// must be quiet before it is read, how long moves stay omm8's and how a
+// reading catches the cursor are the profile's (Hardware.Waits).
+const wake = 100 * time.Millisecond
 
 // Observer watches one connection.
 type Observer struct {
@@ -76,7 +64,7 @@ func (o *Observer) loop(ctx context.Context) {
 		}
 		// Text was drawn a moment ago: wait for it to settle, then look again
 		// at the next change or wake.
-		if wait := Quiet - time.Since(st.LastContent); wait > 0 {
+		if wait := o.conn.Profile().Hardware.Waits.Observe - time.Since(st.LastContent); wait > 0 {
 			select {
 			case <-ctx.Done():
 				return
@@ -98,7 +86,8 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 	var count int
 	found := false
 	// The cursor blinks: try a few times to catch a frame where it shows.
-	for range cursorTries {
+	blink := o.conn.Profile().Hardware.Waits.Cursor
+	for range blink.Tries {
 		o.conn.Read(func(s *raster.Screen, st device.State) {
 			count = st.Content
 			v = view.Parse(s)
@@ -107,7 +96,7 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 			found = true
 			break
 		}
-		time.Sleep(cursorGap)
+		time.Sleep(blink.Gap)
 	}
 	if !found {
 		return v, false
@@ -118,13 +107,14 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 	}
 	o.seen = count
 	// The M8 may report a new profile (the player switched fonts): follow it.
-	if p := o.conn.Profile(); p.String() != o.profile {
+	p := o.conn.Profile()
+	if p.String() != o.profile {
 		o.profile = p.String()
 		o.model.SetLayout(&p.Firmware.Layout)
 	}
 	now := time.Now()
 	// Moves soon after omm8's own presses are omm8's.
-	moving := o.conn.Acting() || now.Sub(st.LastPress) < OwnMovesGrace
+	moving := o.conn.Acting() || now.Sub(st.LastPress) < p.Hardware.Waits.OwnMoves
 	o.model.Observe(v, now, moving)
 	return v, true
 }
