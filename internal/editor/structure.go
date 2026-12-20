@@ -402,6 +402,14 @@ func (e *Editor) setHexAt(row int, column string, value *string) (view.View, err
 	if err != nil {
 		return view.View{}, err
 	}
+	// Already so on screen (a note inserted or deleted fills or clears its
+	// step's volume and instrument): no need to go there.
+	v := e.View()
+	for _, r := range v.Rows {
+		if text, ok := r.Cells[column]; ok && r.Row == row && hexEq(*value, text) {
+			return v, nil
+		}
+	}
 	if _, err := e.MoveCursor(&row, column); err != nil {
 		return view.View{}, err
 	}
@@ -437,7 +445,14 @@ func (e *Editor) writeFX(row int, fx []*FX) (view.View, error) {
 // from was, the view before the row was touched. An older receipt, from an
 // earlier write of the same action, keeps its before.
 func (e *Editor) rowReceipts(was view.View, row, since int) {
+	// Recorded while the row is still the action's: a note inserted or
+	// deleted fills or clears its volume and instrument (setNote waits for
+	// that), in cells omm8 may not visit, and the observer may only get to
+	// them once the action is over.
 	now := e.View()
+	if e.model != nil {
+		e.model.Observe(now, time.Now(), true)
+	}
 	if was.Number == nil || now.Number == nil || *now.Number != *was.Number || now.Kind != was.Kind ||
 		row >= len(was.Rows) || row >= len(now.Rows) {
 		return

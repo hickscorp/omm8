@@ -525,6 +525,11 @@ func (m *M8) clear() {
 	switch {
 	case col == "note" && *p == empty:
 		*p = Off
+	case col == "note" && m.kind == "phrase":
+		// Deleting a note clears its step's volume and instrument too
+		// (Model:02, firmware 6.6.5).
+		st := &m.Phrases[m.phrase][m.phraseRow]
+		st.Note, st.Volume, st.Instrument = empty, empty, empty
 	case col == "transpose" || col == "fx_value":
 		*p = 0
 	default:

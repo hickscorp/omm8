@@ -198,7 +198,10 @@ func (e *Editor) setNote(note string) (view.View, error) {
 	var err error
 	if note == "" {
 		if text != "" && text != "---" {
-			return e.editPress("edit+option", "clearing it", nowEmpty)
+			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+				return v, err
+			}
+			return e.stepDrawn(v, false), nil
 		}
 		return v, nil
 	}
@@ -237,8 +240,37 @@ func (e *Editor) setNote(note string) (view.View, error) {
 		if v, err = e.editPress(insert, "inserting a note", nowFilled); err != nil {
 			return v, err
 		}
+		v = e.stepDrawn(v, true)
 	}
 	return e.adjust(readNote, target, 12, true)
+}
+
+// stepDrawn waits, briefly, for the step under the cursor to show the
+// volume and instrument that inserting a note fills in (filled) or that
+// deleting it clears: the M8 draws them a frame after the note.
+func (e *Editor) stepDrawn(v view.View, filled bool) view.View {
+	if v.Kind != "phrase" || v.CursorRow == nil {
+		return v
+	}
+	row := *v.CursorRow
+	done := func(w view.View) bool {
+		for _, r := range w.Rows {
+			if r.Row == row {
+				_, vol := hex(r.Cells["volume"])
+				_, inst := hex(r.Cells["instrument"])
+				return vol == filled && inst == filled
+			}
+		}
+		return true
+	}
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for !done(v) && time.Now().Before(deadline) {
+		if sleep(e.ctx, 15*time.Millisecond) != nil {
+			break
+		}
+		v = e.View()
+	}
+	return v
 }
 
 var hex2 = regexp.MustCompile(`^[0-9A-F]{2}$`)

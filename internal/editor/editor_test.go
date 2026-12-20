@@ -785,3 +785,34 @@ func TestSharedChainSaysWhere(t *testing.T) {
 		t.Fatalf("want the song cells named, got %v", err)
 	}
 }
+
+// Emptying a phrase: deleting a note clears its step's volume and
+// instrument too, so omm8 doesn't go to them.
+func TestEmptyingAPhrase(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase = 0, 4
+		for row := range 4 {
+			st := &m.Phrases[4][row]
+			st.Note, st.Volume, st.Instrument = 48+row, 0x60, 1
+		}
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhraseNumber(4); err != nil {
+		r.fail(t, ed, err)
+	}
+	before := r.m8.Presses()
+	if _, err := ed.SetPhrase(4, nil, true, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Presses() - before; n > 10 {
+		t.Errorf("%d presses to empty 4 steps: %v", n, ed.Log)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		for row := range 4 {
+			if st := m.Phrases[4][row]; st.Note != -1 || st.Volume != -1 || st.Instrument != -1 {
+				t.Errorf("row %d: %+v", row, st)
+			}
+		}
+	})
+}
