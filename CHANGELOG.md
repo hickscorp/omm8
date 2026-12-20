@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-20
+
 - `m8_claim`: when the user hands the M8 over ("I'm not touching it"), the agent claims it, and writes stop waiting for the user to leave the M8 alone (up to 6.5 s, and 1 s after connecting) and stop putting the user's cursor back. The user's first press ends the claim, and the next answer says so. `m8_state` says `claimed`.
 - Writes in the phrase view are about twice as fast: a 6-step phrase took 6 s, 7 s while the song played, and takes 3 s. The M8 redraws the cursor row's marker every frame, which omm8 took for a screen still being drawn: every wait for a still screen ran to its limit, before and after each cell.
 - `m8_instrument` sets parameters of several cells side by side, such as a HyperSynth's `CHORD` (`"01 00 03 07 0A 00 00"`) and an FM synth's `LEV/FB`, cell by cell: they were refused. An FM synth's `RATIO` is still refused, before anything changes: its fine parts are decimal.
