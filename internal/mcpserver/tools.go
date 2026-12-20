@@ -732,19 +732,44 @@ Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
 		Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table or instrument number (hex)"`
 		FirstRow *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
 		Rows     *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
+		SongRow  *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
+		Track    *int    `json:"track,omitempty" jsonschema:"With song_row: the track 1-8"`
+		ChainRow *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
 		Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
 		Force    bool    `json:"force,omitempty"`
 	}
 	tool(ts, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
 +rows: {row: {track: chain}}), 'chain', 'phrase', 'table' (non-empty rows)
-or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). Answers from what omm8
+or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). A chain or phrase
+can be named by its place instead: song_row + track (+ chain_row for a
+phrase) reads the one played there, and its number comes back in the
+answer. Answers from what omm8
 has already seen when it is up to date, otherwise visits the screen (and
 puts the user's cursor back). refresh=true always visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) {
 			what := strings.ToLower(strings.TrimSpace(in.What))
 			grid := what == "chain" || what == "phrase" || what == "table"
-			if (grid || what == "instrument") && in.Number == nil {
-				return failed("a number is needed"), nil
+			at := in.SongRow != nil || in.Track != nil || in.ChainRow != nil
+			switch {
+			case at && what != "chain" && what != "phrase":
+				return failed("song_row, track and chain_row name a chain or phrase only"), nil
+			case at && in.Number != nil:
+				return failed("give a number, or song_row and track: not both"), nil
+			case at && (in.SongRow == nil || in.Track == nil):
+				return failed("song_row and track go together"), nil
+			case at && what == "chain" && in.ChainRow != nil:
+				return failed("chain_row names a phrase: read what=phrase"), nil
+			case at:
+				return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+					row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
+					var chainRow *int
+					if what == "phrase" {
+						chainRow = new(must(rowArg(or(in.ChainRow, "0"), "chain_row")))
+					}
+					return ed.ReadGridAt(row, track, chainRow)
+				}))
+			case (grid || what == "instrument") && in.Number == nil:
+				return failed("a number is needed (or, for a chain or phrase, song_row and track)"), nil
 			}
 			n := 0
 			if in.Number != nil {

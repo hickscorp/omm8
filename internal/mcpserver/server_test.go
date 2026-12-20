@@ -298,3 +298,33 @@ func TestUIBadAddressIsNotRetried(t *testing.T) {
 		t.Fatalf("m8_state: %s", st)
 	}
 }
+
+// A chain or phrase is read by its place in the song, without its number.
+func TestReadBySongPosition(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[2][3] = 0x05
+		m.Chains[5][1].Phrase = 0x07
+		m.Phrases[7][2].Note = 50
+	})
+	out := call(t, cs, "m8_read", map[string]any{"what": "phrase", "song_row": "02", "track": 4, "chain_row": "1"})
+	if !strings.Contains(out, `"number": "07"`) || !strings.Contains(out, `"note": "D-4"`) {
+		t.Fatalf("phrase at 02/4/1: %s", out)
+	}
+	out = call(t, cs, "m8_read", map[string]any{"what": "chain", "song_row": "02", "track": 4})
+	if !strings.Contains(out, `"number": "05"`) || !strings.Contains(out, `"phrase": "07"`) {
+		t.Fatalf("chain at 02/4: %s", out)
+	}
+	for _, bad := range []map[string]any{
+		{"what": "chain", "song_row": "02"},
+		{"what": "chain", "song_row": "02", "track": 4, "number": "05"},
+		{"what": "chain", "song_row": "02", "track": 4, "chain_row": "1"},
+		{"what": "table", "song_row": "02", "track": 4},
+		{"what": "phrase", "song_row": "03", "track": 4},
+	} {
+		if out := call(t, cs, "m8_read", bad); !strings.HasPrefix(out, "FAILED") {
+			t.Errorf("%v: %s", bad, out)
+		}
+	}
+}

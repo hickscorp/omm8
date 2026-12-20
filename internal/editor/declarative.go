@@ -533,6 +533,9 @@ func (e *Editor) ReadSong(first, count int) (map[int]map[int]string, error) {
 
 // Grid is a chain, phrase or table as agents read it.
 type Grid struct {
+	// Number is the chain or phrase read, when it was reached by its
+	// place in the song.
+	Number string                       `json:"number,omitempty"`
 	Shared bool                         `json:"shared"`
 	Rows   map[string]map[string]string `json:"rows"`
 }
@@ -722,4 +725,24 @@ func nearFirst(chains []int, phrase int) {
 		}
 		return a - b
 	})
+}
+
+// ReadGridAt reads the chain in a song cell, or the phrase on a row of
+// that chain (chainRow not nil), without knowing its number.
+func (e *Editor) ReadGridAt(songRow, track int, chainRow *int) (Grid, error) {
+	kind := "chain"
+	if chainRow != nil {
+		kind = "phrase"
+	}
+	if _, err := e.OpenExisting(songRow, track, chainRow); err != nil {
+		return Grid{}, err
+	}
+	v, err := e.Observe()
+	if err != nil {
+		return Grid{}, err
+	}
+	if v.Kind != kind || v.Number == nil {
+		return Grid{}, errorf("expected a %s on screen, got %s", kind, v.Summary())
+	}
+	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
 }

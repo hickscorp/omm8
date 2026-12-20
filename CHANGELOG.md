@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_read` reads a chain or phrase by its place in the song: `song_row` and `track`, and `chain_row` for a phrase. The answer gives its number. No need to look the number up first, and a phrase reached only through a chain such as FD is read straight from its cell.
 - `m8_press` explains the jumps (`option+up/down`: 16 song rows, instruments or tables at once) and the selection keys, and the `shortcuts` topic of `m8_docs` says what the song view's copy, cut and paste do on firmware 6.6.5: the paste inserts.
 - On an M8 omm8 has not measured (another model, a firmware past 6.6.5, another font), EDIT is refused, so a misread screen can't write in the wrong place: reading and moving still work, and every screen says why. `--unverified` on `serve`, `bridge` and `press` allows writing anyway. Before, omm8 wrote from its guesses.
 - `m8_song_rows` inserts song rows, copies of a section or empty rows, with the M8's own selection and paste, and moves the rows below down: duplicating a section or adding an intro is one call. It is all or nothing: it refuses to push a chain past row FF, changes nothing when a press is dropped before the paste, and puts the rows back when the result isn't what the insert should give.
