@@ -737,6 +737,7 @@ Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
 		SongRow  *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
 		Track    *int    `json:"track,omitempty" jsonschema:"With song_row: the track 1-8"`
 		ChainRow *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
+		Lengths  bool    `json:"lengths,omitempty" jsonschema:"For the song: also the length in rows of each chain, and the song rows whose chains differ in length"`
 		Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
 		Force    bool    `json:"force,omitempty"`
 	}
@@ -745,7 +746,9 @@ Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
 or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). A chain or phrase
 can be named by its place instead: song_row + track (+ chain_row for a
 phrase) reads the one played there, and its number comes back in the
-answer. Answers from what omm8
+answer. lengths=true with 'song' adds chain_rows, each chain's length in
+rows, and uneven_rows, the song rows whose chains differ in length
+(their tracks drift apart). Answers from what omm8
 has already seen when it is up to date, otherwise visits the screen (and
 puts the user's cursor back). refresh=true always visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) {
@@ -807,7 +810,10 @@ puts the user's cursor back). refresh=true always visits.`,
 					for r, t := range rows {
 						out[fmt.Sprintf("%02X", r)] = t
 					}
-					return out, err
+					if err != nil || !in.Lengths {
+						return out, err
+					}
+					return s.chainLengths(ed, rows, out)
 				case "instrument":
 					return ed.ReadInstrument(n)
 				}
@@ -1198,4 +1204,57 @@ func songPlayRows(rows map[int]int) map[string]string {
 		out[fmt.Sprint(t)] = fmt.Sprintf("%02X", r)
 	}
 	return out
+}
+
+// chainLengths adds to a song read the length of each chain in it, in rows
+// up to its first empty one, and the song rows whose chains differ in
+// length: their tracks drift apart once the shorter chains repeat or move
+// on. Chains seen and current are not visited.
+func (s *Server) chainLengths(ed *editor.Editor, song map[int]map[int]string, rows map[string]map[int]string) (any, error) {
+	length := func(g map[string]map[string]string) int {
+		for r := range 16 {
+			if g[fmt.Sprintf("%X", r)]["phrase"] == "" {
+				return r
+			}
+		}
+		return 16
+	}
+	lengths := map[string]int{}
+	for _, tracks := range song {
+		for _, c := range tracks {
+			if _, done := lengths[c]; done {
+				continue
+			}
+			n, err := hexArg(c, "chain")
+			if err != nil {
+				continue
+			}
+			if known, ok := s.model.Grid("chain", n); ok && !known.Stale && len(known.Rows) == 16 {
+				lengths[c] = length(s.seenRows("chain", known))
+				continue
+			}
+			g, err := ed.ReadGrid("chain", n)
+			if err != nil {
+				return map[string]any{"rows": rows, "chain_rows": lengths}, err
+			}
+			lengths[c] = length(g.Rows)
+		}
+	}
+	uneven := map[string]map[int]int{}
+	for r, tracks := range song {
+		per := map[int]int{}
+		first := -1
+		differ := false
+		for t, c := range tracks {
+			per[t] = lengths[c]
+			if first >= 0 && lengths[c] != first {
+				differ = true
+			}
+			first = lengths[c]
+		}
+		if differ {
+			uneven[fmt.Sprintf("%02X", r)] = per
+		}
+	}
+	return map[string]any{"rows": rows, "chain_rows": lengths, "uneven_rows": uneven}, nil
 }

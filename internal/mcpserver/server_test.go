@@ -328,3 +328,32 @@ func TestReadBySongPosition(t *testing.T) {
 		}
 	}
 }
+
+// lengths=true says how long each chain is, and which song rows have
+// chains of different lengths.
+func TestSongLengths(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Song[0][1], m.Song[1][0], m.Song[1][2] = 1, 2, 1, 3
+		for r := range 4 {
+			m.Chains[1][r].Phrase = r
+			m.Chains[3][r].Phrase = r
+		}
+		m.Chains[2][0].Phrase = 9
+	})
+	out := call(t, cs, "m8_read", map[string]any{"what": "song", "rows": 2, "lengths": true})
+	var got struct {
+		ChainRows  map[string]int            `json:"chain_rows"`
+		UnevenRows map[string]map[string]int `json:"uneven_rows"`
+	}
+	if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &got); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got.ChainRows["01"] != 4 || got.ChainRows["02"] != 1 || got.ChainRows["03"] != 4 {
+		t.Errorf("chain_rows: %s", out)
+	}
+	if len(got.UnevenRows) != 1 || got.UnevenRows["00"]["1"] != 4 || got.UnevenRows["00"]["2"] != 1 {
+		t.Errorf("uneven_rows: %s", out)
+	}
+}
