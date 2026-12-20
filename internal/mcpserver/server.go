@@ -76,7 +76,8 @@ Several calls at once: m8_batch runs a list of tool calls in one call, so
 you don't wait between them. Use it for a series of presses (with expect
 to check the cursor before an EDIT), the notes of a melody or CC moves
 timed with at_ms, or several writes. background=true runs it on its own
-while you go on; m8_state shows it, stop=true stops it.
+while you go on; m8_state shows it, wait_s=N waits for it to end (and
+says why it failed), stop=true stops it.
 
 Low level: m8_screen returns the screen as text (ruler, numbered rows,
 cursor: the cells EDIT acts on, accent: highlighted text). Row 3 is the

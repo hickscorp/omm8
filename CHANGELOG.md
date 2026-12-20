@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_batch` with `wait_s` waits for the background batches to end, up to that many seconds, and answers how each did, with why one failed: an agent no longer has to call `m8_state` again and again to learn that a batch ended.
 - `m8_play` presses PLAY again, three times at most, when its press to restart a playing song is dropped, as presses are during playback: it failed and asked the agent to retry.
 - `m8_state` gives a background batch that didn't succeed as its status line and the answers of its steps that didn't, each clipped on its own: the whole answer was cut at 2000 characters, so the answers of the steps that went well could push out why one failed.
 - `m8_instrument` with `mods` presses again when its way to the modulators (or back) is dropped, as presses are during playback: one dropped press failed the call after its type and parameters were set.

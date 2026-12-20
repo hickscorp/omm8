@@ -84,15 +84,16 @@ Notes, velocities and values are 0-127, CCs 0-119 (120-127 are MIDI channel mode
 }
 ```
 
-| Argument          | What it does                                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `steps[].at_ms`   | The step starts no earlier than this many milliseconds after the batch started: the rhythm of a melody or of CC moves.                                       |
-| `steps[].wait_ms` | The step starts no earlier than this many milliseconds after the step before ended.                                                                          |
-| `steps[].expect`  | Text the step's answer must contain, such as `cursor: row 8`. Without it, the step counts as `FAILED`.                                                       |
-| `keep_going`      | Runs every step. Otherwise the batch stops at the first step that answers `FAILED`, `BUSY`, `STOPPED` or `REFUSED`, and answers with that status.            |
-| `quiet`           | Answers with only the steps that did not succeed and the last one.                                                                                           |
-| `background`      | Answers at once and runs the steps on their own. `m8_state` lists the batches running and the last five to end. `m8_state` itself can't be a step then.      |
-| `stop`            | Stops the background batches before their next step (a step under way gets up to 3 s to finish, so a write puts the cursor back), then runs `steps`, if any. |
+| Argument          | What it does                                                                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `steps[].at_ms`   | The step starts no earlier than this many milliseconds after the batch started: the rhythm of a melody or of CC moves.                                                                              |
+| `steps[].wait_ms` | The step starts no earlier than this many milliseconds after the step before ended.                                                                                                                 |
+| `steps[].expect`  | Text the step's answer must contain, such as `cursor: row 8`. Without it, the step counts as `FAILED`.                                                                                              |
+| `keep_going`      | Runs every step. Otherwise the batch stops at the first step that answers `FAILED`, `BUSY`, `STOPPED` or `REFUSED`, and answers with that status.                                                   |
+| `quiet`           | Answers with only the steps that did not succeed and the last one.                                                                                                                                  |
+| `background`      | Answers at once and runs the steps on their own. `m8_state` lists the batches running and the last five to end. `m8_state` itself can't be a step then.                                             |
+| `stop`            | Stops the background batches before their next step (a step under way gets up to 3 s to finish, so a write puts the cursor back), then runs `steps`, if any.                                        |
+| `wait_s`          | Alone, without `steps`: waits up to this many seconds (1-300) for the background batches to end, and answers how each did, with the reason of one that failed in full. Ends at once when they have. |
 
 Every step's tool and arguments are checked against the tool's schema before the first step runs, so a typo runs nothing. Values (hex, ranges) are checked by each tool when its step runs. A batch has at most 256 steps, and `at_ms` and `wait_ms` are at most 10 minutes.
 

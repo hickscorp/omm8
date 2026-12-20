@@ -230,3 +230,35 @@ func TestFailedPartQuotedHeader(t *testing.T) {
 		t.Errorf("failedPart:\n%s", got)
 	}
 }
+
+// wait_s waits for the background batches, and gives why one failed.
+func TestBatchWait(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok: no batch was running" {
+		t.Fatalf("nothing running: %s", out)
+	}
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1, "stop": true}); !strings.HasPrefix(out, "FAILED: wait_s goes alone") {
+		t.Fatalf("with stop: %s", out)
+	}
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs"},
+		{"tool": "m8_docs", "expect": "no such text zzz", "wait_ms": 300},
+		{"tool": "m8_docs"},
+	}})
+	start := time.Now()
+	out := call(t, cs, "m8_batch", map[string]any{"wait_s": 10})
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("waited %v", time.Since(start))
+	}
+	if !strings.HasPrefix(out, "FAILED: batch 1 did not succeed\nbatch 1 ended: FAILED: step 2 of 3 (m8_docs)") ||
+		!strings.Contains(out, "-- step 2: m8_docs at ") {
+		t.Fatalf("wait: %s", out)
+	}
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs", "wait_ms": 3000},
+	}})
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok\nbatch 2 still runs after 1s: 0 of 1 steps done" {
+		t.Fatalf("still running: %s", out)
+	}
+}

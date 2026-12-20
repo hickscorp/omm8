@@ -23,6 +23,7 @@ const (
 	maxBatchSteps = 256
 	maxBatchMS    = 600_000 // at_ms and wait_ms: ten minutes
 	keptBatches   = 5       // finished background batches m8_state shows
+	maxWaitS      = 300     // wait_s: five minutes
 )
 
 // BatchStep is one step of m8_batch as agents give it.
@@ -40,6 +41,7 @@ type batchIn struct {
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
 	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed and the last one"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
+	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
 }
 
 // batches are the background batches: running, and the last ones to end.
@@ -143,6 +145,50 @@ func (b *batches) stopAll(ctx context.Context) string {
 		b.mu.Unlock()
 	}
 	return "stopped " + strings.Join(out, ", ")
+}
+
+// wait waits up to d for the background batches running to end, and
+// answers how each did: the answer of one that didn't succeed (as m8_state
+// gives it), first, with its status; one still running, with its progress.
+func (b *batches) wait(ctx context.Context, d time.Duration) string {
+	b.mu.Lock()
+	var runs []*batchRun
+	for _, r := range b.running {
+		runs = append(runs, r)
+	}
+	b.mu.Unlock()
+	if len(runs) == 0 {
+		return "ok: no batch was running"
+	}
+	slices.SortFunc(runs, func(a, b *batchRun) int { return a.id - b.id })
+	wctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	var head string
+	var out []string
+	for _, r := range runs {
+		select {
+		case <-r.finished:
+		case <-wctx.Done():
+		}
+		b.mu.Lock()
+		switch {
+		case r.ended.IsZero():
+			out = append(out, fmt.Sprintf("batch %d still runs after %v: %d of %d steps done", r.id, d, r.done, r.steps))
+		case batchStatus(r.answer) != "":
+			if head == "" {
+				head = batchStatus(r.answer) + ": batch " + fmt.Sprint(r.id) + " did not succeed"
+			}
+			out = append(out, fmt.Sprintf("batch %d ended: %s", r.id, failedPart(r.answer)))
+		default:
+			status, _, _ := strings.Cut(r.answer, "\n")
+			out = append(out, fmt.Sprintf("batch %d ended: %s", r.id, status))
+		}
+		b.mu.Unlock()
+	}
+	if head == "" {
+		head = "ok"
+	}
+	return head + "\n" + strings.Join(out, "\n")
 }
 
 // close stops every batch for good, cancelling the steps under way, and
@@ -405,11 +451,22 @@ background=true answers at once and runs the steps on their own;
 m8_state lists the batches running and the last ones to end. stop=true
 stops the background batches before their next step, letting a step under
 way finish (up to 3 s), then runs `+"`steps`"+`, if any. m8_state can't
-run in the background.`,
+run in the background. wait_s=N, alone, waits up to N seconds (1-300) for
+the background batches to end and answers how each did, the reason of one
+that failed in full: instead of calling m8_state again and again.`,
 		func(ctx context.Context, in batchIn) (*mcp.CallToolResult, error) {
 			steps, err := checkBatch(ts.handlers, in)
 			if err != nil {
 				return failed("%v. Nothing was run.", err), nil
+			}
+			if in.WaitS != 0 {
+				switch {
+				case len(in.Steps) > 0 || in.Stop || in.Background:
+					return failed("wait_s goes alone, without steps, stop or background. Nothing was run."), nil
+				case in.WaitS < 1 || in.WaitS > maxWaitS:
+					return failed("wait_s must be 1-%d, got %d. Nothing was run.", maxWaitS, in.WaitS), nil
+				}
+				return text(s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second)), nil
 			}
 			var stopped string
 			if in.Stop {
@@ -438,7 +495,7 @@ run in the background.`,
 			}()
 			last := earliestLast(steps)
 			return text(fmt.Sprintf("%sok: batch %d runs in the background: %s, the last no earlier than %d ms from now. "+
-				"m8_state shows how it goes; m8_batch stop=true stops it.", stopped, run.id, plural(len(steps), "step"), last)), nil
+				"m8_state shows how it goes; m8_batch wait_s=N waits for it to end; m8_batch stop=true stops it.", stopped, run.id, plural(len(steps), "step"), last)), nil
 		})
 }
 
