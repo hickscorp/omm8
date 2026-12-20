@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- The blank screen the M8 shows for a moment between two views no longer makes omm8 forget what it has seen. It was taken for a view omm8 doesn't know, after which every song cell, chain and phrase it had read counted as possibly changed: a phrase repeated in one chain could be refused as shared, and omm8 read again what it had just seen.
 - `m8_set_chain` takes a range of rows (`"row": "0-B"`): every row of it gets the same phrase and transpose. A 12-bar chain of one phrase was 12 rows.
 - Writes leave the M8 in live mode when they found it there: they leave it to edit the song, and put it back only when they put the player's cursor back, so after two idle minutes a write left the song view plain, and the next cue stopped playback. `m8_state` says `live`, and `m8_midi_cue` enters live mode before cueing (`enter_live: false` not to), since outside it a cue starts or stops playback.
 - A write that puts a chain on a track that isn't playing, while the song plays, says so in its receipt: the track starts at the next restart or cue.

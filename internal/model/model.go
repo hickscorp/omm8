@@ -416,8 +416,11 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	if !omm8Moving {
 		m.noteUserMove(v, now)
 	}
-	if v.Prompt != nil || v.Kind == "unknown" {
-		m.staleBefore = now // whatever is answered may change any cell
+	// A view omm8 doesn't know (a file browser...) or a prompt may change any
+	// cell. A blank screen between two views is neither: marking it would
+	// forget everything seen at each change of view.
+	if v.Prompt != nil || v.Kind == "unknown" && !v.Blank {
+		m.staleBefore = now
 	}
 	m.updateUI(v, now)
 	if v.Prompt != nil {

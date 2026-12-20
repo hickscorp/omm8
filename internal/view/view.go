@@ -25,6 +25,10 @@ type View struct {
 	// "picker" (effect commands), "charpicker" (the characters of a name) or
 	// "unknown".
 	Kind string `json:"kind"`
+	// Blank: the title row shows nothing, as between two views, when the
+	// M8 has cleared the screen and not drawn the next one yet. Such a
+	// screen is "unknown" but stands for no view.
+	Blank bool `json:"blank,omitempty"`
 	// Number of the chain, phrase, instrument or table.
 	Number *int `json:"number"`
 	// Shared: a mark after the title says the item is used elsewhere.
@@ -172,6 +176,7 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		Rows: []Row{}, Params: map[string]string{}, NowPlaying: trackDisplay(lines, lay.TrackDisplay),
 		PlayingTracks: []int{},
 	}
+	v.Blank = len(lines) <= lay.TitleRow || strings.TrimSpace(string(lines[lay.TitleRow])) == ""
 	v.MapLevel = mapLevel(s, lay)
 	v.Prompt = PromptText(text, lay.Prompt)
 	v.Message = messageText(lines, lay.Message)

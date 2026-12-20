@@ -468,3 +468,19 @@ func TestOwnInstrument(t *testing.T) {
 		t.Fatal("still own after a reconnect")
 	}
 }
+
+// A blank screen between two views keeps what was seen; a view omm8
+// doesn't know (a file browser) makes it stale. The blank frame, caught by
+// a slow observer, made TestPhraseRepeatedInOneChain fail under -race.
+func TestBlankScreenKeepsCells(t *testing.T) {
+	m := newModel()
+	m.Observe(songView(map[[2]int]string{{0, 1}: "05"}, 0, 0, "track1"), at(0), true)
+	m.Observe(view.View{Kind: "unknown", Blank: true}, at(1), true)
+	if _, _, ok := m.FindSongCell(5); !ok {
+		t.Fatal("a blank screen made the song stale")
+	}
+	m.Observe(view.View{Kind: "unknown"}, at(2), true)
+	if _, _, ok := m.FindSongCell(5); ok {
+		t.Fatal("an unknown view left the song fresh")
+	}
+}
