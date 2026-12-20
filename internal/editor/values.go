@@ -416,6 +416,19 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 		}
 		return v, nil
 	}
+	// From here, the slot can hold a command and the value the M8 brings
+	// with it, the last used, before omm8 sets the value: a stop says so.
+	cell := fmt.Sprintf("%s row %X %s", v.Kind, row, col)
+	if key, ok := cellKey(v); ok {
+		cell = key.Name()
+	}
+	carried := func(err error) error {
+		if err == nil || strings.TrimSpace(text) != "---" {
+			return err
+		}
+		return annotate(err, fmt.Sprintf("; %s may hold a command with the value the M8 brought "+
+			"with it (the last used, not %02X): check it with m8_read", cell, n))
+	}
 	if text == "---" {
 		// EDIT inserts the last command used. When the step's instrument
 		// doesn't offer it, nothing is inserted: the picker (which opens on
@@ -424,15 +437,16 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 			w := e.View()
 			if !IsInterference(err) || e.at == nil || w.Position() != *e.at || w.CursorText == nil ||
 				strings.TrimSpace(*w.CursorText) != "---" {
-				return v, err
+				return v, carried(err)
 			}
 		}
 	}
 	if v, err = e.pickCommand(command); err != nil {
-		return v, err
+		return v, carried(err)
 	}
 	if _, err = e.MoveCursor(&row, col+"_value"); err != nil {
-		return v, err
+		return v, carried(err)
 	}
-	return e.adjust(cursorHex, int(n), e.prof.Firmware.Edit.BigStep, false)
+	w, err := e.adjust(cursorHex, int(n), e.prof.Firmware.Edit.BigStep, false)
+	return w, carried(err)
 }

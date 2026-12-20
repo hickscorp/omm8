@@ -216,6 +216,28 @@ func (m *M8) UserPress(chord wire.Buttons) {
 	m.redraw()
 }
 
+// Hooks, for AfterPress and Do, which hold the lock.
+
+// Empty is an empty cell.
+const Empty = empty
+
+// SetLast sets the last value used in a column ("fx_value"), which an
+// insert brings.
+func (m *M8) SetLast(col string, v int) { m.last[col] = v }
+
+// Picking tells whether the effect picker is open.
+func (m *M8) Picking() bool { return m.picking }
+
+// PressLocked is a user's press, made with the lock held.
+func (m *M8) PressLocked(chord wire.Buttons) {
+	held := m.buttons
+	m.buttons = 0
+	m.setButtons(chord)
+	m.setButtons(0)
+	m.buttons = held
+	m.editOnly = false
+}
+
 // Interrupt has the user press chord on the M8 right after omm8's press
 // number n from now.
 func (m *M8) Interrupt(n int, chord wire.Buttons) {
@@ -503,6 +525,11 @@ func (m *M8) editTap() {
 // fillStep: a note inserted on an empty step brings the last volume and
 // instrument used (Model:02, firmware 6.6.5).
 func (m *M8) fillStep(col string) {
+	if col == "fx" && m.kind == "phrase" { // a command brings the last value used
+		slot := int(m.columns()[m.phrCol][2] - '1')
+		m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
+		return
+	}
 	if col != "note" || m.kind != "phrase" {
 		return
 	}
@@ -886,6 +913,12 @@ func (m *M8) pick(b, was, down wire.Buttons) {
 	switch {
 	case b&wire.Edit == 0:
 		if p, col := m.at(); col == "fx" && p != nil {
+			if *p == empty && m.kind == "phrase" {
+				// A command picked into an empty slot brings the last value
+				// used, as on the M8.
+				slot := int(m.columns()[m.phrCol][2] - '1')
+				m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
+			}
 			*p = m.pickAt
 			m.last[col] = *p
 		}

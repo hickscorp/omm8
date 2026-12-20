@@ -850,3 +850,35 @@ func TestHeldNoteIsNotPlayback(t *testing.T) {
 		t.Fatalf("Play pressed %d times, playing %v\n%s", n, r.m8.Playing(), r.m8.Text())
 	}
 }
+
+// A command picked into an empty effect slot brings the last value used.
+// When the user takes the cursor away before omm8 sets the value, the
+// receipts still say what the slot holds (the M8 is no longer showing it).
+func TestCarriedEffectValueReported(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase = 0, 4
+		m.Phrases[4][0].Note, m.Phrases[4][0].Volume, m.Phrases[4][0].Instrument = 48, 0x40, 1
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhraseNumber(4); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		m.SetLast("fx_value", 2)
+		left := false
+		m.AfterPress = func(m *vm8.M8) {
+			if fx := m.Phrases[4][0].FX[0]; !left && fx.Command != vm8.Empty && !m.Picking() {
+				left = true
+				m.PressLocked(wire.Shift | wire.Left) // back to the chain
+			}
+		}
+	})
+	_, err := ed.WritePhrase(map[int]Step{0: {FX: []*FX{{Command: "DEL", Value: "01"}}}}, false)
+	if !IsInterference(err) {
+		t.Fatalf("want interference, got %v\n%s", err, r.m8.Text())
+	}
+	if !strings.Contains(err.Error(), "phrase 04 row 0 fx1 may hold a command with the value the M8 brought with it") {
+		t.Fatalf("the stop doesn't say what the slot may hold: %v", err)
+	}
+}

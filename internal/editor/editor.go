@@ -37,6 +37,19 @@ func (e *Error) Error() string { return e.Msg }
 // errorf formats an *Error.
 func errorf(format string, a ...any) error { return &Error{fmt.Sprintf(format, a...)} }
 
+// annotate adds more to an error's message, keeping its kind.
+func annotate(err error, more string) error {
+	var i *Interference
+	var e *Error
+	switch {
+	case errors.As(err, &i):
+		return &Interference{i.Msg + more}
+	case errors.As(err, &e):
+		return &Error{e.Msg + more}
+	}
+	return fmt.Errorf("%w%s", err, more)
+}
+
 // Interference is a screen change omm8's own presses can't explain: the
 // user is using the M8.
 type Interference struct{ Msg string }
