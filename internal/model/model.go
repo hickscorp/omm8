@@ -152,9 +152,12 @@ type UI struct {
 	SongPlayRows map[int]int
 	PlayRow      *int
 	NowPlaying   map[int]string
-	Prompt       *string
-	Message      string
-	Seen         time.Time
+	// Held are the notes of NowPlaying that a keyjazz omm8 played left
+	// shown: they no longer sound (HoldNotes).
+	Held    map[int]string
+	Prompt  *string
+	Message string
+	Seen    time.Time
 }
 
 // Model is the project as omm8 has seen it. It is safe for concurrent use.
@@ -404,6 +407,13 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 		ui.NowPlaying[k] = n
 	}
 	ui.PlayRow, ui.Prompt, ui.Message, ui.Seen = v.PlayRow, v.Prompt, v.Message, now
+	if v.Prompt == nil { // a prompt hides the track display
+		for t, n := range ui.Held {
+			if v.NowPlaying[t] != n || len(v.PlayingTracks) > 0 || v.PlayRow != nil {
+				delete(ui.Held, t)
+			}
+		}
+	}
 	if v.Prompt != nil {
 		return // the prompt covers part of the view
 	}
@@ -685,7 +695,42 @@ func (m *Model) UI() UI {
 	ui.Playing = slices.Clone(m.ui.Playing)
 	ui.SongPlayRows = maps.Clone(m.ui.SongPlayRows)
 	ui.NowPlaying = maps.Clone(m.ui.NowPlaying)
+	ui.Held = maps.Clone(m.ui.Held)
 	return ui
+}
+
+// HoldNotes records that the notes the track display shows now, and did not
+// show before (the UI before a keyjazz), no longer sound: on the M8 a
+// keyjazz note stays shown after it ends, until playback starts or stops,
+// or the track plays another note. Nothing is held when anything sounded
+// before (the song may play out of sight), or while a play marker shows.
+func (m *Model) HoldNotes(before UI) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ui := &m.ui
+	if before.Prompt != nil || len(before.Playing) > 0 || before.PlayRow != nil || len(before.Sounding()) > 0 ||
+		ui.Prompt != nil || len(ui.Playing) > 0 || ui.PlayRow != nil {
+		return
+	}
+	for t, n := range ui.NowPlaying {
+		if before.NowPlaying[t] != n {
+			if ui.Held == nil {
+				ui.Held = map[int]string{}
+			}
+			ui.Held[t] = n
+		}
+	}
+}
+
+// Sounding is NowPlaying without the held notes: the notes that may sound.
+func (ui UI) Sounding() map[int]string {
+	out := map[int]string{}
+	for t, n := range ui.NowPlaying {
+		if ui.Held[t] != n {
+			out[t] = n
+		}
+	}
+	return out
 }
 
 // UserActive is when the user was last seen acting, and what they did.

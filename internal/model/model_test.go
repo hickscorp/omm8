@@ -375,3 +375,35 @@ func TestLongerValueIsAChange(t *testing.T) {
 		t.Fatalf("changes: %+v", c)
 	}
 }
+
+// A keyjazz note left in the track display is held: it doesn't sound, until
+// the track shows another note or a play marker shows.
+func TestHeldNotes(t *testing.T) {
+	m := newModel()
+	v := songView(nil, 0, 0, "track6")
+	m.Observe(v, at(1), false)
+	before := m.UI()
+	v.NowPlaying = map[int]string{6: "C-6"}
+	m.Observe(v, at(2), false)
+	m.HoldNotes(before)
+	if s := m.UI().Sounding(); len(s) != 0 {
+		t.Fatalf("held note sounds: %v", s)
+	}
+	m.Observe(v, at(3), false)
+	if s := m.UI().Sounding(); len(s) != 0 {
+		t.Fatalf("held note sounds after a redraw: %v", s)
+	}
+	v.NowPlaying = map[int]string{6: "D-6"}
+	m.Observe(v, at(4), false)
+	if s := m.UI().Sounding(); s[6] != "D-6" {
+		t.Fatalf("a new note on the track is not sounding: %v", s)
+	}
+	// Notes shown before the keyjazz: the song may play out of sight.
+	before = m.UI()
+	v.NowPlaying = map[int]string{1: "E-4", 6: "C-6"}
+	m.Observe(v, at(5), false)
+	m.HoldNotes(before)
+	if s := m.UI().Sounding(); len(s) != 2 {
+		t.Fatalf("held while something sounded: %v", s)
+	}
+}

@@ -272,15 +272,28 @@ func (e *Editor) emptyChain(chain int) error {
 // songPlaying tells whether the song plays, from the view and what omm8
 // last saw.
 func (e *Editor) songPlaying(v view.View) bool {
-	if len(v.PlayingTracks) > 0 || v.PlayRow != nil || len(v.NowPlaying) > 0 {
+	if len(v.PlayingTracks) > 0 || v.PlayRow != nil || len(e.sounding(v)) > 0 {
 		return true
 	}
 	if e.model != nil {
 		ui := e.model.UI()
-		return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.NowPlaying) > 0
+		return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0
 	}
 	return false
 }
+
+// sounding is the track display's notes without those the model knows
+// were left shown by a keyjazz omm8 played (model.HoldNotes).
+func (e *Editor) sounding(v view.View) map[int]string {
+	if e.model == nil {
+		return v.NowPlaying
+	}
+	ui := model.UI{NowPlaying: v.NowPlaying, Held: e.model.UI().Held}
+	return ui.Sounding()
+}
+
+// plays is songPlays without the held keyjazz notes.
+func (e *Editor) plays(v view.View) bool { return playing(v) || len(e.sounding(v)) > 0 }
 
 // FreeSongRow finds a song row in track where a chain can be built without
 // being played: an empty cell between empty cells, at the end of the song
@@ -607,9 +620,9 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 	if err != nil {
 		return v, err
 	}
-	if songPlays(v) {
+	if e.plays(v) {
 		marked := playing(v)
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) || !marked && playing(w) },
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
 			500*time.Millisecond); err != nil {
 			return v, err
 		}
@@ -620,7 +633,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		}
 		// PLAY toggles: pressing again while it still plays (a dropped press)
 		// would stop the song for good.
-		if songPlays(v) {
+		if e.plays(v) {
 			return v, errorf("pressed PLAY to restart from row %02X but the song still plays (a dropped press?): retry", songRow)
 		}
 	}
@@ -639,20 +652,21 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 // play markers can be off screen, and a note shown there can be a preview
 // (keyjazz, a MIDI note) on a stopped song, which PLAY then starts. So
 // Stop presses PLAY until the track display is empty: twice for a
-// preview, and once more for a press dropped on the way.
+// preview, and once more for a press dropped on the way. A keyjazz note
+// omm8 played is known not to sound: it presses nothing for that.
 func (e *Editor) Stop() (view.View, error) {
 	v, err := e.GotoView("song")
-	if err != nil || !songPlays(v) {
+	if err != nil || !e.plays(v) {
 		return v, err
 	}
 	for range 3 {
 		// A stop clears the display at once on the M8 (0.1 s), but PLAY
 		// toggles: a press made before a slow screen showed the stop would
 		// start the song again. Wait well past it.
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !songPlays(w) }, 1500*time.Millisecond); err != nil {
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) }, 1500*time.Millisecond); err != nil {
 			return v, err
 		}
-		if !songPlays(v) {
+		if !e.plays(v) {
 			return v, nil
 		}
 	}

@@ -290,12 +290,14 @@ the cursor on its note column: the M8 writes keyjazz notes there.`,
 				return bad, nil
 			}
 			var refused string
-			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				fw := c.Profile().Firmware
 				if err := safety.Keyjazz(c, &fw); err != nil {
 					refused = "REFUSED: " + err.Error()
 					return nil
 				}
+				obs.ObserveNow()
+				before := s.model.UI()
 				if err := c.Keyjazz(uint8(in.Note), uint8(velocity)); err != nil {
 					return err
 				}
@@ -303,7 +305,14 @@ the cursor on its note column: the M8 writes keyjazz notes there.`,
 				case <-time.After(time.Duration(duration) * time.Millisecond):
 				case <-ctx.Done():
 				}
-				return c.KeyjazzOff()
+				if err := c.KeyjazzOff(); err != nil {
+					return err
+				}
+				// The note stays in the track display: held, not playing.
+				c.WaitSettled(context.WithoutCancel(ctx), 50*time.Millisecond, 300*time.Millisecond)
+				obs.ObserveNow()
+				s.model.HoldNotes(before)
+				return nil
 			})
 			if refused != "" {
 				return text(refused), err
@@ -653,10 +662,10 @@ puts the user's cursor back). refresh=true always visits.`,
 cursor, what plays (playing_tracks; on the song view song_play_rows, the
 song row each playing track is on, when on screen; on a chain, phrase or
 table view play_row, its playing row; track_notes, the track display:
-a note there with no playing_tracks or play_row can be a keyjazz note,
-which stays shown after it ends until playback starts or stops, so
-playing is then true while nothing plays), an open prompt, whether the
-user is using the M8,
+a keyjazz note stays shown there after it ends, until playback starts or
+stops; playing leaves out such a note m8_keyjazz played, but a note the
+user auditioned, with no playing_tracks or play_row, reads as playing),
+an open prompt, whether the user is using the M8,
 the cells the user changed since the last m8_state call (one change per
 cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its
@@ -935,7 +944,7 @@ func playback(ui model.UI) (playing, tracks any) {
 	if len(ui.Playing) > 0 {
 		tracks = ui.Playing
 	}
-	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.NowPlaying) > 0, tracks
+	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0, tracks
 }
 
 // midiCC sends a CC, or sweeps it in the background.

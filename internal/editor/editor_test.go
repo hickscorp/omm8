@@ -816,3 +816,37 @@ func TestEmptyingAPhrase(t *testing.T) {
 		}
 	})
 }
+
+// A keyjazz note omm8 played stays in the track display of a stopped song:
+// once the model holds it, Stop presses nothing and Play starts the song
+// with one press.
+func TestHeldNoteIsNotPlayback(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48 })
+	if _, err := ed.Observe(); err != nil {
+		r.fail(t, ed, err)
+	}
+	before := r.model.UI()
+	r.m8.Do(func(m *vm8.M8) { m.Preview = map[int]string{1: "C-6"} })
+	if _, err := ed.Observe(); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.model.HoldNotes(before)
+	start := len(ed.Log)
+	if _, err := ed.Stop(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := len(ed.Log) - start; n != 0 || r.m8.Playing() {
+		t.Fatalf("Stop pressed %d times, playing %v\n%s", n, r.m8.Playing(), r.m8.Text())
+	}
+	if _, err := ed.Play(0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := len(ed.Log) - start; n != 1 || !r.m8.Playing() {
+		t.Fatalf("Play pressed %d times, playing %v\n%s", n, r.m8.Playing(), r.m8.Text())
+	}
+}
