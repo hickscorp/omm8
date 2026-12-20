@@ -97,11 +97,17 @@ func planNudge(cur, target, big int) nudge {
 // can produce (some may be dropped). Anything else means the user changed
 // it meanwhile: Interference.
 func (e *Editor) adjust(read reader, target, big int, note bool) (view.View, error) {
-	v := e.View()
 	format := func(n int) string { return fmt.Sprintf("%02X", n) }
 	if note {
 		format = view.NoteName
 	}
+	return e.adjustAs(read, target, big, format)
+}
+
+// adjustAs is adjust for a value written as format writes it (decimal
+// for the tempo).
+func (e *Editor) adjustAs(read reader, target, big int, format func(int) string) (view.View, error) {
+	v := e.View()
 	probed := false
 	var err error
 	for range 7 {

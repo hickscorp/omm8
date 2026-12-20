@@ -483,15 +483,9 @@ func (e *Editor) cursorPlace() (place, bool) {
 // gotoProjectItem puts the cursor on item of the project view's row label
 // (PROJECT / NEW), found by reading the cursor, never by blind moves.
 func (e *Editor) gotoProjectItem(label, item string) (view.View, error) {
-	if _, err := e.GotoView("song"); err != nil {
-		return view.View{}, err
-	}
-	v, err := e.pressUntil("shift+up", func(w view.View) bool { return w.Kind == "project" }, 500*time.Millisecond)
+	v, err := e.GotoProject()
 	if err != nil {
 		return v, err
-	}
-	if v.Kind != "project" {
-		return v, errorf("could not open the project view (%s)", v.Summary())
 	}
 	target := -1
 	for r, l := range e.lines() {

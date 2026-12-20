@@ -121,13 +121,17 @@ type M8 struct {
 	Mixer      map[string]int
 	mixerAt    string // the mixer cell under the cursor
 	mixerFresh bool   // the mixer just opened: it ignores the first move
+
+	// Project holds the project view's settings (project.go).
+	Project          Project
+	projRow, projCol int // the project view's cursor
 }
 
 // New returns a virtual M8 with an empty project, for profile p.
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
 		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
-		Mixer: newMixer(), mixerAt: "MX"}
+		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}}
 	for r := range m.Song {
 		for t := range m.Song[r] {
 			m.Song[r][t] = empty
@@ -374,6 +378,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.phrCol = clamp(m.phrCol+dc, 0, len(m.columns())-1)
 	case "mixer":
 		m.mixerMove(dir)
+	case "project":
+		m.projectMove(dir)
 	}
 }
 
@@ -397,6 +403,10 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.openMixer()
 	case dir == wire.Up && m.kind == "mixer":
 		m.kind = "song"
+	case dir == wire.Up && m.kind == "song":
+		m.kind = "project"
+	case dir == wire.Down && m.kind == "project":
+		m.kind = "song"
 	}
 }
 
@@ -417,6 +427,8 @@ func (m *M8) at() (*int, string) {
 		}
 		v := m.Mixer[m.mixerAt]
 		return &v, "mixer" // written back by adjust
+	case "project":
+		return nil, "project" // projectAdjust
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
@@ -539,6 +551,10 @@ func (m *M8) clear() {
 
 // adjust is edit+direction: small steps for left/right, large for up/down.
 func (m *M8) adjust(dir wire.Buttons) {
+	if m.kind == "project" {
+		m.projectAdjust(dir)
+		return
+	}
 	p, col := m.at()
 	if p == nil {
 		return
@@ -680,6 +696,9 @@ func (m *M8) screen() [][]cell {
 	case "mixer":
 		title = "MIXER"
 		curRow, curCol, curW = m.drawMixer(put)
+	case "project":
+		title = "PROJECT"
+		curRow, curCol, curW = m.drawProject(put)
 	}
 	put(lay.TitleRow, 1, title, white, black)
 	for i := range curW {
@@ -709,6 +728,8 @@ func (m *M8) screen() [][]cell {
 	put(vm.FirstRow+3, vm.FirstCol, "V", white, black)
 	if m.kind == "mixer" { // the row below the main row
 		g[vm.FirstRow+3][vm.FirstCol].fg = accent
+	} else if m.kind == "project" { // the row above
+		g[vm.FirstRow+1][vm.FirstCol].fg = accent
 	} else {
 		i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
 		g[vm.FirstRow+2][vm.FirstCol+i].fg = accent

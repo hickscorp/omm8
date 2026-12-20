@@ -61,6 +61,9 @@ type Layout struct {
 	// TextParams are the parameters that hold free text (names): EDIT on
 	// them types characters, so they are not set like values.
 	TextParams []string
+	// Project are the project view's settings, by their labels on screen
+	// ("LIVE QUANTIZ"): the values m8_project sets and omm8 watches.
+	Project []string
 	// Mixer places the mixer view's values. Its labels are below their
 	// values or missing (track volumes), so they are named here, not read.
 	// Empty: the mixer is read like the other parameter screens.
@@ -194,6 +197,9 @@ type Editing struct {
 	// used plus a semitone, with the step's volume and instrument, as a
 	// lone EDIT does, but without its double-tap wait.
 	NoteInsertStep bool
+	// TempoBigStep is the edit+up/down step of the project's TEMPO, whose
+	// beats per minute and hundredths are decimal.
+	TempoBigStep int
 }
 
 // Safety lists what EDIT must not trigger without the user's consent.
@@ -219,6 +225,8 @@ func (f Firmware) clone() Firmware {
 	f.Nav.MainRow = slices.Clone(f.Nav.MainRow)
 	f.Nav.BackToMain = maps.Clone(f.Nav.BackToMain)
 	f.Nav.Step = maps.Clone(f.Nav.Step)
+	f.Nav.Reach = maps.Clone(f.Nav.Reach)
+	f.Layout.Project = slices.Clone(f.Layout.Project)
 	f.FX = slices.Clone(f.FX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Layout.Blocks = slices.Clone(f.Layout.Blocks)
@@ -275,6 +283,7 @@ var firmware6 = Firmware{
 		Message:    Area{FirstRow: 22, LastRow: 23, FirstCol: 0, LastCol: 39},
 		Params:     Area{FirstRow: 4, LastRow: 21, FirstCol: 1, LastCol: 33},
 		TextParams: []string{"NAME"},
+		Project:    []string{"TEMPO", "TRANSPOSE", "GROOVE", "SCALE", "LIVE QUANTIZ", "NAME"},
 		// The mixer of the Model:02 with the large font, toured on 6.6.5
 		// (md/protocol-notes.md). Left out: EQ (a sub-view) and the second
 		// INPUT volume ('--' until dual mono is on).
@@ -311,7 +320,7 @@ var firmware6 = Firmware{
 			"project": "shift+down", "groove": "shift+down",
 			"mixer": "shift+up", "live": "shift+left",
 		},
-		Reach: map[string]string{"mixer": "shift+down"},
+		Reach: map[string]string{"mixer": "shift+down", "project": "shift+up"},
 		// Seen on the instrument view: up adds 16, down takes 16 away.
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
 		// The view map puts the modulators (M) above the instrument (I).
@@ -324,6 +333,7 @@ var firmware6 = Firmware{
 		ProbeEmptyZero: true,
 		MaxVolume:      0x7F, // phrase and table volumes stop there (Model:02, firmware 6.6.5)
 		NoteInsertStep: true, // Model:02, firmware 6.6.5
+		TempoBigStep:   10,   // the tempo is decimal: edit+up adds 10 (6.6.5)
 	},
 	FX: fx6,
 	Safety: Safety{

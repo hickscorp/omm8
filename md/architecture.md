@@ -104,7 +104,7 @@ Features the jams asked for:
 
 - **Confirm a TYPE change** on an edited instrument. The M8 asks `LOSE CHANGES TO INSTRUMENT?`; omm8 answers CANCEL and reports it. `m8_instrument` could confirm it with `allow_dangerous`, for a change the user asked for.
 - **Type names.** `m8_instrument` refuses NAME (`TextParams` in the profile). Names are typed through the character picker, which shows only while EDIT is held (see [protocol-notes.md](protocol-notes.md)).
-- **Project tool.** Tempo and the other project settings have no declarative tool: an agent moves the cursor with `m8_press` and counts steps. An `m8_project` with receipts, like `m8_mixer`, would be safer.
+- **Project NAME.** `m8_project` sets the other project settings; NAME needs typing through the character picker.
 - **Read the MIDI mappings back** from PROJECT > MIDI MAPPINGS when omm8 connects, so it knows the song's mappings after a restart without mapping again. Record that screen first: its layout is not known.
 - **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). `m8_batch` now runs a timed series of tool calls in the background; a skill of repeatable live moves (sweeps, melody variations put back afterwards) built on it is still to write.
 - **Composite tools** that do the clicking around in one call, such as saving the song under a new name, would spare agents a batch of checked presses.

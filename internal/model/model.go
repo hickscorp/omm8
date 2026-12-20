@@ -44,11 +44,12 @@ const (
 	Mods       = "inst. mods"
 	Instrument = "instrument"
 	Mixer      = "mixer"
+	Project    = "project"
 )
 
 // Key names one cell: a song cell (Row, Track), a grid cell of a chain,
 // phrase or table (Number, Row, Column), or an instrument parameter
-// (Number, Column), or a mixer parameter (Column).
+// (Number, Column), or a mixer or project setting (Column).
 type Key struct {
 	Kind   string
 	Number int
@@ -67,6 +68,9 @@ func GridKey(kind string, number, row int, column string) Key {
 
 // MixerKey is a parameter of the mixer.
 func MixerKey(label string) Key { return Key{Kind: Mixer, Column: label} }
+
+// ProjectKey is a setting of the project view ("TEMPO").
+func ProjectKey(label string) Key { return Key{Kind: Project, Column: label} }
 
 // InstrumentKey is a parameter of an instrument.
 func InstrumentKey(number int, label string) Key {
@@ -89,15 +93,17 @@ func (k Key) Name() string {
 		return fmt.Sprintf("instrument %02X mods %s", k.Number, k.Column)
 	case Mixer:
 		return "mixer " + k.Column
+	case Project:
+		return "project " + k.Column
 	}
 	return fmt.Sprintf("%s %02X row %X %s", k.Kind, k.Number, k.Row, k.Column)
 }
 
 // group is what an edit of k may also change: its row, its instrument, or
-// the mixer.
+// the mixer, the project.
 func (k Key) group() Key {
 	switch k.Kind {
-	case Instrument, Mods, Mixer:
+	case Instrument, Mods, Mixer, Project:
 		return Key{Kind: k.Kind, Number: k.Number}
 	case Song:
 		return k
@@ -168,6 +174,7 @@ type Model struct {
 	columns  map[string][]string // grid columns in order, by kind
 	gridRows int                 // rows a whole grid view shows (the layout's GridRows)
 	mixer    []string            // the mixer's cells (the layout's Mixer)
+	project  []string            // the project's settings (the layout's Project)
 
 	cells       map[Key]Entry
 	ui          UI
@@ -204,6 +211,7 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 	for _, c := range lay.Mixer {
 		m.mixer = append(m.mixer, c.Name)
 	}
+	m.project = slices.Clone(lay.Project)
 	m.formats = map[string]*regexp.Regexp{}
 	for k, f := range lay.CellFormats {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
@@ -499,6 +507,12 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		for _, l := range m.mixer {
 			m.put(MixerKey(l), strings.TrimSpace(v.Params[l]), now)
 		}
+	case v.Kind == Project:
+		for _, l := range m.project {
+			if value, ok := v.Params[l]; ok {
+				m.put(ProjectKey(l), strings.TrimSpace(value), now)
+			}
+		}
 	}
 }
 
@@ -747,7 +761,7 @@ func (m *Model) Known() []string {
 	defer m.mu.Unlock()
 	set := map[string]bool{}
 	for k := range m.cells {
-		if k.Kind != Song && k.Kind != Mixer { // not numbered
+		if k.Kind != Song && k.Kind != Mixer && k.Kind != Project { // not numbered
 			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
 		}
 	}

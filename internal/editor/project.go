@@ -1,0 +1,204 @@
+package editor
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"omm8/internal/model"
+	"omm8/internal/view"
+)
+
+// GotoProject opens the project view, the way the profile says (shift+up
+// from the song view on the Model:02).
+func (e *Editor) GotoProject() (view.View, error) {
+	v := e.knownView(400 * time.Millisecond)
+	if v.Kind == "project" {
+		return v, nil
+	}
+	chord, ok := e.prof.Firmware.Nav.Reach["project"]
+	if !ok {
+		return v, errorf("this M8's profile doesn't say how to reach the project view")
+	}
+	if v, err := e.GotoView("song"); err != nil {
+		return v, err
+	}
+	e.at = nil
+	v, err := e.pressUntil(chord, func(w view.View) bool { return w.Kind == "project" }, 500*time.Millisecond)
+	if err != nil {
+		return v, err
+	}
+	if v.Kind != "project" {
+		return v, errorf("could not open the project view (%s)", v.Summary())
+	}
+	return v, nil
+}
+
+// ProjectLabel is the label of the project setting name means: the label
+// itself, or a label the screen cuts short ("LIVE QUANTIZE" is "LIVE
+// QUANTIZ"). It is "" when the project has no such setting.
+func (e *Editor) ProjectLabel(name string) string {
+	name = strings.ToUpper(strings.Join(strings.Fields(name), " "))
+	for _, l := range e.layout().Project {
+		if name == l || len(l) >= 6 && strings.HasPrefix(name, l) {
+			return l
+		}
+	}
+	return ""
+}
+
+// tempoArg is a tempo: "120", "120.5", "120.50".
+var tempoArg = regexp.MustCompile(`^(\d{1,3})(?:\.(\d{1,2}))?$`)
+
+// parseTempo reads a tempo as beats per minute and hundredths.
+func parseTempo(s string) (whole, hundredths int, ok bool) {
+	m := tempoArg.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return 0, 0, false
+	}
+	whole, _ = strconv.Atoi(m[1])
+	if m[2] != "" {
+		frac := m[2]
+		if len(frac) == 1 {
+			frac += "0" // "120.5" is 120.50
+		}
+		hundredths, _ = strconv.Atoi(frac)
+	}
+	return whole, hundredths, true
+}
+
+// SetProject sets project settings by their labels (TEMPO "120.50",
+// TRANSPOSE "00", GROOVE, SCALE, LIVE QUANTIZ: a hex number or a name
+// shown), each checked on screen. Labels and values are checked before the
+// first press, so a typo changes nothing.
+func (e *Editor) SetProject(settings map[string]string) (view.View, error) {
+	labels := make([]string, 0, len(settings))
+	for l, value := range settings {
+		if !slices.Contains(e.layout().Project, l) {
+			return e.View(), errorf("the project has no setting %s; it has %s", quote(l),
+				strings.Join(e.layout().Project, ", "))
+		}
+		if slices.Contains(e.layout().TextParams, l) {
+			return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
+		}
+		switch {
+		case l == "TEMPO":
+			if _, _, ok := parseTempo(value); !ok {
+				return e.View(), errorf("TEMPO must be beats per minute, such as \"120\" or \"92.50\"; got %s", quote(value))
+			}
+		case l == "TRANSPOSE":
+			if !hex2.MatchString(strings.ToUpper(strings.TrimSpace(value))) {
+				return e.View(), errorf("TRANSPOSE must be hex 00-FF (FF is -1), got %s", quote(value))
+			}
+		case strings.TrimSpace(value) == "":
+			return e.View(), errorf("%s must be a hex number or a name it shows, got \"\"", l)
+		}
+		labels = append(labels, l)
+	}
+	slices.Sort(labels) // maps have no order: set them in a stable one
+	v, err := e.GotoProject()
+	if err != nil {
+		return v, err
+	}
+	shown := e.params()
+	for _, l := range labels {
+		if _, ok := shown[l]; !ok {
+			return v, errorf("the project view shows no %s; it shows %s", quote(l), paramNames(shown))
+		}
+	}
+	for _, l := range labels {
+		if l == "TEMPO" {
+			v, err = e.setTempo(settings[l])
+		} else {
+			v, err = e.SetParam(l, settings[l])
+		}
+		e.wholeReceipt(l, shown[l].Value)
+		if err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// wholeReceipt gives the receipt of setting l, and the model, its whole
+// value ("092.50", "01C MAJOR"): the cursor is on one cell of it, the
+// tempo's beats per minute or a number before its name.
+func (e *Editor) wholeReceipt(l, before string) {
+	key := model.ProjectKey(l)
+	i, ok := e.receiptIdx[key]
+	if !ok {
+		return
+	}
+	after := strings.TrimSpace(e.params()[l].Value)
+	e.receipts[i].Before, e.receipts[i].After = strings.TrimSpace(before), after
+	if e.model != nil {
+		e.model.Wrote(key, after)
+	}
+}
+
+// readDecimal reads the decimal number under the cursor ("090", "50").
+func readDecimal(v view.View) (int, bool) {
+	if v.CursorText == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(*v.CursorText))
+	return n, err == nil
+}
+
+// setTempo sets TEMPO: its beats per minute, then the hundredths in the
+// cell to their right. edit+up/down steps both by 10.
+func (e *Editor) setTempo(value string) (view.View, error) {
+	whole, hundredths, _ := parseTempo(value)
+	v, err := e.MoveToParam("TEMPO")
+	if err != nil {
+		return v, err
+	}
+	// The cursor can be on any of TEMPO's cells: go to its first, the
+	// beats per minute.
+	first := e.params()["TEMPO"]
+	for range 3 {
+		if here, ok := e.cursorPlace(); !ok || here == (place{first.Row, first.Col}) {
+			break
+		}
+		if v, err = e.Press("left"); err != nil {
+			return v, err
+		}
+	}
+	if here, ok := e.cursorPlace(); !ok || here != (place{first.Row, first.Col}) {
+		return v, errorf("could not put the cursor on TEMPO's beats per minute (%s)", v.Summary())
+	}
+	e.placed(v)
+	big := e.prof.Firmware.Edit.TempoBigStep
+	if v, err = e.adjustAs(readDecimal, whole, big, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
+		return v, err
+	}
+	if v, err = e.Press("right"); err != nil {
+		return v, err
+	}
+	row := v.CursorRow
+	if p, ok := e.params()["TEMPO"]; !ok || row == nil || *row != p.Row || v.CursorText == nil || len(strings.TrimSpace(*v.CursorText)) != 2 {
+		return v, errorf("expected TEMPO's hundredths right of its beats per minute (%s)", v.Summary())
+	}
+	return e.adjustAs(readDecimal, hundredths, big, func(n int) string { return fmt.Sprintf(".%02d", n) })
+}
+
+// ReadProject returns the project's settings by label.
+func (e *Editor) ReadProject() (map[string]string, error) {
+	if _, err := e.GotoProject(); err != nil {
+		return nil, err
+	}
+	v, err := e.Observe()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, l := range e.layout().Project {
+		if value, ok := v.Params[l]; ok {
+			out[l] = strings.TrimSpace(value)
+		}
+	}
+	return out, nil
+}

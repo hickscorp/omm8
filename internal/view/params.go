@@ -68,6 +68,8 @@ var (
 	dashesRe = regexp.MustCompile(`^-+$`)
 	numberRe = regexp.MustCompile(`^[0-9.]+%?$`)
 	labelRe  = regexp.MustCompile(`^[A-Z][A-Z0-9.]+$`)
+	// symbolsRe is a word of symbols only, such as "<>"; dashes are values.
+	symbolsRe = regexp.MustCompile(`^[^A-Za-z0-9-]+$`)
 )
 
 // ParamLayout reads a parameter screen: label -> where its value is.
@@ -150,14 +152,20 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			touching := cur != nil && cur.start >= 0 && t.col == end
 			isLabel := (t.col == lay.Params.FirstCol || inLabelColor || beforeValue) && !touching
 			// A label of two words ("LIVE QUANTIZ", "TIME STATS"): the
-			// second follows the first after one space, before any value.
-			labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text)
+			// second follows the first after one space, before any value. On
+			// the cursor's row, where labels and values share a colour, it
+			// is told by the value right after it.
+			labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text) &&
+				labelRe.MatchString(text) && (isLabel || closeNext && hexish(nxt.text))
 			switch {
-			case isLabel && labelGoesOn:
+			case labelGoesOn:
 				cur.label += " " + text
 			case isLabel:
 				cur = &acc{text, rt.r, t.col, rt.r, -1, ""}
 				all = append(all, cur)
+			case cur != nil && cur.value != "" && symbolsRe.MatchString(text):
+				// A cell of symbols after a value is a button of its own
+				// (TEMPO's tap, "<>"), not part of the value.
 			case cur != nil && (cur.start < 0 || t.col-end <= 2):
 				if cur.start < 0 {
 					cur.start = t.col

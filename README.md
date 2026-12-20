@@ -203,7 +203,8 @@ talk to you while it runs: ask for the volume, change direction, or stop
 it. `m8_state` shows how it goes, and `m8_batch` with `stop: true` stops it
 at once. Keep quick requests (volume, play, stop) in the foreground, between
 or alongside the background work. Set levels (the main mix, a track's volume,
-the DJ filter) with `m8_mixer`.
+the DJ filter) with `m8_mixer`, and the tempo, transpose, groove or scale
+with `m8_project`.
 
 ## M8 facts that matter here
 

@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_project` sets the project's tempo (hundredths included), transpose, groove, scale and live quantize by name, with receipts, and reads them with the project's name. omm8 now follows the project view, so the player's tempo changes show in `m8_state`. On the project view, TEMPO's tap button is no longer read as part of its value, and a two-word label is read in full on the cursor's row too.
 - Labels of two words on the project view are read in full: `LIVE QUANTIZ`, `CLEAR UNUSED`, `INST. POOL` and `TIME STATS` were named after their last word (`QUANTIZ`...), in `m8_state`'s cursor column too.
 - `m8_set_song`'s description and the README no longer say that a track empty on the starting row never plays: it plays the chains above it (heard on the M8), so a section in unused rows below the song plays with the song's other tracks.
 - After `m8_keyjazz`, `m8_state` no longer reports `playing` for the note the M8 keeps showing in the track display (it no longer sounds), and `m8_stop` presses nothing for it: it used to press PLAY, which started the song for a moment. A note the player auditions by hand still reads as playing.

@@ -468,6 +468,43 @@ DJC...: m8_docs('effects')).`,
 			})
 		})
 
+	type projectIn struct {
+		Settings map[string]string `json:"settings,omitempty" jsonschema:"Settings by name, such as {\"TEMPO\": \"92.5\", \"SCALE\": \"01\"}; none only reads"`
+		Force    bool              `json:"force,omitempty"`
+	}
+	tool(ts, "m8_project", `Set the project's settings by name, then return them as they are now;
+without settings, only read them. Names:
+- TEMPO: beats per minute, such as "120" or "92.5" (hundredths kept)
+- TRANSPOSE: the whole song's transpose, hex 00-FF (01 is +1, FF is -1)
+- GROOVE, SCALE, LIVE QUANTIZE: a hex number ("01"), or the name the M8
+  shows after it ("C MAJOR", "CHAIN LEN")
+Each value is set exactly and checked on screen; names and values are
+checked before the first press, so a typo changes nothing. Returns 'ok',
+the receipts (cells 'project TEMPO'...) and the settings, as the M8 shows
+them ("TEMPO": "092.50", "SCALE": "01C MAJOR"). NAME is read here, and not
+set yet.`,
+		func(ctx context.Context, in projectIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				settings := map[string]string{}
+				for name, v := range in.Settings {
+					l := ed.ProjectLabel(name)
+					if l == "" {
+						l = strings.ToUpper(strings.TrimSpace(name)) // SetProject names what there is
+					}
+					if _, dup := settings[l]; dup {
+						return nil, fmt.Errorf("%s is given twice", l)
+					}
+					settings[l] = v
+				}
+				if len(settings) > 0 {
+					if _, err := ed.SetProject(settings); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadProject()
+			})
+		})
+
 	type setSongIn struct {
 		Cells []SongCell `json:"cells"`
 		Force bool       `json:"force,omitempty"`

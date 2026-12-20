@@ -1,0 +1,78 @@
+package editor
+
+import (
+	"strings"
+	"testing"
+
+	"omm8/internal/model"
+	"omm8/internal/vm8"
+)
+
+// Project settings are set by label, the tempo as two decimal cells, and
+// the cursor goes back to the song view.
+func TestSetProject(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	_, err := ed.SetProject(map[string]string{
+		"TEMPO": "92.5", "TRANSPOSE": "02", "SCALE": "C MAJOR", "LIVE QUANTIZ": "04", "GROOVE": "01",
+	})
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	var got vm8.Project
+	r.m8.Do(func(m *vm8.M8) { got = m.Project })
+	want := vm8.Project{Tempo: 9250, Transpose: 2, Groove: 1, Scale: 1, Quantize: 4}
+	if got != want {
+		t.Fatalf("project %+v, want %+v\n%s", got, want, r.m8.Text())
+	}
+	settings, err := ed.ReadProject()
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if settings["TEMPO"] != "092.50" || settings["SCALE"] != "01C MAJOR" || settings["LIVE QUANTIZ"] != "04STEPS" {
+		t.Fatalf("read %v", settings)
+	}
+	if e, ok := r.model.Get(model.ProjectKey("TEMPO")); !ok || e.Value != "092.50" {
+		t.Fatalf("model TEMPO %+v", e)
+	}
+}
+
+// A setting the project doesn't have, or a bad value, changes nothing.
+func TestSetProjectRefuses(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	for _, c := range []struct {
+		settings map[string]string
+		want     string
+	}{
+		{map[string]string{"TEMPO": "fast"}, "TEMPO must be"},
+		{map[string]string{"SWING": "10"}, "no setting"},
+		{map[string]string{"TRANSPOSE": "-1"}, "hex 00-FF"},
+		{map[string]string{"NAME": "SONG"}, "text"},
+	} {
+		_, err := ed.SetProject(c.settings)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: want %q, got %v", c.settings, c.want, err)
+		}
+	}
+	if n := len(ed.Log); n != 0 {
+		t.Fatalf("%d presses before the refusals: %v", n, ed.Log)
+	}
+}
+
+// TEMPO set twice: the first call leaves the cursor on the hundredths,
+// and the second starts from the beats per minute all the same.
+func TestTempoTwice(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	for _, tempo := range []string{"95.25", "90"} {
+		if _, err := ed.SetProject(map[string]string{"TEMPO": tempo}); err != nil {
+			r.fail(t, ed, err)
+		}
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Project.Tempo != 9000 {
+			t.Errorf("tempo %d", m.Project.Tempo)
+		}
+	})
+}
