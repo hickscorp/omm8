@@ -24,7 +24,7 @@ func (e *Editor) openMods() (view.View, error) {
 	if was.Kind != "instrument" || was.Number == nil {
 		return was, errorf("not on an instrument (%s)", was.Summary())
 	}
-	v, err := e.pressUntil(hop.There, func(w view.View) bool { return w.Kind == hop.Kind }, 800*time.Millisecond)
+	v, err := e.hopTo(hop.There, hop.Kind)
 	if err != nil {
 		return v, err
 	}
@@ -36,8 +36,30 @@ func (e *Editor) openMods() (view.View, error) {
 
 // closeMods goes back from the modulators to their instrument.
 func (e *Editor) closeMods() (view.View, error) {
-	hop := e.prof.Firmware.Nav.Mods
-	return e.pressUntil(hop.Back, func(w view.View) bool { return w.Kind == "instrument" }, 800*time.Millisecond)
+	return e.hopTo(e.prof.Firmware.Nav.Mods.Back, "instrument")
+}
+
+// hopTo presses chord until the M8 shows a view of kind, three times at
+// most: a press can be dropped during playback, and the view then stays.
+func (e *Editor) hopTo(chord, kind string) (view.View, error) {
+	v := e.View()
+	for range 3 {
+		if v.Kind == kind {
+			return v, nil
+		}
+		was := v.Kind
+		var err error
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, 800*time.Millisecond); err != nil {
+			return v, err
+		}
+		if v.Kind != kind {
+			v = e.knownView(400 * time.Millisecond) // not caught mid-redraw
+		}
+		if v.Kind != kind && v.Kind != was {
+			return v, nil // somewhere else: not a dropped press
+		}
+	}
+	return v, nil
 }
 
 // ReadMods reads the modulators of instrument number.
