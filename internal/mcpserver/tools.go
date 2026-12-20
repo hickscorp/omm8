@@ -115,8 +115,8 @@ func guarded(action func(*editor.Editor) (any, error)) func(*editor.Editor) (any
 type PhraseStep struct {
 	Row        string  `json:"row" jsonschema:"Step 0-F (hex)"`
 	Note       *string `json:"note,omitempty" jsonschema:"'C-4', 'D#5' (C4, D#-4 and flats such as Eb4 are read too), 'OFF' (note-off), '' to clear; omit to keep"`
-	Volume     *string `json:"volume,omitempty" jsonschema:"Hex 00-7F, '' to clear; omit to keep"`
-	Instrument *string `json:"instrument,omitempty" jsonschema:"Hex instrument number, '' to clear; omit to keep"`
+	Volume     *string `json:"volume,omitempty" jsonschema:"Hex 00-7F, '' to clear; omit to keep (a note written on an empty step gets the last volume used, as on the M8: pass '' to leave it empty)"`
+	Instrument *string `json:"instrument,omitempty" jsonschema:"Hex instrument number, '' to clear; omit to keep (a note written on an empty step gets the last instrument used, as on the M8: pass '' for a note that plays the track's current instrument)"`
 	FX1        *string `json:"fx1,omitempty" jsonschema:"Effect like 'ARP37' (command + hex value), '' to clear"`
 	FX2        *string `json:"fx2,omitempty" jsonschema:"Effect in slot 2, like fx1"`
 	FX3        *string `json:"fx3,omitempty" jsonschema:"Effect in slot 3, like fx1"`

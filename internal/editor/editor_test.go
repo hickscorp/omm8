@@ -990,3 +990,20 @@ func droppedInsert(t *testing.T, chord wire.Buttons) {
 		}
 	}
 }
+
+// A new note with instrument "" and volume "" keeps them empty: the M8 fills
+// both on note entry, and "" must clear what it filled (bug 47).
+func TestNewNoteWithoutInstrument(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("C-4"), Instrument: ptr("02")},
+		1: {Note: ptr("D-4"), Instrument: ptr(""), Volume: ptr("")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if s := r.m8.Phrases[0][1]; s.Note != 50 || s.Instrument != -1 || s.Volume != -1 {
+		t.Fatalf("phrase 00 row 1: %+v", s)
+	}
+}
