@@ -489,7 +489,7 @@ func (e *Editor) SetTable(number int, rows map[int]TableRow, exact bool) (view.V
 
 // Observe records the settled screen in the model, and returns it.
 func (e *Editor) Observe() (view.View, error) {
-	if _, err := e.conn.WaitContentQuiet(e.ctx, 50*time.Millisecond, time.Second); err != nil {
+	if _, err := e.conn.WaitContentQuiet(e.ctx, e.waits().Record.Quiet, e.waits().Record.Limit); err != nil {
 		return view.View{}, err
 	}
 	if e.obs != nil {

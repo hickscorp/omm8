@@ -29,6 +29,11 @@ type Waits struct {
 	// Prompt: the view settles after a prompt or a picker opened or
 	// closed.
 	Prompt Settle
+	// Record: the screen settles before the editor records it in the model
+	// (Editor.Observe), at the end of an action and after a read. During
+	// playback the M8 never stops drawing, so Limit is all it costs: keep
+	// it short.
+	Record Settle
 	// Observe is how long the view's text must be still before the
 	// observer reads it.
 	Observe time.Duration
@@ -106,6 +111,7 @@ var frameWaits = Waits{
 	Reread:     Settle{Quiet: 80 * time.Millisecond, Limit: 600 * time.Millisecond},
 	EditCell:   Settle{Quiet: 25 * time.Millisecond, Limit: 250 * time.Millisecond},
 	Prompt:     Settle{Quiet: 40 * time.Millisecond, Limit: 400 * time.Millisecond},
+	Record:     Settle{Quiet: 50 * time.Millisecond, Limit: 300 * time.Millisecond},
 	Observe:    80 * time.Millisecond,
 	OwnMoves:   500 * time.Millisecond,
 	Cursor:     Blink{Tries: 10, Gap: 8 * time.Millisecond},

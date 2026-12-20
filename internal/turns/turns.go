@@ -32,6 +32,7 @@ const (
 	UserIdle        = 4 * time.Second         // edit only after the user left the M8 alone this long
 	WaitForUser     = 6500 * time.Millisecond // how long to wait for that before BUSY
 	RestoreIfActive = 120 * time.Second       // put the cursor back if the user used the M8 lately
+	ConnectWatch    = time.Second             // after connecting, watch this long for the user before the first write
 )
 
 // Device is the M8 an action runs on, connected on demand.
@@ -163,9 +164,11 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 	}
 	if conn != t.conn {
 		// A new connection has no history of what the user did: count
-		// them as active, so the first write waits to see.
+		// them as active, so the first write watches the screen for
+		// ConnectWatch (a move then makes it wait for the user). Waiting
+		// the whole Idle made every session's first write take 4 s more.
 		t.conn = conn
-		t.model.PlayerPressed("unknown: omm8 just connected")
+		t.model.PlayerActiveAt("unknown: omm8 just connected", t.now().Add(-max(0, t.Idle-ConnectWatch)))
 	}
 	if !opt.Force {
 		if busy := t.userBusy(ctx); busy != "" {
@@ -285,15 +288,13 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 		if place != nil {
 			ed.Restore(*place)
 		}
-		if live {
+		ed.Observe() // the final screen, as omm8 left it
+		if now := t.model.UI().Live; live && (now == nil || !*now) {
 			// Writes leave live mode to edit the song; outside it a cue
 			// starts or stops playback instead of queueing.
+			ed.EnterLive()
 			ed.Observe()
-			if now := t.model.UI().Live; now == nil || !*now {
-				ed.EnterLive()
-			}
 		}
-		ed.Observe() // the final screen, as omm8 left it
 	}
 	return res
 }

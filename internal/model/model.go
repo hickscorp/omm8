@@ -765,6 +765,15 @@ func (m *Model) PlayerPressed(what string) {
 	m.userActive, m.userWhat = m.now(), what
 }
 
+// PlayerActiveAt records the player as active at a given time: a new
+// connection, which knows nothing of what the player did, dates its
+// "unknown" a little in the past (turns.ConnectWatch).
+func (m *Model) PlayerActiveAt(what string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.userActive, m.userWhat = at, what
+}
+
 // UI returns where the M8 is.
 func (m *Model) UI() UI {
 	m.mu.Lock()
