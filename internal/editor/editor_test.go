@@ -124,7 +124,7 @@ func TestSetSongAndChain(t *testing.T) {
 		t.Fatalf("song cells %d %d", r.m8.Song[0x12][2], r.m8.Song[0][0])
 	}
 	ed = r.editor()
-	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03"), Transpose: ptr("0C")}, 2: {Phrase: ptr("1F")}}, false); err != nil {
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03"), Transpose: ptr("0C")}, 2: {Phrase: ptr("1F")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}
 	c := r.m8.Chains[5]
@@ -133,7 +133,7 @@ func TestSetSongAndChain(t *testing.T) {
 	}
 	// exact clears what is not given.
 	ed = r.editor()
-	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, true); err != nil {
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, true, false); err != nil {
 		r.fail(t, ed, err)
 	}
 	if c := r.m8.Chains[5]; c[0].Transpose != 0 || c[2].Phrase != -1 {
@@ -224,7 +224,7 @@ func TestOutOfDateModel(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 	ed = r.editor()
-	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, false); err != nil {
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}
 	// Phrase 03 on screen: the song and the chains are off screen.
@@ -252,7 +252,7 @@ func TestOutOfDateModel(t *testing.T) {
 	}
 	// The chain, found in its new cell.
 	ed = r.editor()
-	if _, err := ed.SetChain(5, map[int]ChainRow{1: {Phrase: ptr("1A")}}, false); err != nil {
+	if _, err := ed.SetChain(5, map[int]ChainRow{1: {Phrase: ptr("1A")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}
 	if p := r.m8.Chains[5][1].Phrase; p != 0x1A {
@@ -624,7 +624,7 @@ func TestPhraseBelowTheScreen(t *testing.T) {
 	if n := r.m8.Phrases[0x15][2].Note; n != 38 {
 		t.Fatalf("phrase 15 row 2 note %d", n)
 	}
-	if _, err := ed.SetChain(9, map[int]ChainRow{4: {Phrase: ptr("16")}}, false); err != nil {
+	if _, err := ed.SetChain(9, map[int]ChainRow{4: {Phrase: ptr("16")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}
 }
@@ -780,9 +780,17 @@ func TestSharedChainSaysWhere(t *testing.T) {
 		m.Song[2][0], m.Song[5][3], m.Chains[7][0].Phrase = 7, 7, 3
 	})
 	ed := r.editor()
-	_, err := ed.SetChain(7, map[int]ChainRow{1: {Phrase: ptr("04")}}, false)
+	_, err := ed.SetChain(7, map[int]ChainRow{1: {Phrase: ptr("04")}}, false, false)
 	if err == nil || !strings.Contains(err.Error(), "in song row 02 track 1, song row 05 track 4") {
 		t.Fatalf("want the song cells named, got %v", err)
+	}
+	if _, err := ed.SetChain(7, map[int]ChainRow{1: {Phrase: ptr("04")}}, false, true); err != nil {
+		t.Fatalf("allow_shared: %v", err)
+	}
+	var got int
+	r.m8.Do(func(m *vm8.M8) { got = m.Chains[7][1].Phrase })
+	if got != 4 {
+		t.Fatalf("allow_shared: chain 07 row 1 phrase %02X", got)
 	}
 }
 

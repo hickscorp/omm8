@@ -267,7 +267,7 @@ func (e *Editor) emptyChain(chain int) error {
 			return err
 		}
 	}
-	_, err = e.SetChain(chain, nil, true)
+	_, err = e.SetChain(chain, nil, true, false)
 	return err
 }
 

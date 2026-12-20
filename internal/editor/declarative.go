@@ -362,8 +362,9 @@ func (e *Editor) usedAt(chain int) string {
 }
 
 // SetChain sets chain rows. exact: rows not given are emptied, fields not
-// given cleared.
-func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact bool) (view.View, error) {
+// given cleared. A chain used in several song cells is refused unless
+// allowShared.
+func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact, allowShared bool) (view.View, error) {
 	if err := CheckChainRows(rows); err != nil {
 		return e.View(), err
 	}
@@ -371,9 +372,9 @@ func (e *Editor) SetChain(chain int, rows map[int]ChainRow, exact bool) (view.Vi
 	if err != nil {
 		return v, err
 	}
-	if v.Shared {
+	if v.Shared && !allowShared {
 		return v, errorf("chain %02X is used elsewhere in the song (title mark %s%s): editing it changes every use; "+
-			"use another chain, or empty the song cells it shouldn't be in (m8_set_song)", chain, quote(v.Marks), e.usedAt(chain))
+			"allow_shared=true does that, or use another chain, or empty the song cells it shouldn't be in (m8_set_song)", chain, quote(v.Marks), e.usedAt(chain))
 	}
 	for r := range 16 {
 		want, given := rows[r]

@@ -627,15 +627,17 @@ per screen of song rows read.`,
 		})
 
 	type setChainIn struct {
-		Chain string      `json:"chain" jsonschema:"Chain number (hex)"`
-		Rows  []ChainStep `json:"rows"`
-		Exact bool        `json:"exact,omitempty"`
-		Force bool        `json:"force,omitempty"`
+		Chain       string      `json:"chain" jsonschema:"Chain number (hex)"`
+		Rows        []ChainStep `json:"rows"`
+		Exact       bool        `json:"exact,omitempty"`
+		AllowShared bool        `json:"allow_shared,omitempty"`
+		Force       bool        `json:"force,omitempty"`
 	}
 	tool(ts, "m8_set_chain", `Set the rows of chain `+"`chain`"+` (hex): phrase numbers and transposes.
 Idempotent. exact=true makes the chain exactly `+"`rows`"+` (other rows
 emptied). The chain must be in a song cell: omm8 looks where it saw it,
-then reads the song rows.`,
+then reads the song rows. A chain in several song cells is refused unless
+allow_shared, since the change applies to every use.`,
 		func(ctx context.Context, in setChainIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Rows == nil {
 				return failed("exact=true without rows would empty chain %s: pass rows: [] to empty it on purpose", in.Chain), nil
@@ -649,7 +651,7 @@ then reads the song rows.`,
 					}
 					rows[n] = editor.ChainRow{Phrase: r.Phrase, Transpose: r.Transpose}
 				}
-				_, err := ed.SetChain(must(hexArg(in.Chain, "chain")), rows, in.Exact)
+				_, err := ed.SetChain(must(hexArg(in.Chain, "chain")), rows, in.Exact, in.AllowShared)
 				return nil, err
 			}))
 		})

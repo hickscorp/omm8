@@ -92,7 +92,7 @@ func TestDevice(t *testing.T) {
 		if _, err := ed.SetPhrase(phrase, nil, true, false); err != nil {
 			return nil, err
 		}
-		if _, err := ed.SetChain(chain, nil, true); err != nil {
+		if _, err := ed.SetChain(chain, nil, true, false); err != nil {
 			return nil, err
 		}
 		return nil, nil2(ed.SetSong(map[editor.SongCell]*int{{Row: row, Track: 1}: nil}))
