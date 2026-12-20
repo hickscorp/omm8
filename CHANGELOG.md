@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_set_song`'s description and the README no longer say that a track empty on the starting row never plays: it plays the chains above it (heard on the M8), so a section in unused rows below the song plays with the song's other tracks.
 - After `m8_keyjazz`, `m8_state` no longer reports `playing` for the note the M8 keeps showing in the track display (it no longer sounds), and `m8_stop` presses nothing for it: it used to press PLAY, which started the song for a moment. A note the player auditions by hand still reads as playing.
 - A batch that ends early says when one of the steps it didn't run was an `m8_stop`: the song may still be playing.
 - Writing or emptying a phrase skips a step's volume and instrument when inserting or deleting its note already made them what was asked (the M8 fills or clears them with the note): emptying 16 steps took 10 s instead of 18-26 s on the M8.

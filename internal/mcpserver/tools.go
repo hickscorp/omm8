@@ -477,7 +477,9 @@ already hold the chain are not touched. Typing an existing chain number
 reuses that chain (same phrases); use m8_write_phrase to create new ones.
 Each track goes down the song on its own, and an empty cell is that
 track's loop point: it jumps back to the first row after the empty cell
-above. A track that is empty on the starting row never plays. To rest a
+above. A track that is empty on the starting row is not silent: it jumps
+back the same way and plays the chains above it, so a section played in
+unused rows below the song plays the song's other tracks too. To rest a
 track for a section, give it a chain of empty phrases (same length as
 the other chains in the row), not an empty cell.`,
 		func(ctx context.Context, in setSongIn) (*mcp.CallToolResult, error) {

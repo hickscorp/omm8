@@ -210,7 +210,9 @@ the DJ filter) with `m8_mixer`.
 - **Empty song cells are loop points, per track.** Each track walks the song
   on its own and jumps back at an empty cell. To rest a track, give it a
   chain of empty phrases as long as the other chains in the row. A track
-  empty on the starting row never plays.
+  empty on the starting row isn't silent: it jumps back too, and plays
+  the chains above it. Playing a section in unused rows below the song
+  plays the song's other tracks along with it.
 - **Short chains drift.** While the song plays, `m8_write_phrase` builds a
   new chain out of the way and puts it in its song cell once its phrase is
   written. A chain shorter than the others of its row still makes its
