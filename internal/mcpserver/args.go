@@ -89,6 +89,32 @@ func rowArg(value, what string) (int, error) {
 	return n, err
 }
 
+// rowRangeArg is a chain, phrase or table row (hex 0-F), or a range of them
+// such as "0-B", first to last: the rows in order.
+func rowRangeArg(value, what string) ([]int, error) {
+	first, last, isRange := strings.Cut(value, "-")
+	if !isRange {
+		n, err := rowArg(value, what)
+		return []int{n}, err
+	}
+	a, err := rowArg(first, what)
+	if err != nil {
+		return nil, err
+	}
+	b, err := rowArg(last, what)
+	if err != nil {
+		return nil, err
+	}
+	if b < a {
+		return nil, fmt.Errorf("%s range %s runs backwards", what, quote(value))
+	}
+	var rows []int
+	for n := a; n <= b; n++ {
+		rows = append(rows, n)
+	}
+	return rows, nil
+}
+
 // instrumentArg is an instrument number: hex 00-7F.
 func instrumentArg(value, what string) (int, error) {
 	n, err := hexArg(value, what)
@@ -129,7 +155,7 @@ func tracksArg(value string) (first, last int, err error) {
 type badArg struct{ error }
 
 // must returns n, or ends the guarded action with err.
-func must(n int, err error) int {
+func must[T any](n T, err error) T {
 	if err != nil {
 		panic(badArg{err})
 	}

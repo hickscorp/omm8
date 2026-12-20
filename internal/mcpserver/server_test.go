@@ -406,3 +406,29 @@ func TestCueEntersLiveMode(t *testing.T) {
 		t.Fatalf("not in live mode\n%s", m8.Text())
 	}
 }
+
+// A chain row range gives every row of it the same phrase and transpose
+// (bug 44: a 12-bar chain of one phrase was 12 rows typed by hand).
+func TestChainRowRange(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) { m.Song[0][0] = 5 })
+	out := call(t, cs, "m8_set_chain", map[string]any{"chain": "05",
+		"rows": []map[string]any{{"row": "0-3", "phrase": "22"}, {"row": "4", "phrase": "23", "transpose": "05"}}})
+	if !strings.HasPrefix(out, "ok") {
+		t.Fatalf("set chain: %s", out)
+	}
+	c := m8.Chains[5]
+	for r := range 4 {
+		if c[r].Phrase != 0x22 {
+			t.Fatalf("row %d phrase %X", r, c[r].Phrase)
+		}
+	}
+	if c[4].Phrase != 0x23 || c[4].Transpose != 5 || c[5].Phrase != -1 {
+		t.Fatalf("rows 4-5: %+v %+v", c[4], c[5])
+	}
+	out = call(t, cs, "m8_set_chain", map[string]any{"chain": "05", "rows": []map[string]any{{"row": "3-1", "phrase": "22"}}})
+	if !strings.Contains(out, "runs backwards") {
+		t.Fatalf("backwards range: %s", out)
+	}
+}

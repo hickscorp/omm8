@@ -44,7 +44,7 @@ type SongCell struct {
 
 // ChainStep is a chain row as agents give it.
 type ChainStep struct {
-	Row       string  `json:"row" jsonschema:"Chain row 0-F (hex)"`
+	Row       string  `json:"row" jsonschema:"Chain row 0-F (hex), or a range such as 0-B: every row of it gets the same phrase and transpose"`
 	Phrase    *string `json:"phrase,omitempty" jsonschema:"Phrase number (hex), '' to clear; omit to keep"`
 	Transpose *string `json:"transpose,omitempty" jsonschema:"Hex semitones for this phrase; omit to keep"`
 }
@@ -386,11 +386,12 @@ allow_shared, since the change applies to every use.`,
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				rows := map[int]editor.ChainRow{}
 				for _, r := range in.Rows {
-					n := must(rowArg(r.Row, "row"))
-					if _, dup := rows[n]; dup {
-						return nil, fmt.Errorf("row %X is given twice", n)
+					for _, n := range must(rowRangeArg(r.Row, "row")) {
+						if _, dup := rows[n]; dup {
+							return nil, fmt.Errorf("row %X is given twice", n)
+						}
+						rows[n] = editor.ChainRow{Phrase: r.Phrase, Transpose: r.Transpose}
 					}
-					rows[n] = editor.ChainRow{Phrase: r.Phrase, Transpose: r.Transpose}
 				}
 				_, err := ed.SetChain(must(hexArg(in.Chain, "chain")), rows, in.Exact, in.AllowShared)
 				return nil, err
