@@ -27,7 +27,7 @@ This page is for using omm8. To work on omm8 itself, see [DEVELOPMENT.md](DEVELO
 
 ## Install
 
-omm8 is a single binary for Linux, with no dependencies. From a release, download `SHA256SUMS` and the binary for your machine: `omm8-linux-amd64` (most PCs) or `omm8-linux-arm64` (such as a Raspberry Pi). Then:
+omm8 is a single binary for Linux, with no dependencies. From the [latest release](https://github.com/hickscorp/omm8/releases/latest), download `SHA256SUMS` and the binary for your machine: `omm8-linux-amd64` (most PCs) or `omm8-linux-arm64` (such as a Raspberry Pi). Then:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
