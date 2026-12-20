@@ -279,3 +279,22 @@ func TestUIRetriesItsAddress(t *testing.T) {
 		t.Errorf("logged %q, want the failure once and the address", logged)
 	}
 }
+
+// A UI address that can't be used is not tried again.
+func TestUIBadAddressIsNotRetried(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	done := make(chan struct{})
+	go func() {
+		s.serveUIRetrying(context.Background(), "127.0.0.1:99999", func(string, ...any) {})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("still trying a port that can't be")
+	}
+	if st := call(t, cs, "m8_state", nil); !strings.Contains(st, `"ui": "not served: listen tcp: address 99999: invalid port"`) {
+		t.Fatalf("m8_state: %s", st)
+	}
+}

@@ -219,3 +219,14 @@ func TestFailedPartKeepsTheReason(t *testing.T) {
 		t.Errorf("%d bytes: the failed step isn't clipped", len(got))
 	}
 }
+
+// A step's answer that quotes a step header isn't taken for a step.
+func TestFailedPartQuotedHeader(t *testing.T) {
+	answer := "FAILED: step 2 of 2 (m8_docs) answered FAILED\n" +
+		"-- step 1: m8_docs at 0 ms\nok\n-- step 9 of a recipe\nFAILED: not really\n" +
+		"-- step 2: m8_docs at 5 ms\nFAILED: no topic"
+	got := failedPart(answer)
+	if strings.Contains(got, "not really") || !strings.HasSuffix(got, "-- step 2: m8_docs at 5 ms\nFAILED: no topic") {
+		t.Errorf("failedPart:\n%s", got)
+	}
+}

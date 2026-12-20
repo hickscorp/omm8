@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -279,6 +280,12 @@ func (s *Server) serveUIRetrying(ctx context.Context, listen string, logf func(s
 			said = ""
 		})
 		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) { // a bad address: trying again won't help
+			why := fmt.Sprintf("not served: %v", err)
+			s.uiStatus.Store(&why)
+			logf("omm8: UI %s", why)
 			return
 		}
 		why := fmt.Sprintf("not served: %v; omm8 tries %s again every %v", err, listen, uiRetry)
