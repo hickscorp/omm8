@@ -117,3 +117,14 @@ jobs:
           release-notes-file: build/release-notes.md
           # A pre-release version (v1.0.0-rc.1) makes a pre-release, which "latest" skips.
           prerelease: ${{ contains(forge.ref_name, '-') }}
+
+      # The same release on GitHub, the public mirror: same files, same notes. It waits for the
+      # push mirror to bring the tag there. It needs the variable GH_REPO (owner/repo) and the
+      # secret GH_RELEASE_TOKEN; without them it says so and does nothing.
+      - name: Publish the release on GitHub
+        if: startsWith(forge.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ forge.ref_name }}
+          GH_REPO: ${{ vars.GH_REPO }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: tools/github-release.sh "$TAG" build/dist build/release-notes.md
