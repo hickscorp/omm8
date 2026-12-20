@@ -164,6 +164,10 @@ type UI struct {
 	Prompt  *string
 	Message string
 	Seen    time.Time
+	// Live tells whether the last song view seen was in live mode (titled
+	// LIVE): nil until a song view is seen. Live mode lasts while other
+	// views show, until SHIFT+LEFT in the song view ends it.
+	Live *bool
 }
 
 // Model is the project as omm8 has seen it. It is safe for concurrent use.
@@ -465,6 +469,10 @@ func (m *Model) updateUI(v view.View, now time.Time) {
 	ui.NowPlaying = map[int]string{}
 	maps.Copy(ui.NowPlaying, v.NowPlaying)
 	ui.PlayRow, ui.Prompt, ui.Message, ui.Seen = v.PlayRow, v.Prompt, v.Message, now
+	if v.Kind == "song" || v.Kind == "live" {
+		live := v.Kind == "live"
+		ui.Live = &live
+	}
 	if v.Prompt == nil { // a prompt hides the track display
 		// A held note stops being held once the track shows another one,
 		// or playback starts (see HoldNotes).

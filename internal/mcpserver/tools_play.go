@@ -14,6 +14,7 @@ import (
 	"omm8/internal/editor"
 	"omm8/internal/midi"
 	"omm8/internal/model"
+	"omm8/internal/turns"
 )
 
 // Playback, and MIDI: live moves that never need the cursor.
@@ -111,13 +112,16 @@ the background (a new sweep on the same CC replaces it).`,
 		})
 
 	type midiCueIn struct {
-		SongRow string `json:"song_row" jsonschema:"Song row 00-7F (hex)"`
-		Channel *int   `json:"channel,omitempty" jsonschema:"SONGROW CUE CH, default 11"`
+		SongRow   string `json:"song_row" jsonschema:"Song row 00-7F (hex)"`
+		Channel   *int   `json:"channel,omitempty" jsonschema:"SONGROW CUE CH, default 11"`
+		EnterLive *bool  `json:"enter_live,omitempty" jsonschema:"Enter live mode first when the M8 isn't in it (default true)"`
+		Force     bool   `json:"force,omitempty" jsonschema:"Enter live mode even if the user is using the M8"`
 	}
 	tool(ts, "m8_midi_cue", `Cue a song row by MIDI (note number = row; the M8's SONGROW CUE CH,
 11 by default). In live mode the row starts at the next quantize point
-(LIVE QUANTIZ in the project view); this also starts playback. Use in live
-mode (m8_press 'shift+left' in the song view toggles it).`,
+(LIVE QUANTIZ in the project view); this also starts playback. Outside live mode a cue
+starts or stops playback instead, so omm8 puts the M8 in live mode first
+(the song view; m8_state says live), unless enter_live=false.`,
 		func(ctx context.Context, in midiCueIn) (*mcp.CallToolResult, error) {
 			row, err := hexArg(in.SongRow, "song_row")
 			if err != nil {
@@ -129,6 +133,18 @@ mode (m8_press 'shift+left' in the song view toggles it).`,
 			ch := or(in.Channel, 11)
 			if bad := outOfRange("channel", ch, 1, 16); bad != nil {
 				return bad, nil
+			}
+			entered := false
+			if live := s.model.UI().Live; (live == nil || !*live) && (in.EnterLive == nil || *in.EnterLive) {
+				no := false
+				res := s.turns.Do(ctx, turns.Options{Force: in.Force, Restore: &no}, func(ed *editor.Editor) (any, error) {
+					_, err := ed.EnterLive()
+					return nil, err
+				})
+				if res.Status != turns.OK {
+					return text("not cued: live mode is needed for a cue to wait for the quantize point. " + res.Text()), nil
+				}
+				entered = true
 			}
 			out, err := s.midiOut()
 			if err != nil {
@@ -143,6 +159,9 @@ mode (m8_press 'shift+left' in the song view toggles it).`,
 			}
 			if err := out.NoteOff(ch, row); err != nil {
 				return nil, err
+			}
+			if entered {
+				return text(fmt.Sprintf("ok: entered live mode, then cued song row %02X", row)), nil
 			}
 			return text(fmt.Sprintf("ok: cued song row %02X", row)), nil
 		})

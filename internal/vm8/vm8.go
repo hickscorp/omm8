@@ -97,6 +97,9 @@ type M8 struct {
 	// PlayRows has tracks play (track 1-8 -> song row): the song view draws a
 	// play marker left of that cell. The rows don't advance.
 	PlayRows map[int]int
+	// Live is live mode: the song view is titled LIVE, and SHIFT+LEFT there
+	// toggles it. It lasts while other views show, as on the M8.
+	Live bool
 	// Preview is a note the track display shows for a track (1-8) that does
 	// not play, as keyjazz or a MIDI note would. Stopping playback clears
 	// it, as on the M8 (fw 6.6.5).
@@ -443,6 +446,8 @@ func (m *M8) navigate(dir wire.Buttons) {
 		if p := m.Chains[m.chain][m.chainRow].Phrase; p != empty {
 			m.kind, m.phrase = "phrase", p
 		}
+	case dir == wire.Left && m.kind == "song":
+		m.Live = !m.Live
 	case dir == wire.Left && m.kind == "chain":
 		m.kind = "song"
 	case dir == wire.Left && m.kind == "phrase":
@@ -709,6 +714,9 @@ func (m *M8) screen() [][]cell {
 	switch kind {
 	case "song":
 		title = "SONG"
+		if m.Live {
+			title = "LIVE (SHIFT+LEFT TO EXIT)"
+		}
 		curRow, curCol, curW = m.drawSong(put)
 	case "chain":
 		title = fmt.Sprintf("CHAIN %02X%s", m.chain, m.mark(m.chainUses(m.chain)))

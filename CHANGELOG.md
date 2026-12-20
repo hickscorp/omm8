@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Writes leave the M8 in live mode when they found it there: they leave it to edit the song, and put it back only when they put the player's cursor back, so after two idle minutes a write left the song view plain, and the next cue stopped playback. `m8_state` says `live`, and `m8_midi_cue` enters live mode before cueing (`enter_live: false` not to), since outside it a cue starts or stops playback.
+- A write that puts a chain on a track that isn't playing, while the song plays, says so in its receipt: the track starts at the next restart or cue.
 - A phrase repeated within one chain (a blues chain) is written without `allow_shared` when the chains omm8 has read explain its shared mark, with a note in the answer. A phrase used elsewhere is still refused, and the refusal lists the chain rows omm8 has seen it in.
 - The phrase step schema says that a note written on an empty step gets the last instrument and volume used, as on the M8, and that `instrument: ""` or `volume: ""` leaves them empty: "omit to keep" read as if an omitted instrument stayed empty.
 - A write whose cell doesn't change after EDIT waits for the cell to be drawn, then presses again (twice at most), before stopping with "someone else edited it": during playback a late redraw or a dropped press stopped new chains and note-offs, and `m8_state` then blamed the player (`took the cursor during a write`) although nobody touched the M8. The receipt notes the repeated press.

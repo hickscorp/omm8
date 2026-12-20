@@ -152,7 +152,7 @@ func (s *Server) state(reader string) string {
 	}
 	s.mu.Unlock()
 	state := map[string]any{
-		"view": ui.Kind, "number": number,
+		"view": ui.Kind, "number": number, "live": ui.Live,
 		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
 		"playing":           isPlaying,
 		"playing_tracks":    playing,

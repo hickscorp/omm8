@@ -90,8 +90,11 @@ type Editor struct {
 	// Log is every chord pressed, in order.
 	Log []string
 
-	receipts    []*Receipt
-	receiptIdx  map[model.Key]int
+	receipts   []*Receipt
+	receiptIdx map[model.Key]int
+	// stillTracks are the tracks the song view showed with no play marker
+	// while other tracks had one, when omm8 wrote their song cells.
+	stillTracks map[int]bool
 	at          *view.Position // where the editor last put the cursor
 	lastEditTap time.Time      // last lone EDIT
 	lastEditAny time.Time      // last chord with EDIT
@@ -109,6 +112,7 @@ func (e *Editor) layout() *profile.Layout { return &e.prof.Firmware.Layout }
 func (e *Editor) Receipts() []Receipt {
 	var out []Receipt
 	for _, r := range e.receipts {
+		r := e.silentNote(r)
 		if r.Before != r.After || len(r.Notes) > 0 {
 			out = append(out, *r)
 		}
@@ -485,6 +489,12 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	if e.model != nil {
 		e.model.Wrote(key, after)
 	}
+	if key.Kind == model.Song && len(v.PlayingTracks) > 0 && !slices.Contains(v.PlayingTracks, key.Track) {
+		if e.stillTracks == nil {
+			e.stillTracks = map[int]bool{}
+		}
+		e.stillTracks[key.Track] = true
+	}
 	r := e.receiptFor(key, before)
 	r.After = after
 	if confirmed {
@@ -636,4 +646,20 @@ func cursorValue(v view.View) string {
 		return ""
 	}
 	return strings.TrimSpace(*v.CursorText)
+}
+
+// silentNote returns r with a note when it put a chain in an empty song
+// cell of a track that wasn't playing while the song played: on the M8 a
+// track empty on the row playback started from stays silent until the next
+// restart or cue (bug 46). r itself is left alone.
+func (e *Editor) silentNote(r *Receipt) *Receipt {
+	var row, track int
+	if n, _ := fmt.Sscanf(r.Cell, "song row %X track %d", &row, &track); n != 2 || !e.stillTracks[track] ||
+		strings.Trim(r.Before, "-") != "" || strings.Trim(r.After, "-") == "" {
+		return r
+	}
+	c := *r
+	c.Notes = append(slices.Clone(r.Notes), fmt.Sprintf("track %d isn't playing: it starts at the next restart "+
+		"(m8_play) or cue (m8_midi_cue in live mode, at the next quantize point)", track))
+	return &c
 }

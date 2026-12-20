@@ -250,6 +250,7 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 		t.model.EndAction(observer.OwnMovesGrace)
 		end()
 	}()
+	wasLive := t.model.UI().Live
 	var place *view.Position
 	if restore || onFailure {
 		p := ed.Where()
@@ -275,8 +276,22 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 		res.Status, res.Reason = Failed, err.Error()
 	}
 	if ctx.Err() == nil {
+		live := wasLive != nil && *wasLive && res.Status != Stopped
+		if live && place != nil && place.Kind != "song" && place.Kind != "live" {
+			// Going back to a chain or phrase passes through the song view,
+			// which leaves live mode: live mode matters more (bug 45).
+			place = nil
+		}
 		if place != nil {
 			ed.Restore(*place)
+		}
+		if live {
+			// Writes leave live mode to edit the song; outside it a cue
+			// starts or stops playback instead of queueing.
+			ed.Observe()
+			if now := t.model.UI().Live; now == nil || !*now {
+				ed.EnterLive()
+			}
 		}
 		ed.Observe() // the final screen, as omm8 left it
 	}

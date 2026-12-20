@@ -53,7 +53,9 @@ table view play_row, its playing row; track_notes, the track display:
 a keyjazz note stays shown there after it ends, until playback starts or
 stops; playing leaves out such a note m8_keyjazz played, but a note the
 user auditioned, with no playing_tracks or play_row, reads as playing),
-an open prompt, whether the user is using the M8,
+an open prompt, live (whether the M8 is in live mode, as the song view
+last showed it: null until omm8 sees the song view), whether the user is
+using the M8,
 the cells the user changed since the last m8_state call (one change per
 cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its

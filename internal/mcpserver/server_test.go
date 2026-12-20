@@ -358,3 +358,51 @@ func TestSongLengths(t *testing.T) {
 		t.Errorf("uneven_rows: %s", out)
 	}
 }
+
+// A write that has to leave live mode to edit the song puts it back (bug
+// 45), m8_state says so, and a chain put on a track that isn't playing
+// says it stays silent until a restart or cue (bug 46).
+func TestWriteKeepsLiveMode(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	s.turns.Recent = 0 // the player is away: the cursor is not put back
+	m8.Do(func(m *vm8.M8) {
+		m.Live = true
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	time.Sleep(300 * time.Millisecond)
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"live": true`) {
+		t.Fatalf("state: %s", out)
+	}
+	out := call(t, cs, "m8_write_phrase", map[string]any{
+		"track": 2, "song_row": "00", "chain_row": "0",
+		"steps": []map[string]any{{"row": "0", "note": "E-4"}},
+	})
+	if !strings.Contains(out, "track 2 isn't playing") || strings.Count(out, "isn't playing") != 1 {
+		t.Fatalf("write: %s", out)
+	}
+	live := false
+	m8.Do(func(m *vm8.M8) { live = m.Live })
+	if !live {
+		t.Fatalf("live mode was left\n%s", m8.Text())
+	}
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"live": true`) {
+		t.Fatalf("state: %s", out)
+	}
+}
+
+// m8_midi_cue puts the M8 in live mode before cueing: outside it a cue
+// starts or stops playback (bug 45).
+func TestCueEntersLiveMode(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	time.Sleep(300 * time.Millisecond)
+	// The test has no MIDI port: the cue itself fails, after live mode.
+	cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "m8_midi_cue", Arguments: map[string]any{"song_row": "00"}})
+	live := false
+	m8.Do(func(m *vm8.M8) { live = m.Live })
+	if !live {
+		t.Fatalf("not in live mode\n%s", m8.Text())
+	}
+}

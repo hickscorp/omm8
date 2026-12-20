@@ -601,8 +601,8 @@ func (e *Editor) Restore(p view.Position) {
 				return
 			}
 		}
-		if p.Kind == "live" { // live mode is the song view, entered with shift+left
-			e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 500*time.Millisecond)
+		if p.Kind == "live" {
+			e.EnterLive()
 		}
 		return
 	// Only where omm8 saw it or on screen: reading the whole song to put
@@ -654,4 +654,31 @@ func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
 		return v, nil, errorf("could not open %s (%s)", name, v.Summary())
 	}
 	return v, &song, nil
+}
+
+// EnterLive puts the M8 in live mode, in the song view: SHIFT+LEFT there
+// toggles it. Writes leave live mode to edit the song (Home), and the
+// player's cues need it back (bug 45). Presses get dropped during
+// playback, so it tries three times.
+func (e *Editor) EnterLive() (view.View, error) {
+	v := e.knownView(400 * time.Millisecond)
+	if v.Kind == "live" {
+		return v, nil
+	}
+	v, err := e.GotoView("song")
+	if err != nil {
+		return v, err
+	}
+	for range 3 {
+		if v, err = e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 600*time.Millisecond); err != nil {
+			return v, err
+		}
+		if v.Kind == "live" {
+			return v, nil
+		}
+		if v.Kind != "song" {
+			break
+		}
+	}
+	return v, errorf("could not enter live mode (at %s)", v.Summary())
 }
