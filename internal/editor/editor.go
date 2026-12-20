@@ -410,7 +410,9 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		switch problem := chk(before, after); problem {
 		case "":
 		case "dropped":
-			r.Notes = append(r.Notes, "a press was dropped and repeated")
+			if retried == 0 {
+				r.Notes = append(r.Notes, "a press was dropped and repeated")
+			}
 		default:
 			return w, &Interference{fmt.Sprintf("%s: %s while omm8 was %s: someone else edited it; stopped",
 				key.Name(), problem, doing)}
