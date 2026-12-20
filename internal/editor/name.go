@@ -165,10 +165,10 @@ func (f nameField) moveTo(i int) error {
 // shown is the name as drawn. The view under the character picker is
 // redrawn once it closes, so it waits, up to a second, for the whole name.
 func (f nameField) shown() string {
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(f.e.waits().Picker)
 	s := f.e.params()[f.label].Value
 	for len(s) != f.width && time.Now().Before(deadline) {
-		if sleep(f.e.ctx, 20*time.Millisecond) != nil {
+		if sleep(f.e.ctx, f.e.waits().Poll) != nil {
 			break
 		}
 		s = f.e.params()[f.label].Value
@@ -204,7 +204,7 @@ func (e *Editor) typeChar(c byte) error {
 	if err := e.holdEdit("the character picker"); err != nil {
 		return err
 	}
-	if p := e.waitFor(func(w view.View) bool { return w.Kind == "charpicker" }, time.Second); p.Kind != "charpicker" {
+	if p := e.waitFor(func(w view.View) bool { return w.Kind == "charpicker" }, e.waits().Picker); p.Kind != "charpicker" {
 		_ = e.releaseEdit()
 		return errorf("the character picker did not open (%s)", p.Summary())
 	}
@@ -212,7 +212,7 @@ func (e *Editor) typeChar(c byte) error {
 	if rerr := e.releaseEdit(); err == nil {
 		err = rerr
 	}
-	if w := e.waitFor(func(w view.View) bool { return w.Kind != "charpicker" }, time.Second); w.Kind == "charpicker" && err == nil {
+	if w := e.waitFor(func(w view.View) bool { return w.Kind != "charpicker" }, e.waits().Picker); w.Kind == "charpicker" && err == nil {
 		err = errorf("the character picker stayed open after EDIT was let go")
 	}
 	if qerr := e.settle(); qerr != nil && err == nil {
@@ -232,11 +232,11 @@ func (e *Editor) pickChar(cp profile.CharPicker, tr, tc int) error {
 		// The cursor can be caught between two draws: wait for it.
 		var here place
 		ok := false
-		for deadline := time.Now().Add(400 * time.Millisecond); ; {
+		for deadline := time.Now().Add(e.waits().Known); ; {
 			if here, ok = e.cursorAny(); ok || time.Now().After(deadline) {
 				break
 			}
-			if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+			if err := sleep(e.ctx, e.waits().Poll); err != nil {
 				return err
 			}
 		}

@@ -268,9 +268,9 @@ func (e *Editor) stepDrawn(v view.View, filled bool) view.View {
 		}
 		return true
 	}
-	deadline := time.Now().Add(300 * time.Millisecond)
+	deadline := time.Now().Add(e.waits().Cell)
 	for !done(v) && time.Now().Before(deadline) {
-		if sleep(e.ctx, 15*time.Millisecond) != nil {
+		if sleep(e.ctx, e.waits().Poll) != nil {
 			break
 		}
 		v = e.View()
@@ -417,7 +417,7 @@ func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.Vie
 			if v, err = e.editPress("edit+"+dir, doing, nil); err != nil {
 				return v, seen, false, err
 			}
-			v = e.waitFor(func(view.View) bool { return shown() != text }, 300*time.Millisecond)
+			v = e.waitFor(func(view.View) bool { return shown() != text }, e.waits().Cell)
 			if shown() == text {
 				break // the end of the list this way
 			}

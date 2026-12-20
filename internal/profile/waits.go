@@ -47,6 +47,57 @@ type Waits struct {
 	Poll time.Duration
 	// MapCC paces the CCs that map a parameter to MIDI (OPTION held).
 	MapCC MapCC
+	// Known: a screen caught between two views reads as no view; it is
+	// read again for up to Known.
+	Known time.Duration
+	// Moved: after a chord that moves to another view or number (SHIFT
+	// or OPTION and a direction), the new one shows within Moved.
+	Moved time.Duration
+	// SubView: a view opened from an instrument (its modulators) shows
+	// within SubView.
+	SubView time.Duration
+	// Live: SHIFT+LEFT in the song view shows live mode within Live.
+	Live time.Duration
+	// Closed: OPTION closes a prompt within Closed.
+	Closed time.Duration
+	// Confirmed: EDIT on the OK of a prompt closes it within Confirmed.
+	Confirmed time.Duration
+	// Picker: a picker (effect commands, characters) opens or closes
+	// within Picker, and the name under a character picker is redrawn
+	// within it once the picker closed.
+	Picker time.Duration
+	// Picked: the value the effect picker moved to shows within Picked.
+	Picked time.Duration
+	// PickerBack bounds the walk back out of a picker left open, which
+	// runs even when the call was cancelled.
+	PickerBack time.Duration
+	// Cell: a cell an edit changed, or the volume and instrument a note
+	// brings, show their new values within Cell.
+	Cell time.Duration
+	// LateCell: a cell that still shows its old value after an EDIT chord
+	// is waited for this long before the press is taken as dropped.
+	LateCell time.Duration
+	// Play: a stop shows within about 0.1 s of PLAY, but PLAY toggles: a
+	// second press must wait well past it, Play.
+	Play time.Duration
+	// PlayStart: the play markers show within PlayStart of PLAY on a
+	// stopped song.
+	PlayStart time.Duration
+	// Copied: the song view's selection shows copied (OPTION) within
+	// Copied.
+	Copied time.Duration
+	// SaveOpen: the save view shows within SaveOpen; Saved: saving, and
+	// the prompts it opens, end within Saved.
+	SaveOpen, Saved time.Duration
+	// NewPrompt: PROJECT > NEW opens its prompt within NewPrompt;
+	// NewDone: the new project is ready within NewDone.
+	NewPrompt, NewDone time.Duration
+	// MapMessage: the MIDIMAP message shows within MapMessage of a CC
+	// mapped; MapSettle: the screen settles before a CC is checked;
+	// MapFollow: a mapped parameter follows a CC within MapFollow.
+	MapMessage time.Duration
+	MapSettle  Settle
+	MapFollow  time.Duration
 }
 
 // Settle is a wait for the screen to be still: no text drawn for Quiet,
@@ -117,4 +168,25 @@ var frameWaits = Waits{
 	Cursor:     Blink{Tries: 10, Gap: 8 * time.Millisecond},
 	Poll:       15 * time.Millisecond,
 	MapCC:      MapCC{Before: 150 * time.Millisecond, Between: 100 * time.Millisecond, After: 150 * time.Millisecond},
+	Known:      400 * time.Millisecond,
+	Moved:      500 * time.Millisecond,
+	SubView:    800 * time.Millisecond,
+	Live:       600 * time.Millisecond,
+	Closed:     600 * time.Millisecond,
+	Confirmed:  1500 * time.Millisecond,
+	Picker:     time.Second,
+	Picked:     600 * time.Millisecond,
+	PickerBack: 5 * time.Second,
+	Cell:       300 * time.Millisecond,
+	LateCell:   400 * time.Millisecond,
+	Play:       1500 * time.Millisecond,
+	PlayStart:  800 * time.Millisecond,
+	Copied:     500 * time.Millisecond,
+	SaveOpen:   2 * time.Second,
+	Saved:      10 * time.Second,
+	NewPrompt:  time.Second,
+	NewDone:    3 * time.Second,
+	MapMessage: time.Second,
+	MapSettle:  Settle{Quiet: 50 * time.Millisecond, Limit: 500 * time.Millisecond},
+	MapFollow:  500 * time.Millisecond,
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"omm8/internal/model"
 	"omm8/internal/view"
@@ -89,7 +88,7 @@ func (e *Editor) pickWithEditHeld(key model.Key, before, target string) (opened,
 	if err := e.heldPress(wire.Up, 1); err != nil {
 		return false, false, err
 	}
-	if p := e.waitFor(func(w view.View) bool { return w.Kind == "picker" }, time.Second); p.Kind != "picker" {
+	if p := e.waitFor(func(w view.View) bool { return w.Kind == "picker" }, e.waits().Picker); p.Kind != "picker" {
 		return false, false, errorf("the effect picker did not open on %s (%s)", key.Name(), p.Summary())
 	}
 	found, err = e.pickerFind(target)
@@ -113,7 +112,7 @@ func (e *Editor) pickWithEditHeld(key model.Key, before, target string) (opened,
 // to be drawn again, and returns that view; v is the view the picker was
 // opened from. chose tells whether the picker chose target.
 func (e *Editor) pickerClosed(v view.View, target string, chose bool) view.View {
-	w := e.waitFor(func(w view.View) bool { return w.Kind != "picker" }, time.Second)
+	w := e.waitFor(func(w view.View) bool { return w.Kind != "picker" }, e.waits().Picker)
 	// The view under the picker is redrawn once it closes, and a read in
 	// between can catch the cursor or its cell half drawn ('A N' for DEL,
 	// during playback): wait for the cell omm8 expects, then for the text
@@ -127,7 +126,7 @@ func (e *Editor) pickerClosed(v view.View, target string, chose bool) view.View 
 	if want(w) {
 		return w
 	}
-	if w = e.waitFor(want, 600*time.Millisecond); !want(w) && e.settle() == nil {
+	if w = e.waitFor(want, e.waits().Picked); !want(w) && e.settle() == nil {
 		w = e.View()
 	}
 	return w
@@ -143,7 +142,7 @@ func (e *Editor) pickerBack(command string) (bool, error) {
 	ctx := e.ctx
 	defer func() { e.ctx = ctx }()
 	var cancel context.CancelFunc
-	e.ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	e.ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), e.waits().PickerBack)
 	defer cancel()
 	if p := e.View(); p.Kind != "picker" {
 		return false, nil

@@ -174,7 +174,7 @@ func (e *Editor) knownView(wait time.Duration) view.View {
 	deadline := time.Now().Add(wait)
 	v := e.View()
 	for v.Kind == "unknown" && time.Now().Before(deadline) {
-		if sleep(e.ctx, 20*time.Millisecond) != nil {
+		if sleep(e.ctx, e.waits().Poll) != nil {
 			break
 		}
 		v = e.View()
@@ -453,7 +453,7 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		cell := v.Position()
 		w = e.waitFor(func(u view.View) bool {
 			return u.Position() != cell || cursorValue(u) != before
-		}, 400*time.Millisecond)
+		}, e.waits().LateCell)
 		if w.Position() != cell {
 			return w, leftCell(key, doing, w)
 		}
@@ -589,7 +589,7 @@ func (e *Editor) confirmLoss(w view.View) (view.View, bool) {
 	if err := e.pressUnchecked(wire.Edit); err != nil {
 		return e.View(), false
 	}
-	w = e.waitFor(func(v view.View) bool { return v.Prompt == nil }, 1500*time.Millisecond)
+	w = e.waitFor(func(v view.View) bool { return v.Prompt == nil }, e.waits().Confirmed)
 	return w, w.Prompt == nil
 }
 
@@ -611,7 +611,7 @@ func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 	// The first OPTION is sometimes missed while the prompt is drawn: a few
 	// tries, as Home does.
 	for range 3 {
-		v, err := e.pressUntil("option", func(v view.View) bool { return v.Prompt == nil }, 600*time.Millisecond)
+		v, err := e.pressUntil("option", func(v view.View) bool { return v.Prompt == nil }, e.waits().Closed)
 		if err != nil {
 			break
 		}

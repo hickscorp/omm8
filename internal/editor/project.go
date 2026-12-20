@@ -211,9 +211,9 @@ func (e *Editor) NewProject() (view.View, error) {
 	if err := e.pressUnchecked(wire.Edit); err != nil {
 		return view.View{}, err
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(e.waits().NewPrompt)
 	for time.Now().Before(deadline) && !e.promptOpen() {
-		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+		if err := sleep(e.ctx, e.waits().Poll); err != nil {
 			return view.View{}, err
 		}
 	}
@@ -224,9 +224,9 @@ func (e *Editor) NewProject() (view.View, error) {
 	if err := e.pressUnchecked(wire.Edit); err != nil {
 		return v, err
 	}
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(e.waits().NewDone)
 	for time.Now().Before(deadline) && e.promptOpen() {
-		if err := sleep(e.ctx, 50*time.Millisecond); err != nil {
+		if err := sleep(e.ctx, e.waits().Poll); err != nil {
 			return v, err
 		}
 	}

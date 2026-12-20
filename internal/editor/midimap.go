@@ -48,7 +48,7 @@ func (e *Editor) MIDIMap(midi CCSender, instrument int, label string, cc, channe
 	if releaseErr != nil {
 		return "", releaseErr
 	}
-	w := e.waitFor(func(w view.View) bool { return strings.Contains(w.Message, "MIDIMAP") }, time.Second)
+	w := e.waitFor(func(w view.View) bool { return strings.Contains(w.Message, "MIDIMAP") }, e.waits().MapMessage)
 	if strings.Contains(w.Message, "MIDIMAP") {
 		return w.Message, nil
 	}
@@ -72,7 +72,7 @@ func (e *Editor) followsCC(midi CCSender, channel, cc, level int, key model.Key)
 	shown := func() string { return cursorValue(e.View()) }
 	// Start from a settled screen: a redraw still on its way would look like
 	// the parameter following.
-	if _, err := e.conn.WaitContentQuiet(e.ctx, 50*time.Millisecond, 500*time.Millisecond); err != nil {
+	if _, err := e.conn.WaitContentQuiet(e.ctx, e.waits().MapSettle.Quiet, e.waits().MapSettle.Limit); err != nil {
 		return false, err
 	}
 	before := shown()
@@ -86,9 +86,9 @@ func (e *Editor) followsCC(midi CCSender, channel, cc, level int, key model.Key)
 	if err := midi.CC(channel, cc, nudged); err != nil {
 		return false, err
 	}
-	deadline := time.Now().Add(500 * time.Millisecond)
+	deadline := time.Now().Add(e.waits().MapFollow)
 	for shown() == before && time.Now().Before(deadline) {
-		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+		if err := sleep(e.ctx, e.waits().Poll); err != nil {
 			return false, err
 		}
 	}

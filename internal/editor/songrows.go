@@ -3,7 +3,6 @@ package editor
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"omm8/internal/model"
 	"omm8/internal/view"
@@ -139,7 +138,7 @@ func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
 			v.CursorColumn != nil && *v.CursorColumn == wantCol
 	}
 	// The cursor shows again a moment after the copy.
-	waitCopied := func() view.View { return e.waitFor(copied, 500*time.Millisecond) }
+	waitCopied := func() view.View { return e.waitFor(copied, e.waits().Copied) }
 	if v = waitCopied(); !copied(v) {
 		// OPTION dropped leaves the selection open (the cursor shows on
 		// its moving end when that cell is empty): OPTION again copies and

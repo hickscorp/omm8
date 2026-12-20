@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"omm8/internal/view"
 )
@@ -49,11 +48,11 @@ func (e *Editor) hopTo(chord, kind string) (view.View, error) {
 		}
 		was := v.Kind
 		var err error
-		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, 800*time.Millisecond); err != nil {
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, e.waits().SubView); err != nil {
 			return v, err
 		}
 		if v.Kind != kind {
-			v = e.knownView(400 * time.Millisecond) // not caught mid-redraw
+			v = e.knownView(e.waits().Known) // not caught mid-redraw
 		}
 		if v.Kind != kind && v.Kind != was {
 			return v, nil // somewhere else: not a dropped press

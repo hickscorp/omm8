@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"omm8/internal/profile"
 	"omm8/internal/raster"
@@ -22,14 +21,14 @@ func (e *Editor) onMainRow(kind string) bool { return slices.Contains(e.mainRow(
 // from the views above or below the main row (found in the view map) or
 // out of sub-views (OPTION).
 func (e *Editor) Home() (view.View, error) {
-	v := e.knownView(400 * time.Millisecond)
+	v := e.knownView(e.waits().Known)
 	var err error
 	// Each pass takes one step back; eight are more than the deepest view
 	// needs, and a prompt or a dropped press costs a pass.
 	for range 8 {
 		if v.Prompt != nil {
 			was := *v.Prompt
-			if v, err = e.pressUntil("option", func(w view.View) bool { return w.Prompt == nil }, 600*time.Millisecond); err != nil {
+			if v, err = e.pressUntil("option", func(w view.View) bool { return w.Prompt == nil }, e.waits().Closed); err != nil {
 				return v, err
 			}
 			if v.Prompt != nil && *v.Prompt == was {
@@ -55,7 +54,7 @@ func (e *Editor) Home() (view.View, error) {
 		v, err = e.pressUntil(chord, func(w view.View) bool {
 			p := w.Position()
 			return (p.Kind != was.Kind || p.Number != was.Number) && w.Kind != "unknown" || w.Prompt != nil
-		}, 500*time.Millisecond)
+		}, e.waits().Moved)
 		if err != nil {
 			return v, err
 		}
@@ -96,11 +95,11 @@ func (e *Editor) GotoView(kind string) (view.View, error) {
 		if d > 0 {
 			chord = "shift+right"
 		}
-		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind != was && w.Kind != "unknown" }, 500*time.Millisecond); err != nil {
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind != was && w.Kind != "unknown" }, e.waits().Moved); err != nil {
 			return v, err
 		}
 		if v.Kind == was {
-			v = e.knownView(400 * time.Millisecond)
+			v = e.knownView(e.waits().Known)
 		}
 		if v.Message != "" && v.Kind == was && d > 0 {
 			return v, errorf("cannot enter %s: %s", row[slices.Index(row, was)+1], v.Message)
@@ -364,7 +363,7 @@ func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
 		was := *v.Number
 		moved := false
 		for range 2 { // presses are sometimes dropped during playback
-			if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Number == nil || *w.Number != was }, 500*time.Millisecond); err != nil {
+			if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Number == nil || *w.Number != was }, e.waits().Moved); err != nil {
 				return v, err
 			}
 			if v.Number == nil || *v.Number != was {
@@ -570,7 +569,7 @@ func (e *Editor) gotoProjectItem(label, item string) (view.View, error) {
 }
 
 // Where is the cursor's place, to put it back later.
-func (e *Editor) Where() view.Position { return e.knownView(400 * time.Millisecond).Position() }
+func (e *Editor) Where() view.Position { return e.knownView(e.waits().Known).Position() }
 
 // Restore puts the cursor back where the user had it. It is best effort:
 // when a step fails it gives up quietly, since the action already finished
@@ -633,7 +632,7 @@ func (e *Editor) Restore(p view.Position) {
 // already: the mixer's track row is the song view's track column, which
 // SetMixer puts back.
 func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
-	v := e.knownView(400 * time.Millisecond)
+	v := e.knownView(e.waits().Known)
 	if v.Kind == kind {
 		return v, nil, nil
 	}
@@ -647,7 +646,7 @@ func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
 	}
 	song := v.Position()
 	e.at = nil
-	if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, 500*time.Millisecond); err != nil {
+	if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, e.waits().Moved); err != nil {
 		return v, nil, err
 	}
 	if v.Kind != kind {
@@ -661,7 +660,7 @@ func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
 // mode to edit the song (Home), and the player's cues need it back (bug
 // 45). Presses get dropped during playback, so it tries three times.
 func (e *Editor) EnterLive() (view.View, error) {
-	v := e.knownView(400 * time.Millisecond)
+	v := e.knownView(e.waits().Known)
 	if v.Kind == "live" {
 		return v, nil
 	}
@@ -674,7 +673,7 @@ func (e *Editor) EnterLive() (view.View, error) {
 		return v, err
 	}
 	for range 3 {
-		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == "live" }, 600*time.Millisecond); err != nil {
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == "live" }, e.waits().Live); err != nil {
 			return v, err
 		}
 		if v.Kind == "live" {

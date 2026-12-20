@@ -2,7 +2,6 @@ package editor
 
 import (
 	"strings"
-	"time"
 
 	"omm8/internal/view"
 	"omm8/internal/wire"
@@ -40,7 +39,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	if err := edit(); err != nil {
 		return Saved{}, err
 	}
-	v := e.waitFor(shows(sv.Title), 2*time.Second)
+	v := e.waitFor(shows(sv.Title), e.waits().SaveOpen)
 	if !shows(sv.Title)(v) {
 		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
 	}
@@ -61,7 +60,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	}
 	// The M8 asks before saving over a song, or saves and goes back to the
 	// project view.
-	v = e.waitFor(func(w view.View) bool { return w.Prompt != nil || w.Kind == "project" }, 10*time.Second)
+	v = e.waitFor(func(w view.View) bool { return w.Prompt != nil || w.Kind == "project" }, e.waits().Saved)
 	if v.Prompt != nil {
 		if !strings.Contains(*v.Prompt, sv.Overwrite) {
 			cancel()
@@ -80,7 +79,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 			return saved, err
 		}
 		saved.Overwrote = true
-		v = e.waitFor(func(w view.View) bool { return w.Prompt == nil && w.Kind == "project" }, 10*time.Second)
+		v = e.waitFor(func(w view.View) bool { return w.Prompt == nil && w.Kind == "project" }, e.waits().Saved)
 	}
 	if v.Kind != "project" {
 		return saved, errorf("after saving, the M8 shows %s, not the project view: check the SD card", v.Summary())

@@ -1,8 +1,6 @@
 package editor
 
 import (
-	"time"
-
 	"omm8/internal/model"
 	"omm8/internal/view"
 )
@@ -60,7 +58,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		marked := playing(v)
 		for range 3 {
 			if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
-				1500*time.Millisecond); err != nil {
+				e.waits().Play); err != nil {
 				return v, err
 			}
 			if !marked && playing(v) {
@@ -77,7 +75,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		}
 	}
 	// The song plays from the cursor row, which is on screen: its markers show.
-	if v, err = e.pressUntil("play", playing, 800*time.Millisecond); err != nil {
+	if v, err = e.pressUntil("play", playing, e.waits().PlayStart); err != nil {
 		return v, err
 	}
 	if !playing(v) {
@@ -102,7 +100,7 @@ func (e *Editor) Stop() (view.View, error) {
 		// A stop clears the display at once on the M8 (0.1 s), but PLAY
 		// toggles: a press made before a slow screen showed the stop would
 		// start the song again. Wait well past it.
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) }, 1500*time.Millisecond); err != nil {
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) }, e.waits().Play); err != nil {
 			return v, err
 		}
 		if !e.plays(v) {
