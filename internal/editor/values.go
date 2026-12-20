@@ -201,6 +201,9 @@ func (e *Editor) setNote(note string) (view.View, error) {
 			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
 				return v, err
 			}
+			if text == "OFF" { // a note-off brings no volume or instrument to clear
+				return v, nil
+			}
 			return e.stepDrawn(v, false), nil
 		}
 		return v, nil
