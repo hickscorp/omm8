@@ -57,6 +57,43 @@ type Turns struct {
 	lastMu sync.Mutex // guards last and lastAt, which Last reads while an action runs
 	last   Result
 	lastAt time.Time
+
+	claimMu   sync.Mutex // guards claimed and claimedAt, which Claimed reads while an action runs
+	claimed   bool       // the agent has the M8 to itself: see Claim
+	claimedAt time.Time
+}
+
+// Claim gives the M8 to the agent (on) or back to the player. While it
+// is claimed, actions don't wait for the player to leave the M8 alone,
+// and don't put their cursor back: the player said they aren't using it.
+// Anything the player does from then on ends the claim, and actions take
+// turns again.
+func (t *Turns) Claim(on bool) {
+	t.claimMu.Lock()
+	defer t.claimMu.Unlock()
+	t.claimed, t.claimedAt = on, t.now()
+}
+
+// Claimed reports whether the agent has the M8 to itself (Claim).
+func (t *Turns) Claimed() bool {
+	t.claimMu.Lock()
+	defer t.claimMu.Unlock()
+	return t.claimed
+}
+
+// checkClaim is whether the M8 is still claimed: the player's first move
+// since the claim ends it, and released then says what they did.
+func (t *Turns) checkClaim() (claimed bool, released string) {
+	t.claimMu.Lock()
+	defer t.claimMu.Unlock()
+	if !t.claimed {
+		return false, ""
+	}
+	if at, what := t.model.UserActive(); at.After(t.claimedAt) {
+		t.claimed = false
+		return false, fmt.Sprintf("the claim on the M8 ended: the user used it (%s); omm8 takes turns with them again", what)
+	}
+	return true, ""
 }
 
 // Last is the last action's result, and when it ended.
@@ -99,6 +136,8 @@ type Result struct {
 	Receipts []editor.Receipt
 	// UserChanges are the cells the user changed meanwhile.
 	UserChanges []map[string]any
+	// Notes are what the agent should know besides the status.
+	Notes []string
 	// Screen is the M8's screen when not OK, or asked for.
 	Screen string
 }
@@ -112,6 +151,9 @@ func (r Result) Text() string {
 		status += ": " + r.Reason
 	}
 	out := []string{status}
+	for _, n := range r.Notes {
+		out = append(out, "note: "+n)
+	}
 	switch v := r.Value.(type) {
 	case nil:
 	case string:
@@ -162,18 +204,22 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 	if err != nil {
 		return Result{Status: Failed, Reason: err.Error()}
 	}
+	claimed, released := t.checkClaim()
 	if conn != t.conn {
 		// A new connection has no history of what the user did: count
 		// them as active, so the first write watches the screen for
 		// ConnectWatch (a move then makes it wait for the user). Waiting
 		// the whole Idle made every session's first write take 4 s more.
+		// A claim says the user isn't there.
 		t.conn = conn
-		t.model.PlayerActiveAt("unknown: omm8 just connected", t.now().Add(-max(0, t.Idle-ConnectWatch)))
+		if !claimed {
+			t.model.PlayerActiveAt("unknown: omm8 just connected", t.now().Add(-max(0, t.Idle-ConnectWatch)))
+		}
 	}
-	if !opt.Force {
+	if !opt.Force && !claimed {
 		if busy := t.userBusy(ctx); busy != "" {
-			return Result{Status: Busy, Reason: busy + ". Nothing was changed. Retry in a moment, or pass " +
-				"force=true if the user asked for this now."}
+			return Result{Status: Busy, Notes: notes(released), Reason: busy + ". Nothing was changed. " +
+				"Retry in a moment, or pass force=true if the user asked for this now."}
 		}
 	}
 	if busy := t.inTheMiddle(conn, opt.Force); busy != "" {
@@ -185,13 +231,14 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 			return Result{Status: Failed, Reason: err.Error()}
 		}
 	}
-	restore, onFailure := t.shouldRestore(opt)
+	restore, onFailure := t.shouldRestore(opt, claimed)
 	start := t.model.Seq() // report only what happens from here
 	ed := editor.New(ctx, conn, t.model, obs)
 	res := t.run(ctx, conn, ed, restore, onFailure, action)
 	if res.Status != OK {
 		res.Value = nil
 	}
+	res.Notes = append(notes(released), res.Notes...)
 	res.Receipts = ed.Receipts()
 	res.UserChanges = t.userChanges(start)
 	if res.Status != OK || opt.ShowScreen {
@@ -201,6 +248,14 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 	t.last, t.lastAt = res, t.now()
 	t.lastMu.Unlock()
 	return res
+}
+
+// notes is note as Result.Notes: none when it is "".
+func notes(note string) []string {
+	if note == "" {
+		return nil
+	}
+	return []string{note}
 }
 
 // inTheMiddle says what the M8 is in the middle of, when an action would
@@ -234,10 +289,14 @@ func (t *Turns) inTheMiddle(conn *device.Conn, force bool) string {
 // shouldRestore decides whether to put the user's cursor back afterwards:
 // as asked, or when they used the M8 recently enough to care. Unless asked
 // not to, a failed action puts it back anyway (onFailure): it changed
-// nothing worth showing, and its search may have left the M8 anywhere.
-func (t *Turns) shouldRestore(opt Options) (restore, onFailure bool) {
-	if opt.Restore != nil {
+// nothing worth showing, and its search may have left the M8 anywhere. A
+// claimed M8 (Claim) has no player to care.
+func (t *Turns) shouldRestore(opt Options, claimed bool) (restore, onFailure bool) {
+	switch {
+	case opt.Restore != nil:
 		return *opt.Restore, *opt.Restore
+	case claimed:
+		return false, true
 	}
 	at, _ := t.model.UserActive()
 	return t.now().Sub(at) < t.Recent, true

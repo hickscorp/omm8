@@ -76,7 +76,7 @@ func TestTools(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := "m8_batch m8_clone m8_docs m8_goto m8_groove m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
+	want := "m8_batch m8_claim m8_clone m8_docs m8_goto m8_groove m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
 		"m8_read m8_redraw m8_save m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
@@ -481,5 +481,21 @@ func TestGroove(t *testing.T) {
 	out = call(t, cs, "m8_read", map[string]any{"what": "groove", "number": "03", "refresh": true})
 	if !strings.Contains(out, `"ticks": "06"`) || !strings.Contains(out, `"1": {`) || strings.Contains(out, `"2": {`) {
 		t.Fatalf("read groove: %s", out)
+	}
+}
+
+// m8_claim claims the M8 and gives it back, and m8_state says which.
+func TestClaimTool(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	if out := call(t, cs, "m8_claim", map[string]any{"claimed": true}); !strings.HasPrefix(out, "ok") {
+		t.Fatalf("claim: %s", out)
+	}
+	if out := call(t, cs, "m8_state", map[string]any{}); !strings.Contains(out, `"claimed": true`) {
+		t.Fatalf("state after the claim: %s", out)
+	}
+	call(t, cs, "m8_claim", map[string]any{"claimed": false})
+	if out := call(t, cs, "m8_state", map[string]any{}); !strings.Contains(out, `"claimed": false`) {
+		t.Fatalf("state after giving it back: %s", out)
 	}
 }

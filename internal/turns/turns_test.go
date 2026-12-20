@@ -259,3 +259,31 @@ func TestFailurePutsTheCursorBack(t *testing.T) {
 		t.Fatalf("after a success, the cursor is on %s, want 32 track5 where it ended", c)
 	}
 }
+
+// TestClaim checks that a claimed M8 doesn't wait for the user nor put
+// their cursor back, and that the user's first move ends the claim.
+func TestClaim(t *testing.T) {
+	r, tu := newRig(t)
+	tu.Wait = 0
+	r.userMoves(wire.Down, wire.Down)
+	tu.Claim(true) // the user hands the M8 over
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		return ed.SetSong(map[editor.SongCell]*int{{Row: 0x20, Track: 5}: ptrInt(1)})
+	})
+	if res.Status != OK || len(res.Notes) != 0 {
+		t.Fatalf("claimed: %s", res.Text())
+	}
+	v := editor.New(context.Background(), r.conn, nil, nil).View()
+	if v.CursorRow == nil || *v.CursorRow != 0x20 {
+		t.Fatalf("the cursor was put back on a claimed M8: %s", v.Summary())
+	}
+	if !tu.Claimed() {
+		t.Fatal("omm8's own write ended the claim")
+	}
+	time.Sleep(r.conn.Profile().Hardware.Waits.OwnMoves) // moves until then are still omm8's
+	r.userMoves(wire.Up)                                 // the user is back
+	res = tu.Do(context.Background(), Options{}, func(*editor.Editor) (any, error) { return nil, nil })
+	if res.Status != Busy || tu.Claimed() || !strings.Contains(res.Text(), "note: the claim on the M8 ended: the user used it") {
+		t.Fatalf("after the user's move: claimed %v, %s", tu.Claimed(), res.Text())
+	}
+}

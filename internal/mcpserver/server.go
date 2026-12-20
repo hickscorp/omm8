@@ -68,6 +68,10 @@ Sharing the M8 with the user (one cursor):
   far; nothing is overwritten behind their back. Writes report what the user
   changed meanwhile.
 - After a write, the user's cursor is put back where it was.
+- When the user says they aren't using the M8, m8_claim(claimed=true):
+  writes then don't wait for them nor put their cursor back. Their first
+  press ends the claim (an answer says so); m8_claim(false) when they
+  want it back.
 - MIDI never touches the cursor: use it for live moves while the user edits.
   m8_midi_map maps a CC to an instrument parameter once (a write); then
   m8_midi_cc sets or sweeps it instantly. m8_midi_cue cues song rows in live

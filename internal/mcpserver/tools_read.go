@@ -53,7 +53,7 @@ table view play_row, its playing row; track_notes, the track display:
 a keyjazz note stays shown there after it ends, until playback starts or
 stops; playing leaves out such a note m8_keyjazz played, but a note the
 user auditioned, with no playing_tracks or play_row, reads as playing),
-an open prompt, live (whether the M8 is in live mode, as the song view
+an open prompt, claimed (m8_claim), live (whether the M8 is in live mode, as the song view
 last showed it: null until omm8 sees the song view), whether the user is
 using the M8,
 the cells the user changed since the last m8_state call (one change per
@@ -76,6 +76,23 @@ the user does.`,
 				return nil, err
 			}
 			return text(s.state(s.reader(ctx))), nil
+		})
+
+	type claimIn struct {
+		Claimed bool `json:"claimed" jsonschema:"true when the user hands you the M8, false when they take it back"`
+	}
+	tool(ts, "m8_claim", `Only when the user says they are not using the M8 (claimed=true), or
+that they want it back (claimed=false). While it is claimed, writes don't
+wait for the user to leave the M8 alone and don't put their cursor back:
+a run of writes is faster. The first thing the user does on the M8 ends
+the claim (the next answer says so), and writes take turns with them
+again. m8_state says whether it is claimed.`,
+		func(_ context.Context, in claimIn) (*mcp.CallToolResult, error) {
+			s.turns.Claim(in.Claimed)
+			if in.Claimed {
+				return text("ok: the M8 is claimed until the user uses it or m8_claim(false)"), nil
+			}
+			return text("ok: writes take turns with the user again"), nil
 		})
 
 	type docsIn struct {
