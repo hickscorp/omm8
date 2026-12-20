@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `omm8 serve --ui` tries the web UI's address again every 5 s while another program holds it, and `m8_state` says where the UI is (`ui`), or why it isn't served: it used to give up on the first try and say so only on stderr, so a second agent started a moment after another had no UI for its whole session.
 - `m8_instrument` no longer leaves an instrument half set up when a named value is not in its list: it sets the named values before the hex ones, and puts back the parameters it had set (a TYPE it changed stays). Names are matched without their spaces and punctuation, so the manual's `LOW-PASS` is the screen's `LOWPASS`.
 - `m8_instrument` answers OK to `LOSE CHANGES TO INSTRUMENT?` when it changes the type of an instrument it set up itself from NONE since it connected, and the user hasn't changed: it used to cancel, so an agent couldn't redo or empty its own instrument. The receipt notes it. On any other instrument it still answers CANCEL.
 - A write stopped after putting an effect command into an empty slot, before setting its value, says that the slot may hold the value the M8 brought with the command (the last used), and to check it with `m8_read`: when the user had taken the cursor away, nothing said so.

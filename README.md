@@ -102,14 +102,15 @@ their ears: never stack changes they haven't heard.
 
 ## Before you start: the web UI
 
-The user should see what you do. Before the first move, check that the web
-UI answers (`curl -s http://127.0.0.1:8008/`), and give the user the
-address. It shows the screen, whose turn it is, and every change with who
-made it.
+The user should see what you do. Before the first move, call `m8_state`:
+its `ui` is the web UI's address, or why there is none yet (another
+program holds the port: omm8 tries it again every 5 s, so tell the user).
+Give the user the address. It shows the screen, whose turn it is, and
+every change with who made it.
 
 Only one omm8 process can hold the M8. If you have the `m8` tools, your
 own server holds it: never start `omm8 bridge` next to it (one of the two
-would lose the M8). If its UI doesn't answer, ask the user to add
+would lose the M8). If `m8_state` has no `ui`, ask the user to add
 `--ui 127.0.0.1:8008` to the server's arguments and restart it. Without
 the `m8` tools, start `omm8 bridge` as a background task, keep it running
 for the whole session, and call the tools through it:

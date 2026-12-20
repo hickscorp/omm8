@@ -3,8 +3,11 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -230,5 +233,49 @@ func TestGotoNeverCreates(t *testing.T) {
 	if got := call(t, cs, "m8_write_phrase", map[string]any{"track": 9, "song_row": "00", "chain_row": "0",
 		"steps": []any{}, "force": true}); !strings.Contains(got, "FAILED: track must be 1-8") {
 		t.Fatalf("track 9: %s", got)
+	}
+}
+
+// A UI address another program holds is tried again until it is free,
+// and m8_state says why there is no UI meanwhile.
+func TestUIRetriesItsAddress(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	if strings.Contains(call(t, cs, "m8_state", nil), `"ui"`) {
+		t.Fatal("m8_state has a ui without --ui")
+	}
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := taken.Addr().String()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	uiRetry = 50 * time.Millisecond // tests don't run in parallel with themselves
+	var logged []string
+	var mu sync.Mutex
+	go s.serveUIRetrying(ctx, addr, func(f string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		logged = append(logged, fmt.Sprintf(f, a...))
+	})
+	waitState := func(want string) {
+		t.Helper()
+		for range 100 {
+			if strings.Contains(call(t, cs, "m8_state", nil), want) {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("m8_state never said %s:\n%s", want, call(t, cs, "m8_state", nil))
+	}
+	waitState(`"ui": "not served: listen tcp ` + addr)
+	time.Sleep(200 * time.Millisecond) // a few retries
+	taken.Close()
+	waitState(`"ui": "http://` + addr + `"`)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(logged) != 2 {
+		t.Errorf("logged %q, want the failure once and the address", logged)
 	}
 }

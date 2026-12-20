@@ -747,9 +747,11 @@ an open prompt, whether the user is using the M8,
 the cells the user changed since the last m8_state call (one change per
 cell, from its first value to its last; the latest 40, older_changes
 counts the others), how many cells omm8 changed (omm8_changes: its
-answers listed them), what omm8 has seen (known: numbers by kind), and
+answers listed them), what omm8 has seen (known: numbers by kind),
 m8_batch's background batches (running, and the last to end, with the
-answer of a batch that did not succeed), as JSON. Call it to follow what
+answer of a batch that did not succeed), and with serve --ui, the web
+UI's address (ui), or why it isn't served (its port held elsewhere: omm8
+tries it again every 5 s), as JSON. Call it to follow what
 the user does.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
@@ -1008,6 +1010,9 @@ func (s *Server) state(reader string) string {
 		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
 		"batches":           s.bat.report(now),
+	}
+	if u := s.uiStatus.Load(); u != nil { // only with --ui
+		state["ui"] = *u
 	}
 	return compactJSON(state)
 }

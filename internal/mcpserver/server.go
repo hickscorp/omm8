@@ -125,8 +125,9 @@ type Server struct {
 	noteID   int
 	closed   atomic.Bool // Close has run: never open the M8 or MIDI again
 
-	ui  uiClient // the web UI's MCP session (uiclient.go)
-	bat batches  // m8_batch's background batches (batch.go)
+	ui       uiClient               // the web UI's MCP session (uiclient.go)
+	uiStatus atomic.Pointer[string] // m8_state's "ui": nil without --ui
+	bat      batches                // m8_batch's background batches (batch.go)
 }
 
 // New returns a server; it ends with ctx.
@@ -259,6 +260,40 @@ func (s *Server) ServeUI(ctx context.Context, listen string, ready func(addr str
 	return nil
 }
 
+// uiRetry is how often serve tries the web UI's address again while
+// another program holds it.
+var uiRetry = 5 * time.Second
+
+// serveUIRetrying serves the web UI on listen until ctx ends. While
+// another program holds the address (another omm8 serve just starting or
+// ending, an editor forwarding the port), it tries again every uiRetry, so
+// the UI comes up once the address is free. m8_state's "ui" says where
+// the UI is, or why it isn't.
+func (s *Server) serveUIRetrying(ctx context.Context, listen string, logf func(string, ...any)) {
+	said := ""
+	for ctx.Err() == nil {
+		err := s.ServeUI(ctx, listen, func(addr string) {
+			u := "http://" + addr
+			s.uiStatus.Store(&u)
+			logf("omm8: UI on %s", u)
+			said = ""
+		})
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		why := fmt.Sprintf("not served: %v; omm8 tries %s again every %v", err, listen, uiRetry)
+		s.uiStatus.Store(&why)
+		if why != said {
+			logf("omm8: UI %s", why)
+			said = why
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(uiRetry):
+		}
+	}
+}
+
 // ServePTY gives m8c a pseudo-terminal that behaves like the M8, linked
 // from link (if not empty), until ctx ends. It reconnects to the M8 when
 // the connection is lost.
@@ -321,12 +356,7 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 		s.Close()
 	}()
 	if uiListen != "" {
-		go func() {
-			err := s.ServeUI(ctx, uiListen, func(addr string) { logf("omm8: UI on http://%s", addr) })
-			if err != nil {
-				logf("omm8: UI: %v", err)
-			}
-		}()
+		go s.serveUIRetrying(ctx, uiListen, logf)
 	}
 	if ptyLink != "" {
 		go func() {
