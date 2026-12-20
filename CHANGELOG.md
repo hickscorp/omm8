@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A named value the M8 doesn't offer (`m8_instrument` with `"FILTER": "BADNAME"`) is stepped back to what it was: the failed search used to leave it on the last name of the list.
 - Refusing to edit a chain used in several song cells, `m8_set_chain` and `m8_write_phrase` name the song cells omm8 saw it in, so an agent can empty the ones it shouldn't be in.
 - `m8_stop` no longer starts the song when the track display shows only a keyjazz or MIDI note and the song view is scrolled away from the rows playback would start on: it took the note for playback, its PLAY started the song out of sight, and it failed with the song playing. It now presses PLAY until the track display is empty, three times at most.
 - `m8_state`'s description says that a keyjazz note stays in the track display after it ends, so `playing` is true while nothing plays.

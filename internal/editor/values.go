@@ -279,9 +279,9 @@ func multiCellErr(label, value string) error {
 var numberedName = regexp.MustCompile(`^[0-9A-F]{2}\S`)
 
 // cycleTo steps a named value with edit+right (to the end of the list),
-// then edit+left, until it reads target.
+// then edit+left, until it reads target. A target the list doesn't have
+// is an error, and the value is stepped back to what it was.
 func (e *Editor) cycleTo(label, target string) (view.View, error) {
-	shown := func() string { return strings.ToUpper(e.params()[label].Value) }
 	matches := func(text string) bool {
 		// "01LOWPASS", "03SQUARE SOFT", "HYPERSYN" (HYPERSYNTH cut short)
 		name := text
@@ -290,20 +290,38 @@ func (e *Editor) cycleTo(label, target string) (view.View, error) {
 		}
 		return name == target || text == target || len(name) >= 6 && strings.HasPrefix(target, name)
 	}
-	v := e.View()
-	var seen []string
-	var err error
+	v, seen, found, err := e.cycle(label, "choosing "+target, matches)
+	if err != nil || found {
+		return v, err
+	}
+	err = errorf("%s never showed %q; saw %s", label, target, strings.Join(seen, ", "))
+	if len(seen) > 0 {
+		was := seen[0]
+		if v, _, found, berr := e.cycle(label, "putting back "+was, func(text string) bool { return text == was }); berr != nil || !found {
+			return v, errorf("%v; and it could not be put back to %s", err, was)
+		}
+	}
+	return e.View(), err
+}
+
+// cycle steps a named value with edit+right (to the end of the list),
+// then edit+left, until match takes what it reads. seen lists the values
+// read, the first being the one it had. doing names the step for
+// interference messages.
+func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.View, seen []string, found bool, err error) {
+	shown := func() string { return strings.ToUpper(e.params()[label].Value) }
+	v = e.View()
 	for _, dir := range []string{"right", "left"} {
 		for range 40 {
 			text := shown()
-			if matches(text) {
-				return v, nil
+			if match(text) {
+				return v, seen, true, nil
 			}
 			if !slices.Contains(seen, text) {
 				seen = append(seen, text)
 			}
-			if v, err = e.editPress("edit+"+dir, "choosing "+target, nil); err != nil {
-				return v, err
+			if v, err = e.editPress("edit+"+dir, doing, nil); err != nil {
+				return v, seen, false, err
 			}
 			deadline := time.Now().Add(300 * time.Millisecond)
 			for shown() == text && time.Now().Before(deadline) {
@@ -315,7 +333,7 @@ func (e *Editor) cycleTo(label, target string) (view.View, error) {
 			}
 		}
 	}
-	return v, errorf("%s never showed %q; saw %s", label, target, strings.Join(seen, ", "))
+	return v, seen, false, nil
 }
 
 // setFX sets effect slot 1-3 of a phrase or table row: a command and a hex
