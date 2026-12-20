@@ -15,6 +15,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 - A held press (`edit~ down~`) cancelled midway lets go of the arrow, keeping only EDIT down.
 - `omm8 call --fifo` stops on Ctrl+C or SIGTERM: it hung until something wrote to the FIFO.
 - `omm8` usage lists `--unverified` on `serve`, `bridge` and `press`.
+- Releases are also published on GitHub, with the same binaries, `SHA256SUMS` and notes. Pull requests are welcome there: [CONTRIBUTING.md](CONTRIBUTING.md) says how they are merged.
 
 ## 0.3.0 - 2026-12-20
 
