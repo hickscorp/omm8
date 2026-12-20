@@ -60,6 +60,22 @@ func TestSetProjectRefuses(t *testing.T) {
 	}
 }
 
+// A numbered name far up its list ("30STEPS") is found back at its start
+// ("00CHAIN LEN"): stepping right first gave up before getting there.
+func TestProjectNameDownTheList(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Project.Quantize = 0x30 })
+	ed := r.editor()
+	if _, err := ed.SetProject(map[string]string{"LIVE QUANTIZ": "CHAIN LEN"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Project.Quantize != 0 {
+			t.Errorf("quantize %02X", m.Project.Quantize)
+		}
+	})
+}
+
 // TEMPO set twice: the first call leaves the cursor on the hundredths,
 // and the second starts from the beats per minute all the same.
 func TestTempoTwice(t *testing.T) {

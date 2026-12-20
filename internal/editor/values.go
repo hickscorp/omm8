@@ -351,14 +351,24 @@ func (e *Editor) cycleTo(label, target string) (view.View, error) {
 }
 
 // cycle steps a named value with edit+right (to the end of the list),
-// then edit+left, until match takes what it reads. seen lists the values
-// read, the first being the one it had. doing names the step for
-// interference messages.
+// then edit+left, until match takes what it reads. A numbered value
+// ("02STEPS") is stepped left first, all the way to 00 if need be: its
+// list's names are at its start (00CHAIN LEN, 00DEFAULT), and it can be
+// longer than the 40 steps tried otherwise. seen lists the values read, the first being the one it had. doing
+// names the step for interference messages.
 func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.View, seen []string, found bool, err error) {
 	shown := func() string { return strings.ToUpper(e.params()[label].Value) }
 	v = e.View()
-	for _, dir := range []string{"right", "left"} {
-		for range 40 {
+	dirs := []string{"right", "left"}
+	steps := map[string]int{"right": 40, "left": 40}
+	if t := shown(); numberedName.MatchString(t) && !strings.HasPrefix(t, "00") {
+		dirs = []string{"left", "right"}
+		if n, ok := hex(t[:2]); ok { // all the way down to 00
+			steps["left"] = max(n+1, 40)
+		}
+	}
+	for _, dir := range dirs {
+		for range steps[dir] {
 			text := shown()
 			if match(text) {
 				return v, seen, true, nil

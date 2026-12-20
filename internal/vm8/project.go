@@ -60,7 +60,7 @@ func (m *M8) projectAdjust(dir wire.Buttons) {
 		p.Scale = clamp(p.Scale+d, 0, 0x0F)
 	case "quantize":
 		d = dc - dr*m.prof.Firmware.Edit.BigStep
-		p.Quantize = clamp(p.Quantize+d, 0, 0x10)
+		p.Quantize = clamp(p.Quantize+d, 0, 0x40)
 	}
 }
 
