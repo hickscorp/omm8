@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Writes in the phrase view are about twice as fast: a 6-step phrase took 6 s, 7 s while the song played, and takes 3 s. The M8 redraws the cursor row's marker every frame, which omm8 took for a screen still being drawn: every wait for a still screen ran to its limit, before and after each cell.
 - `m8_instrument` sets parameters of several cells side by side, such as a HyperSynth's `CHORD` (`"01 00 03 07 0A 00 00"`) and an FM synth's `LEV/FB`, cell by cell: they were refused. An FM synth's `RATIO` is still refused, before anything changes: its fine parts are decimal.
 - `m8_groove` writes a groove (ticks per step), and `m8_read` reads one (`what: "groove"`). Swinging a song was presses through the groove view, and the song played a half-typed groove meanwhile: the answer explains how to switch to a new groove at once instead.
 - `m8_clone` copies a chain (with its phrases, `deep`) or a phrase into a new number with the M8's own clone, in place: a variation of a section is a clone and the cells that differ, instead of every cell typed again. It takes 0.3 s.

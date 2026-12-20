@@ -58,7 +58,8 @@ type Conn struct {
 	screen  *raster.Screen
 	state   State
 	err     error
-	changed chan struct{} // closed and replaced on every change
+	changed chan struct{}   // closed and replaced on every change
+	flips   map[[2]int]flip // each character's last change, for the clocks
 
 	subs   map[chan []byte]struct{} // copies of the raw stream from the M8
 	acting int                      // omm8 actions running
@@ -208,8 +209,12 @@ func (c *Conn) take(data []byte, dec *wire.SLIPDecoder, parser *wire.Parser) {
 	}
 	for _, raw := range packets {
 		pkt := parser.Parse(raw)
+		ch, isChar := pkt.(wire.DrawChar)
+		counts := !isChar || c.changes(ch, now)
 		c.screen.Apply(pkt)
-		c.updateClocks(pkt, now)
+		if counts {
+			c.updateClocks(pkt, now)
+		}
 	}
 	c.notify()
 }
@@ -225,6 +230,32 @@ func (c *Conn) fail(err error) {
 		c.err = fmt.Errorf("M8 connection lost: %w", err)
 	}
 	c.notify()
+}
+
+// changes reports whether drawing ch changes the screen, for the clocks
+// (c.mu held). The M8 redraws some characters every frame as they were,
+// and flips others between two looks (the phrase view's cursor row
+// marker, during playback): counted, they would keep the screen from
+// ever being quiet, and every wait for it would run to its limit.
+func (c *Conn) changes(ch wire.DrawChar, now time.Time) bool {
+	at := [2]int{ch.X, ch.Y}
+	cell := raster.Cell{Char: ch.Char, FG: ch.FG, BG: ch.BG}
+	old, ok := c.screen.CellAt(ch.X, ch.Y)
+	if ok && old == cell {
+		return false
+	}
+	if c.flips == nil {
+		c.flips = map[[2]int]flip{}
+	}
+	f, seen := c.flips[at]
+	c.flips[at] = flip{before: old, at: now}
+	return !seen || f.before != cell || now.Sub(f.at) >= c.profile().Hardware.Cursor.Flicker
+}
+
+// flip is a character's last change: what it showed before, and when.
+type flip struct {
+	before raster.Cell
+	at     time.Time
 }
 
 // updateClocks counts one packet in the state (c.mu held).

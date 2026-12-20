@@ -84,6 +84,11 @@ type Cursor struct {
 	// TinyArea: background rectangles up to this many pixels erase cursor
 	// corners, never text, and are not screen activity.
 	TinyArea int
+	// Flicker: a character that goes back within Flicker to what it showed
+	// before its last change is animated, not changed (the phrase view's
+	// cursor row marker flips between two colours twice a frame during
+	// playback), and is not screen activity.
+	Flicker time.Duration
 }
 
 // Timing of button presses. The M8 reads the remote buttons about once per
@@ -118,6 +123,7 @@ var (
 		Styles:   []CursorStyle{CursorBrackets, CursorBackground},
 		Bar:      image.Pt(3, 1),
 		TinyArea: 3,
+		Flicker:  40 * time.Millisecond,
 	}
 	// 15 ms holds were missed one time in three; 25-30 ms were reliable.
 	frameTiming = Timing{Hold: 30 * time.Millisecond, Gap: 20 * time.Millisecond}

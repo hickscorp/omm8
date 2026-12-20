@@ -247,3 +247,46 @@ func TestWaitTextUpdateConnectionLost(t *testing.T) {
 		t.Fatalf("settled %v, error %v", ok, err)
 	}
 }
+
+// colored is a draw-character packet at a cell of the large font, in fg
+// on black.
+func colored(ch byte, col, row int, fg wire.Color) []byte {
+	b := char(ch, col, row)
+	b[6], b[7], b[8] = fg.R, fg.G, fg.B
+	return b
+}
+
+// A character drawn again as it was, or flipped back at once to what it
+// showed before (an animation), is no change for the clocks: the
+// phrase view redraws its cursor row marker every frame, and during
+// playback flips its colour twice a frame.
+func TestRedrawsAreNoChange(t *testing.T) {
+	f := newFake()
+	c := connect(t, f)
+	red := wire.Color{R: 255}
+	sentinel := 0
+	// counted sends packets and a new character after them, and is how
+	// many of the packets the clocks counted.
+	counted := func(packets ...[]byte) int {
+		t.Helper()
+		since := c.State().Chars
+		sentinel++
+		f.out <- slip(append(packets, char('0'+byte(sentinel), 30, sentinel))...)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if ok, err := c.waitFor(ctx, time.Second, func() bool { return c.state.Chars != since }); !ok || err != nil {
+			t.Fatalf("the sentinel never came: %v", err)
+		}
+		return c.State().Chars - since - 1
+	}
+	if n := counted(char('S', 1, 3)); n != 0 {
+		t.Errorf("the same character again counted %d", n)
+	}
+	if n := counted(colored('S', 1, 3, red), char('S', 1, 3)); n != 1 {
+		t.Errorf("a flip and its flip back at once counted %d, want 1", n)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if n := counted(colored('S', 1, 3, red)); n != 1 {
+		t.Errorf("a change long after counted %d, want 1", n)
+	}
+}

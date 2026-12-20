@@ -155,6 +155,9 @@ func (s *Screen) Apply(p wire.Packet) {
 	}
 }
 
+// CellAt is the character drawn at pixel (x, y), if any.
+func (s *Screen) CellAt(x, y int) (Cell, bool) { return s.chars.Get(pt{x, y}) }
+
 // drawChar keeps the character at its position, replacing an older one.
 func (s *Screen) drawChar(c wire.DrawChar) {
 	if c.Char < 32 || c.Char >= 127 {
