@@ -574,6 +574,47 @@ the other chains in the row), not an empty cell.`,
 			}))
 		})
 
+	type songRowsIn struct {
+		At     string  `json:"at" jsonschema:"Song row (hex) where the rows are inserted"`
+		Count  int     `json:"count" jsonschema:"How many rows to insert, 1 or more"`
+		From   *string `json:"from,omitempty" jsonschema:"First song row (hex) to copy, count rows from it; omit to insert empty rows"`
+		Tracks string  `json:"tracks,omitempty" jsonschema:"Tracks the insert covers, like '1-8' (default), '3' or '2-4'"`
+		Force  bool    `json:"force,omitempty"`
+	}
+	tool(ts, "m8_song_rows", `Insert song rows: copies of count rows from row `+"`from`"+`, or
+count empty rows without it, at row `+"`at`"+`, in `+"`tracks`"+` (default all).
+The rows from `+"`at`"+` down move down by count in those tracks, as the
+M8's own paste does: duplicate a section with from=its first row and
+at=the row below it, add an intro with at=00 and no from (then
+m8_set_song the new rows). The source rows are read before the insert,
+so a copy that overlaps them works.
+All or nothing: it reads the song from the first row it touches to FF
+before pressing anything, and refuses when a chain would be pushed past
+row FF. A press dropped while selecting changes nothing (it says so: try
+again). After the paste it checks every moved row, and if the song isn't
+what the insert should give, it writes the rows back as they were and
+fails. Not idempotent: each call inserts again, so check the receipts or
+m8_read the song before calling it a second time. Takes a few seconds
+per screen of song rows read.`,
+		func(ctx context.Context, in songRowsIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				at := must(hexArg(in.At, "at"))
+				from := -1
+				if in.From != nil {
+					from = must(hexArg(*in.From, "from"))
+				}
+				t0, t1 := 1, 8
+				if strings.TrimSpace(in.Tracks) != "" {
+					var err error
+					if t0, t1, err = tracksArg(in.Tracks); err != nil {
+						panic(badArg{err})
+					}
+				}
+				_, err := ed.InsertSongRows(at, from, in.Count, t0, t1)
+				return nil, err
+			}))
+		})
+
 	type setChainIn struct {
 		Chain string      `json:"chain" jsonschema:"Chain number (hex)"`
 		Rows  []ChainStep `json:"rows"`

@@ -56,6 +56,8 @@ repeating a call changes nothing):
 - m8_set_song / m8_set_chain / m8_set_phrase / m8_set_table / m8_instrument /
   m8_mixer (levels: MIX, track volumes, returns, DJ filter...):
   set cells by number; exact=true makes a chain/phrase/table exactly that.
+Not idempotent, the one exception: m8_song_rows inserts song rows (copies
+of a section, or empty rows) and moves the rows below down, all or nothing.
 Every write returns receipts: each cell's value before and after. A phrase
 used in several places (title mark) is refused unless allow_shared.
 
@@ -535,4 +537,23 @@ func (s *Server) noteOff(d time.Duration, off func()) {
 		s.mu.Unlock()
 		send()
 	})
+}
+
+// tracksArg is a range of tracks, "1-8", "3" or "2-4".
+func tracksArg(value string) (first, last int, err error) {
+	v := strings.TrimSpace(value)
+	a, b, isRange := strings.Cut(v, "-")
+	if !isRange {
+		b = a
+	}
+	if _, err1 := fmt.Sscanf(strings.TrimSpace(a), "%d", &first); err1 != nil {
+		return 0, 0, fmt.Errorf("tracks must be like 1-8 or 3, got %s", quote(value))
+	}
+	if _, err2 := fmt.Sscanf(strings.TrimSpace(b), "%d", &last); err2 != nil {
+		return 0, 0, fmt.Errorf("tracks must be like 1-8 or 3, got %s", quote(value))
+	}
+	if first < 1 || last > 8 || first > last {
+		return 0, 0, fmt.Errorf("tracks must be 1-8, first to last, got %s", quote(value))
+	}
+	return first, last, nil
 }

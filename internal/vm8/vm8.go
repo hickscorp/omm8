@@ -133,6 +133,11 @@ type M8 struct {
 	Songs  map[string]bool
 	Saves  int
 	saving int // a save screen shows (project.go)
+
+	// Clip is the copy buffer of song selections, by row then track
+	// (select.go); it outlives a session, as on the M8.
+	Clip [][]int
+	sel  *selection // a song selection under way
 }
 
 // New returns a virtual M8 with an empty project, for profile p.
@@ -335,6 +340,9 @@ func (m *M8) setButtons(b wire.Buttons) {
 		}
 		return
 	}
+	if m.selectKey(b, down) {
+		return
+	}
 	dir := down & (wire.Up | wire.Down | wire.Left | wire.Right)
 	switch {
 	case b&wire.Edit != 0 && b&wire.Option != 0 && down&(wire.Edit|wire.Option) != 0:
@@ -410,6 +418,9 @@ func (m *M8) move(dir wire.Buttons, n int) {
 	case "song":
 		m.songRow = clamp(m.songRow+dr*n, 0, 255)
 		m.songTrack = clamp(m.songTrack+dc, 0, m.lay.Song.Tracks-1)
+		if n == 16 { // a jump scrolls a page, the cursor keeping its place on screen
+			m.songTop = clamp(m.songTop+dr*16, 0, 256-m.lay.GridRows)
+		}
 		if m.songRow < m.songTop {
 			m.songTop = m.songRow
 		} else if m.songRow >= m.songTop+m.lay.GridRows {
@@ -717,6 +728,9 @@ func (m *M8) screen() [][]cell {
 			}
 		}
 		curRow, curCol, curW = lay.GridTop+m.songRow-m.songTop, sl.TrackCol+sl.TrackStride*m.songTrack, sl.TrackWidth
+		if m.sel != nil { // not drawn while selecting
+			curW = 0
+		}
 	case "chain":
 		title = fmt.Sprintf("CHAIN %02X%s", m.chain, m.mark(m.chainUses(m.chain)))
 		cs := lay.Chain.Columns
