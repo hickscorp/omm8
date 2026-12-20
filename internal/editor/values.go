@@ -92,21 +92,20 @@ func planNudge(cur, target, big int) nudge {
 	}
 }
 
-// adjust changes the value under the cursor to target with edit+arrows.
-// Every batch of presses is checked: the new value must be one the presses
-// can produce (some may be dropped). Anything else means the user changed
-// it meanwhile: Interference.
-func (e *Editor) adjust(read reader, target, big int, note bool) (view.View, error) {
-	format := func(n int) string { return fmt.Sprintf("%02X", n) }
-	if note {
-		format = view.NoteName
-	}
-	return e.adjustAs(read, target, big, format)
-}
+// twoHex writes a value as the M8 shows a byte: "3F".
+func twoHex(n int) string { return fmt.Sprintf("%02X", n) }
 
-// adjustAs is adjust for a value written as format writes it (decimal
-// for the tempo).
-func (e *Editor) adjustAs(read reader, target, big int, format func(int) string) (view.View, error) {
+// noteBigStep is what edit+up/down moves a note by: an octave.
+const noteBigStep = 12
+
+// adjust changes the value under the cursor to target with edit+arrows:
+// big is the edit+up/down step, and format writes a value for messages as
+// the screen shows it (twoHex, a note name, a decimal tempo). Every batch
+// of presses is checked: the new value must be one the presses can produce
+// (some may be dropped). Anything else means the user changed it
+// meanwhile: Interference. A value that does not move (a limit) is an
+// *Error.
+func (e *Editor) adjust(read reader, target, big int, format func(int) string) (view.View, error) {
 	v := e.View()
 	probed := false
 	var err error
@@ -175,7 +174,7 @@ func (e *Editor) setHex(value *int, big int) (view.View, error) {
 			big = e.prof.Firmware.Edit.TransposeStep
 		}
 	}
-	return e.adjust(cursorHex, *value, big, false)
+	return e.adjust(cursorHex, *value, big, twoHex)
 }
 
 // hexArg reads an optional hex argument: nil leaves alone, "" clears.
@@ -251,7 +250,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 		}
 		v = e.stepDrawn(v, true)
 	}
-	return e.adjust(readNote, target, 12, true)
+	return e.adjust(readNote, target, noteBigStep, view.NoteName)
 }
 
 // stepDrawn waits, briefly, for the step under the cursor to show the
@@ -282,7 +281,17 @@ func (e *Editor) stepDrawn(v view.View, filled bool) view.View {
 	return v
 }
 
+// hex2 matches a byte in hex, as values are given and shown: "3F".
 var hex2 = regexp.MustCompile(`^[0-9A-F]{2}$`)
+
+// leadingHex reads the hex byte at the start of the cursor's text: a
+// parameter's value, which a name can follow ("01LOWPASS").
+func leadingHex(v view.View) (int, bool) {
+	if v.CursorText == nil || len(*v.CursorText) < 2 {
+		return 0, false
+	}
+	return hex((*v.CursorText)[:2])
+}
 
 // SetParam sets a parameter of the screen: hex values ("3F") numerically,
 // anything else ("WAVSYNTH", "ON") by stepping until the screen shows it.
@@ -303,13 +312,8 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 	}
 	target := strings.ToUpper(strings.TrimSpace(value))
 	if hex2.MatchString(target) {
-		n, _ := strconv.ParseInt(target, 16, 0)
-		return e.adjust(func(v view.View) (int, bool) {
-			if v.CursorText == nil || len(*v.CursorText) < 2 {
-				return 0, false
-			}
-			return hex((*v.CursorText)[:2])
-		}, int(n), e.prof.Firmware.Edit.BigStep, false)
+		n, _ := hex(target)
+		return e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, twoHex)
 	}
 	return e.cycleTo(label, target)
 }
@@ -322,7 +326,13 @@ func multiCellErr(label, value string) error {
 		"edit+right/left steps by 1, edit+up/down by 16)", label, quote(value))
 }
 
+// numberedName matches a named value that starts with its number in its
+// list ("01LOWPASS", "02STEPS").
 var numberedName = regexp.MustCompile(`^[0-9A-F]{2}\S`)
+
+// minCutShort is the shortest text taken for a name the screen cuts short
+// ("HYPERSYN" for HYPERSYNTH): a shorter prefix would match too much.
+const minCutShort = 6
 
 // nameMatches tells whether text, a named value as the screen shows it
 // ("01LOWPASS", "03SQUARE SOFT", "HYPERSYN" for HYPERSYNTH cut short), is
@@ -337,7 +347,7 @@ func nameMatches(text, target string) bool {
 	if tgt == "" {
 		return text == target
 	}
-	return name == tgt || bare == tgt || len(name) >= 6 && strings.HasPrefix(tgt, name)
+	return name == tgt || bare == tgt || len(name) >= minCutShort && strings.HasPrefix(tgt, name)
 }
 
 // letters keeps the letters and digits of s, in upper case.
@@ -410,11 +420,7 @@ func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.Vie
 			if v, err = e.editPress("edit+"+dir, doing, nil); err != nil {
 				return v, seen, false, err
 			}
-			deadline := time.Now().Add(300 * time.Millisecond)
-			for shown() == text && time.Now().Before(deadline) {
-				time.Sleep(20 * time.Millisecond)
-				v = e.View()
-			}
+			v = e.waitFor(func(view.View) bool { return shown() != text }, 300*time.Millisecond)
 			if shown() == text {
 				break // the end of the list this way
 			}
@@ -427,9 +433,9 @@ func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.Vie
 // value; command "" clears the slot.
 func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) {
 	// Check the value before touching the M8, so a typo changes nothing.
-	n, perr := strconv.ParseInt(strings.TrimSpace(value), 16, 0)
-	if command != "" && perr != nil {
-		return e.View(), errorf("effect value %q is not hex", value)
+	n, perr := hexArg(value)
+	if command != "" && (perr != nil || n == nil) {
+		return e.View(), errorf("effect value %q is not hex 00-FF", value)
 	}
 	col := fmt.Sprintf("fx%d", slot)
 	v, err := e.MoveCursor(&row, col)
@@ -458,7 +464,7 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 			return err
 		}
 		return annotate(err, fmt.Sprintf("; %s may hold a command with the value the M8 brought "+
-			"with it (the last used, not %02X): check it with m8_read", cell, n))
+			"with it (the last used, not %02X): check it with m8_read", cell, *n))
 	}
 	if text == "---" {
 		// EDIT inserts the last command used. When the step's instrument
@@ -478,6 +484,6 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 	if _, err = e.MoveCursor(&row, col+"_value"); err != nil {
 		return v, carried(err)
 	}
-	w, err := e.adjust(cursorHex, int(n), e.prof.Firmware.Edit.BigStep, false)
+	w, err := e.adjust(cursorHex, *n, e.prof.Firmware.Edit.BigStep, twoHex)
 	return w, carried(err)
 }

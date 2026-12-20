@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,4 +117,87 @@ func compactJSON(v map[string]any) string {
 	}
 	b.WriteString("\n}")
 	return b.String()
+}
+
+// state is m8_state's answer, with the changes since reader's last call.
+func (s *Server) state(reader string) string {
+	now := time.Now()
+	ui := s.model.UI()
+	changes, older, ours := changeReport(s.model.ChangesSince(reader), now)
+	var number any
+	if ui.Number != nil {
+		number = fmt.Sprintf("%02X", *ui.Number)
+	}
+	active, what := s.model.UserActive()
+	var ago, last any
+	if !active.IsZero() {
+		ago = math.Round(now.Sub(active).Seconds()*10) / 10
+	}
+	if what != "" {
+		last = what
+	}
+	var message any
+	if ui.Message != "" {
+		message = ui.Message
+	}
+	isPlaying, playing := playback(ui)
+	// The CCs omm8 mapped, or null when there are none.
+	s.mu.Lock()
+	var maps map[string]string
+	for cc, k := range s.midiMaps {
+		if maps == nil {
+			maps = map[string]string{}
+		}
+		maps[fmt.Sprint(cc)] = k.Name()
+	}
+	s.mu.Unlock()
+	state := map[string]any{
+		"view": ui.Kind, "number": number,
+		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
+		"playing":           isPlaying,
+		"playing_tracks":    playing,
+		"play_row":          ui.PlayRow,
+		"song_play_rows":    songPlayRows(ui.SongPlayRows),
+		"track_notes":       ui.NowPlaying,
+		"prompt":            ui.Prompt,
+		"message":           message,
+		"user_active_s_ago": ago,
+		"user_last_action":  last,
+		"changes":           changes,
+		"older_changes":     older,
+		"omm8_changes":      ours,
+		"known":             knownReport(s.model.Known()),
+		"midi_maps":         maps,
+		"batches":           s.bat.report(now),
+	}
+	if u := s.uiStatus.Load(); u != nil { // only with --ui
+		state["ui"] = *u
+	}
+	return compactJSON(state)
+}
+
+// playback is m8_state's playing and playing_tracks. A prompt covers the
+// track display, which is how playback shows: then whether the song plays is
+// unknown (null), not false.
+func playback(ui model.UI) (playing, tracks any) {
+	if ui.Prompt != nil {
+		return nil, nil
+	}
+	if len(ui.Playing) > 0 {
+		tracks = ui.Playing
+	}
+	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0, tracks
+}
+
+// songPlayRows writes the song row of each playing track in hex, as the
+// M8 shows it: {"1": "00", "5": "01"}. null when none shows.
+func songPlayRows(rows map[int]int) map[string]string {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for t, r := range rows {
+		out[fmt.Sprint(t)] = fmt.Sprintf("%02X", r)
+	}
+	return out
 }

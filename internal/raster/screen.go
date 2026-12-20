@@ -13,6 +13,7 @@ package raster
 import (
 	"image"
 	"math"
+	"slices"
 	"strings"
 
 	"omm8/internal/profile"
@@ -33,9 +34,9 @@ type Config struct {
 	Cursor profile.Cursor
 }
 
-// defaultCell is the guess before anything is known: the Model:02's large
-// font.
-var defaultCell = image.Pt(12, 14)
+// defaultCell is the guess before anything is known: the fallback
+// profile's font.
+var defaultCell = profile.Fallback().Font.Cell
 
 // ConfigFor returns the screen configuration of a profile.
 func ConfigFor(p profile.Profile) Config {
@@ -61,9 +62,10 @@ type Cell struct {
 	FG, BG wire.Color
 }
 
-// pt is a pixel position; rectKey a rectangle in pixels.
+// pt is a pixel position.
 type pt struct{ x, y int }
 
+// rectKey is a rectangle in pixels: its top left corner and its size.
 type rectKey struct{ x, y, w, h int }
 
 // Highlight is a run of cells on one row: the cursor, or text in the
@@ -357,12 +359,7 @@ func (s *Screen) cursorBoxes() []box {
 
 // hasStyle tells whether the hardware draws its cursor in this style.
 func (s *Screen) hasStyle(st profile.CursorStyle) bool {
-	for _, x := range s.cfg.Cursor.Styles {
-		if x == st {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.cfg.Cursor.Styles, st)
 }
 
 // runs joins cells into runs of one colour on one row, with their text.
@@ -420,7 +417,7 @@ func (s *Screen) Cursor() []Highlight {
 	if s.hasStyle(profile.CursorBackground) {
 		bg := s.bg
 		if !s.hasBG {
-			var cnt counter[wire.Color]
+			var cnt Counter[wire.Color]
 			s.chars.All(func(_ pt, c Cell) bool { cnt.Add(c.BG); return true })
 			bg, _ = cnt.MostCommon()
 		}
@@ -459,7 +456,7 @@ func (s *Screen) accentColor(in map[rc]bool) (wire.Color, bool) {
 	if !ok || s.chars.Len() == 0 { // a cleared screen has no accent
 		return wire.Color{}, false
 	}
-	var cnt counter[wire.Color]
+	var cnt Counter[wire.Color]
 	s.chars.All(func(k pt, c Cell) bool {
 		if r, col := m.cellAt(k.x, k.y); c.Char != ' ' && in[rc{r, col}] {
 			cnt.Add(c.FG)
@@ -496,7 +493,7 @@ func (s *Screen) Accents() []Highlight {
 	cells.DeleteFunc(func(k rc, _ wire.Color) bool { return in[k] })
 	// A theme whose accent is the text's colour accents nothing: most of
 	// the text would be listed. (A prompt, all in the accent but short,
-	// keeps its.)
+	// keeps its accents.)
 	if cells.Len() > 80 && cells.Len()*2 > text {
 		return nil
 	}

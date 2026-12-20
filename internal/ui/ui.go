@@ -118,6 +118,7 @@ func conn(ctx context.Context, b Backend) (*device.Conn, error) {
 
 // -- the screen --------------------------------------------------------------------
 
+// hexColor is c as a CSS colour, "#rrggbb".
 func hexColor(c wire.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // Frame is the screen as the browser draws it.
@@ -280,6 +281,7 @@ type Action struct {
 	Receipts []map[string]any `json:"receipts"`
 }
 
+// round1 is d in seconds, to a tenth.
 func round1(d time.Duration) float64 { return math.Round(d.Seconds()*10) / 10 }
 
 // state answers omm8's side as JSON.

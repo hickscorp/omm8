@@ -134,9 +134,9 @@ func ptr[T any](v T) *T { return &v }
 type line []rune
 
 // cell returns width characters from column col, padded with spaces when
-// the line is shorter, so callers can slice without bounds checks.
+// the line is shorter or col is off it, so callers need no bounds checks.
 func (l line) cell(col, width int) string {
-	if len(l) <= col {
+	if col < 0 || len(l) <= col {
 		return strings.Repeat(" ", width)
 	}
 	s := string(l[col:min(col+width, len(l))])
@@ -165,79 +165,19 @@ func Parse(s *raster.Screen) View {
 // ParseWith reads the screen with a given layout.
 func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 	text := s.Lines()
-	lines := make([]line, len(text))
-	for i, t := range text {
-		lines[i] = line(t)
-	}
-	// at returns a screen line, or nil when the row is off the screen.
-	at := func(r int) line {
-		if r >= 0 && r < len(lines) {
-			return lines[r]
-		}
-		return nil
-	}
-
+	lines := toLines(text)
 	kind, number, marks := title(lines, lay)
 	v := View{
 		Kind: kind, Number: number, Shared: marks != "", Marks: marks,
-		Rows: []Row{}, Params: map[string]string{}, NowPlaying: map[int]string{},
+		Rows: []Row{}, Params: map[string]string{}, NowPlaying: trackDisplay(lines, lay.TrackDisplay),
 		PlayingTracks: []int{},
 	}
 	v.MapLevel = mapLevel(s, lay)
 	v.Prompt = PromptText(text, lay.Prompt)
-	v.Message = messageText(at, lay.Message)
+	v.Message = messageText(lines, lay.Message)
+	cursor, blank := findCursor(s.Cursor())
 
-	// The cursor is the first highlight that has text under it.
-	var cursor *raster.Highlight
-	highlights := s.Cursor()
-	for _, h := range highlights {
-		if strings.TrimSpace(h.Text) != "" {
-			cursor = &h
-			break
-		}
-	}
-	// A cursor on a blank (a space in a name) has no text: on parameter
-	// views a lone highlight is still the cursor.
-	var blank *raster.Highlight
-	if cursor == nil && len(highlights) == 1 {
-		blank = &highlights[0]
-	}
-
-	// The track display, right of every main view: "1 C-4" per track.
-	td := lay.TrackDisplay
-	for t := 0; t <= td.LastRow-td.FirstRow; t++ {
-		if m := trackRe.FindStringSubmatch(at(td.FirstRow+t).slice(td.FirstCol, td.LastCol+1)); m != nil {
-			if n, _ := strconv.Atoi(m[1]); n == t+1 && m[2] != "---" {
-				v.NowPlaying[t+1] = m[2]
-			}
-		}
-	}
-
-	// The grid area: the lines of the song, chain, phrase or table rows.
-	grid := make([]line, lay.GridRows)
-	for i := range grid {
-		grid[i] = at(lay.GridTop + i)
-	}
-	if kind == "chain" || kind == "phrase" || kind == "table" {
-		for i, l := range grid {
-			if l.cell(lay.PlayMarkerCol, 1) == ">" {
-				v.PlayRow = ptr(i)
-				break
-			}
-		}
-	}
-	// cursorInGrid sets the cursor fields when the cursor is on a grid row,
-	// naming its column from grid g.
-	cursorInGrid := func(g profile.Grid) {
-		if cursor != nil && cursor.Row >= lay.GridTop && cursor.Row < lay.GridTop+lay.GridRows {
-			v.CursorRow = ptr(cursor.Row - lay.GridTop)
-			if c, ok := g.At(cursor.ColStart); ok {
-				v.CursorColumn = ptr(c.Name)
-			}
-			v.CursorText = ptr(cursor.Text)
-		}
-	}
-
+	// The pickers have no title: they are told by what they show.
 	if kind == "unknown" && charPicker(text, lay.CharPicker) {
 		v.Kind = "charpicker"
 		if cursor != nil {
@@ -246,8 +186,8 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		return v
 	}
 	if kind == "unknown" && cursor != nil {
-		if choices, at, ok := pickerChoices(lines, *cursor, lay.Picker, lay.ContentCols); ok {
-			v.Kind, v.Choices, v.Chosen = "picker", choices, &at
+		if choices, chosen, ok := pickerChoices(lines, *cursor, lay.Picker, lay.ContentCols); ok {
+			v.Kind, v.Choices, v.Chosen = "picker", choices, &chosen
 			v.CursorText = ptr(strings.TrimSpace(cursor.Text))
 			return v
 		}
@@ -255,105 +195,197 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 
 	switch kind {
 	case "song", "live":
-		sl := lay.Song
-		if len(grid) == 0 {
-			break // a layout without grid rows: nothing to read
-		}
-		firstOK := false
-		if n, ok := HexValue(grid[0].cell(sl.RowCol, sl.RowWidth)); ok {
-			v.FirstRow, firstOK = n, true
-		}
-		// Each track is a column named track1, track2...
-		var cols []profile.Column
-		for t := range sl.Tracks {
-			col := sl.TrackCol + sl.TrackStride*t
-			name := fmt.Sprintf("track%d", t+1)
-			cols = append(cols, profile.Column{Name: name, Col: col, Width: sl.TrackWidth})
-		}
-		for i, l := range grid {
-			row := Row{Row: v.FirstRow + i, Tracks: []string{}}
-			for t := range sl.Tracks {
-				col := sl.TrackCol + sl.TrackStride*t
-				// A '>' just left of a track's cell marks it as playing.
-				if l.cell(col-1, 1) == ">" && !slices.Contains(v.PlayingTracks, t+1) {
-					v.PlayingTracks = append(v.PlayingTracks, t+1)
-					if firstOK {
-						if v.SongPlayRows == nil {
-							v.SongPlayRows = map[int]int{}
-						}
-						v.SongPlayRows[t+1] = v.FirstRow + i
-					}
-				}
-				row.Tracks = append(row.Tracks, l.cell(col, sl.TrackWidth))
-			}
-			// A row whose label is half drawn, or not the next one, would file
-			// its cells under the wrong song row: leave it out.
-			if n, ok := HexValue(l.cell(sl.RowCol, sl.RowWidth)); firstOK && ok && n == v.FirstRow+i {
-				v.Rows = append(v.Rows, row)
-			}
-		}
-		cursorInGrid(profile.Grid{Columns: cols})
-		// The song cursor row is a song row, not a screen line.
-		if v.CursorRow != nil {
-			*v.CursorRow += v.FirstRow
-		}
-	case "chain", "phrase", "table":
-		var g profile.Grid
-		switch kind {
-		case "chain":
-			g = lay.Chain
-		case "phrase":
-			g = lay.Phrase
-		default:
-			g = lay.Table
-		}
-		for i, l := range grid {
-			row := Row{Row: i, Cells: map[string]string{}}
-			for _, c := range g.Columns {
-				row.Cells[c.Name] = l.cell(c.Col, c.Width)
-			}
-			v.Rows = append(v.Rows, row)
-		}
-		cursorInGrid(g)
+		readSong(&v, gridLines(lines, lay), cursor, lay)
+	case "chain":
+		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Chain)
+	case "phrase":
+		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Phrase)
+	case "table":
+		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Table)
 	default:
-		params := ParamLayout(s, lay)
-		for k, p := range params {
-			v.Params[k] = p.Value
-		}
+		// A cursor on a blank (a space in a name) has no text: on a known
+		// parameter view a lone highlight is still the cursor.
 		if cursor == nil && kind != "unknown" {
 			cursor = blank
 		}
-		if cursor != nil {
-			v.CursorRow = ptr(cursor.Row)
-			v.CursorText = ptr(strings.TrimSpace(cursor.Text))
-			// The parameter whose value starts nearest left of the cursor,
-			// on its row; the larger label wins a tie. The mixer's values
-			// are placed: the cursor is on one or on none (the EQ button, a
-			// value the profile leaves out).
-			placed := kind == "mixer" && len(lay.Mixer) > 0
-			best, bestCol := "", -1
-			for _, k := range slices.Sorted(maps.Keys(params)) {
-				p := params[k]
-				if placed && p.Col != cursor.ColStart {
-					continue
-				}
-				if p.Row == cursor.Row && p.Col <= cursor.ColStart && p.Col >= bestCol {
-					best, bestCol = k, p.Col
-				}
-			}
-			if bestCol >= 0 {
-				v.CursorColumn = ptr(best)
-			}
-		}
+		readParams(&v, s, cursor, lay)
 	}
 	return v
 }
 
+// toLines turns screen text into lines of runes.
+func toLines(text []string) []line {
+	lines := make([]line, len(text))
+	for i, t := range text {
+		lines[i] = line(t)
+	}
+	return lines
+}
+
+// lineAt returns screen line r, or nil when the row is off the screen.
+func lineAt(lines []line, r int) line {
+	if r >= 0 && r < len(lines) {
+		return lines[r]
+	}
+	return nil
+}
+
+// gridLines returns the lines of the grid area, where the song, chain,
+// phrase or table rows are; nil for rows off the screen.
+func gridLines(lines []line, lay *profile.Layout) []line {
+	grid := make([]line, lay.GridRows)
+	for i := range grid {
+		grid[i] = lineAt(lines, lay.GridTop+i)
+	}
+	return grid
+}
+
+// findCursor returns the cursor: the first highlight with text under it.
+// When there is none and only one highlight shows, that one is returned as
+// blank: a cursor on a space, which a parameter view can still use.
+func findCursor(highlights []raster.Highlight) (cursor, blank *raster.Highlight) {
+	for i, h := range highlights {
+		if strings.TrimSpace(h.Text) != "" {
+			return &highlights[i], nil
+		}
+	}
+	if len(highlights) == 1 {
+		return nil, &highlights[0]
+	}
+	return nil, nil
+}
+
+// trackDisplay reads the note each track shows ("1 C-4") in the track
+// display, right of every main view: track (1-8) -> note, for the tracks
+// that show one.
+func trackDisplay(lines []line, td profile.Area) map[int]string {
+	notes := map[int]string{}
+	for t := 0; t <= td.LastRow-td.FirstRow; t++ {
+		m := trackRe.FindStringSubmatch(lineAt(lines, td.FirstRow+t).slice(td.FirstCol, td.LastCol+1))
+		if m == nil {
+			continue
+		}
+		// A line whose number is not its track's is half drawn, or not the
+		// track display at all.
+		if n, _ := strconv.Atoi(m[1]); n == t+1 && m[2] != "---" {
+			notes[t+1] = m[2]
+		}
+	}
+	return notes
+}
+
+// gridCursor sets the cursor fields of v when the cursor is on a grid row,
+// naming its column from g. The row is the grid's, not the screen's.
+func gridCursor(v *View, cursor *raster.Highlight, lay *profile.Layout, g profile.Grid) {
+	if cursor == nil || cursor.Row < lay.GridTop || cursor.Row >= lay.GridTop+lay.GridRows {
+		return
+	}
+	v.CursorRow = ptr(cursor.Row - lay.GridTop)
+	if c, ok := g.At(cursor.ColStart); ok {
+		v.CursorColumn = ptr(c.Name)
+	}
+	v.CursorText = ptr(cursor.Text)
+}
+
+// readSong reads the song (or live) view: each row's chain per track, the
+// play markers, and the cursor, whose row is a song row.
+func readSong(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layout) {
+	sl := lay.Song
+	if len(grid) == 0 {
+		return // a layout without grid rows: nothing to read
+	}
+	firstOK := false
+	if n, ok := HexValue(grid[0].cell(sl.RowCol, sl.RowWidth)); ok {
+		v.FirstRow, firstOK = n, true
+	}
+	// Each track is a column named track1, track2...
+	cols := make([]profile.Column, sl.Tracks)
+	for t := range cols {
+		cols[t] = profile.Column{Name: fmt.Sprintf("track%d", t+1), Col: sl.TrackCol + sl.TrackStride*t, Width: sl.TrackWidth}
+	}
+	for i, l := range grid {
+		row := Row{Row: v.FirstRow + i, Tracks: []string{}}
+		for t, col := range cols {
+			// A '>' just left of a track's cell marks it as playing.
+			if l.cell(col.Col-1, 1) == ">" && !slices.Contains(v.PlayingTracks, t+1) {
+				v.PlayingTracks = append(v.PlayingTracks, t+1)
+				if firstOK {
+					if v.SongPlayRows == nil {
+						v.SongPlayRows = map[int]int{}
+					}
+					v.SongPlayRows[t+1] = v.FirstRow + i
+				}
+			}
+			row.Tracks = append(row.Tracks, l.cell(col.Col, col.Width))
+		}
+		// A row whose label is half drawn, or not the next one, would file
+		// its cells under the wrong song row: leave it out.
+		if n, ok := HexValue(l.cell(sl.RowCol, sl.RowWidth)); firstOK && ok && n == v.FirstRow+i {
+			v.Rows = append(v.Rows, row)
+		}
+	}
+	gridCursor(v, cursor, lay, profile.Grid{Columns: cols})
+	if v.CursorRow != nil {
+		*v.CursorRow += v.FirstRow
+	}
+}
+
+// readGrid reads a chain, phrase or table view laid out as g: its rows,
+// the playing row and the cursor.
+func readGrid(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layout, g profile.Grid) {
+	for i, l := range grid {
+		if l.cell(lay.PlayMarkerCol, 1) == ">" {
+			v.PlayRow = ptr(i)
+			break
+		}
+	}
+	for i, l := range grid {
+		row := Row{Row: i, Cells: map[string]string{}}
+		for _, c := range g.Columns {
+			row.Cells[c.Name] = l.cell(c.Col, c.Width)
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	gridCursor(v, cursor, lay, g)
+}
+
+// readParams reads a parameter view (instrument, project, mixer...): its
+// parameters, and the one under the cursor.
+func readParams(v *View, s *raster.Screen, cursor *raster.Highlight, lay *profile.Layout) {
+	params := ParamLayout(s, lay)
+	for k, p := range params {
+		v.Params[k] = p.Value
+	}
+	if cursor == nil {
+		return
+	}
+	v.CursorRow = ptr(cursor.Row)
+	v.CursorText = ptr(strings.TrimSpace(cursor.Text))
+	// The parameter whose value starts nearest left of the cursor, on its
+	// row; the larger label wins a tie (labels are tried in order). The
+	// mixer's values are placed: the cursor is on one or on none (the EQ
+	// button, a value the profile leaves out).
+	placed := v.Kind == "mixer" && len(lay.Mixer) > 0
+	best, bestCol := "", -1
+	for _, k := range slices.Sorted(maps.Keys(params)) {
+		p := params[k]
+		if placed && p.Col != cursor.ColStart {
+			continue
+		}
+		if p.Row == cursor.Row && p.Col <= cursor.ColStart && p.Col >= bestCol {
+			best, bestCol = k, p.Col
+		}
+	}
+	if bestCol >= 0 {
+		v.CursorColumn = ptr(best)
+	}
+}
+
 // messageText joins the non-blank lines of the message area into one string.
-func messageText(at func(int) line, area profile.Area) string {
+func messageText(lines []line, area profile.Area) string {
 	var parts []string
 	for r := area.FirstRow; r <= area.LastRow; r++ {
-		if t := strings.TrimSpace(string(at(r))); t != "" {
+		if t := strings.TrimSpace(string(lineAt(lines, r))); t != "" {
 			parts = append(parts, t)
 		}
 	}
@@ -435,16 +467,16 @@ func HexValue(text string) (int, bool) {
 // theme), relative to the main row, the one with the most letters.
 func mapLevel(s *raster.Screen, lay *profile.Layout) *int {
 	g := s.Grid()
-	type rc struct {
+	type letter struct {
 		r  int
 		fg wire.Color
 	}
-	var cells []rc
+	var cells []letter
 	colours := map[wire.Color]int{}
 	for r := lay.ViewMap.FirstRow; r <= lay.ViewMap.LastRow && r < len(g); r++ {
 		for c := lay.ViewMap.FirstCol; c <= lay.ViewMap.LastCol && c < len(g[r]); c++ {
 			if cell := g[r][c]; cell != nil && cell.Char != ' ' {
-				cells = append(cells, rc{r, cell.FG})
+				cells = append(cells, letter{r, cell.FG})
 				colours[cell.FG]++
 			}
 		}
@@ -455,6 +487,8 @@ func mapLevel(s *raster.Screen, lay *profile.Layout) *int {
 			unique = append(unique, c.r)
 		}
 	}
+	// One letter in the accent, all the others in one colour: anything else
+	// is not the map (a theme whose accent is its text colour, a half drawn map).
 	if len(unique) != 1 || len(colours) != 2 {
 		return nil
 	}
@@ -465,16 +499,17 @@ func mapLevel(s *raster.Screen, lay *profile.Layout) *int {
 		}
 		perRow[c.r]++
 	}
-	main := rows[0]
+	mainRow := rows[0]
 	for _, r := range rows {
-		if perRow[r] > perRow[main] {
-			main = r
+		if perRow[r] > perRow[mainRow] {
+			mainRow = r
 		}
 	}
-	if perRow[main] < 4 {
+	// The main row names several views: fewer letters are not the map.
+	if perRow[mainRow] < 4 {
 		return nil
 	}
-	return ptr(unique[0] - main)
+	return ptr(unique[0] - mainRow)
 }
 
 // PromptText returns the question of a confirmation prompt on screen, if
@@ -499,6 +534,7 @@ func PromptText(lines []string, p profile.Prompt) *string {
 	return nil
 }
 
+// noteNames are the names of the notes in an octave, as the M8 writes them.
 var noteNames = []string{"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"}
 
 // NoteNumber reads a note: "C-4" is 48 (C-0 is 0). Octaves above 9 are

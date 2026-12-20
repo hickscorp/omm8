@@ -24,6 +24,8 @@ func (e *Editor) onMainRow(kind string) bool { return slices.Contains(e.mainRow(
 func (e *Editor) Home() (view.View, error) {
 	v := e.knownView(400 * time.Millisecond)
 	var err error
+	// Each pass takes one step back; eight are more than the deepest view
+	// needs, and a prompt or a dropped press costs a pass.
 	for range 8 {
 		if v.Prompt != nil {
 			was := *v.Prompt
@@ -76,6 +78,8 @@ func (e *Editor) GotoView(kind string) (view.View, error) {
 		return v, err
 	}
 	row := e.mainRow()
+	// One step along the row per pass. A step can land off the row (a
+	// view the profile does not know), and Home then starts again.
 	for range 8 {
 		if v.Kind == kind {
 			return v, nil
@@ -124,45 +128,7 @@ func (e *Editor) reachInstruments() (view.View, error) {
 		return v, err
 	}
 	if _, ok := cursorHex(v); !ok {
-		type cell struct{ row, track int }
-		var cells []cell
-		for _, r := range v.Rows {
-			for t, c := range r.Tracks {
-				if _, ok := hex(c); ok {
-					cells = append(cells, cell{r.Row, t + 1})
-				}
-			}
-		}
-		if len(cells) == 0 { // the song view shows rows without chains: look in the rest of the song
-			if err := e.eachSongPage(func(page map[int]map[int]string) bool {
-				for _, r := range sortedKeys(page) {
-					for _, t := range sortedKeys(page[r]) {
-						if _, ok := hex(page[r][t]); ok {
-							cells = append(cells, cell{r, t})
-							return true
-						}
-					}
-				}
-				return false
-			}); err != nil {
-				return v, err
-			}
-		}
-		if len(cells) == 0 {
-			return v, errorf("the song has no chain, and the M8 only opens instruments from a " +
-				"phrase: write a phrase first (m8_write_phrase creates its chain and phrase), then try again")
-		}
-		here := 0
-		if v.CursorRow != nil {
-			here = *v.CursorRow
-		}
-		best := cells[0]
-		for _, c := range cells[1:] {
-			if abs(c.row-here) < abs(best.row-here) {
-				best = c
-			}
-		}
-		if _, err := e.MoveCursor(&best.row, fmt.Sprintf("track%d", best.track)); err != nil {
+		if v, err = e.toNearestChain(v); err != nil {
 			return v, err
 		}
 	}
@@ -170,21 +136,78 @@ func (e *Editor) reachInstruments() (view.View, error) {
 		return v, err
 	}
 	if _, ok := cursorHex(v); !ok {
-		var rows []int
-		for _, r := range v.Rows {
-			if _, ok := hex(r.Cells["phrase"]); ok {
-				rows = append(rows, r.Row)
-			}
-		}
-		if len(rows) == 0 {
-			return v, errorf("chain %02X has no phrase, and the M8 only opens instruments from a phrase: "+
-				"write a phrase first (m8_write_phrase at that song cell), then try again", deref(v.Number))
-		}
-		if _, err := e.MoveCursor(&rows[0], "phrase"); err != nil {
+		if v, err = e.toFirstPhrase(v); err != nil {
 			return v, err
 		}
 	}
 	return e.GotoView("phrase")
+}
+
+// toNearestChain moves the song view's cursor to the song cell holding a
+// chain nearest its row: on screen, else the first in the song. A song
+// without a chain is an *Error.
+func (e *Editor) toNearestChain(v view.View) (view.View, error) {
+	type cell struct{ row, track int }
+	var cells []cell
+	for _, r := range v.Rows {
+		for t, c := range r.Tracks {
+			if _, ok := hex(c); ok {
+				cells = append(cells, cell{r.Row, t + 1})
+			}
+		}
+	}
+	if len(cells) == 0 { // the song view shows rows without chains: look in the rest of the song
+		if err := e.eachSongPage(func(page map[int]map[int]string) bool {
+			if r, t, ok := firstChain(page); ok {
+				cells = append(cells, cell{r, t})
+				return true
+			}
+			return false
+		}); err != nil {
+			return v, err
+		}
+	}
+	if len(cells) == 0 {
+		return v, errorf("the song has no chain, and the M8 only opens instruments from a " +
+			"phrase: write a phrase first (m8_write_phrase creates its chain and phrase), then try again")
+	}
+	here := 0
+	if v.CursorRow != nil {
+		here = *v.CursorRow
+	}
+	best := cells[0]
+	for _, c := range cells[1:] {
+		if abs(c.row-here) < abs(best.row-here) {
+			best = c
+		}
+	}
+	return e.MoveCursor(&best.row, fmt.Sprintf("track%d", best.track))
+}
+
+// firstChain is the first song cell holding a chain in rows read by
+// ReadSong.
+func firstChain(song map[int]map[int]string) (row, track int, ok bool) {
+	for _, r := range sortedKeys(song) {
+		for _, t := range sortedKeys(song[r]) {
+			if _, isHex := hex(song[r][t]); isHex {
+				return r, t, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// toFirstPhrase moves the chain view's cursor to its first row holding a
+// phrase. A chain without a phrase is an *Error.
+func (e *Editor) toFirstPhrase(v view.View) (view.View, error) {
+	for _, r := range v.Rows {
+		if _, ok := hex(r.Cells["phrase"]); ok {
+			row := r.Row
+			return e.MoveCursor(&row, "phrase")
+		}
+	}
+	return v, errorf("chain %02X has no phrase, and the M8 only opens instruments from a phrase: "+
+		"write a phrase first (m8_write_phrase at that song cell), then try again", deref(v.Number))
 }
 
 // abs is the absolute value of n.
@@ -273,6 +296,9 @@ func (e *Editor) MoveCursor(row *int, column string) (view.View, error) {
 		return v, errorf("no grid in %s view", v.Kind)
 	}
 	var err error
+	// Press all the moves at once, then read where the cursor ended: a
+	// press dropped during playback leaves it short, and the next pass
+	// makes up the difference.
 	for range 6 {
 		if v.CursorRow == nil || v.CursorColumn == nil || !slices.Contains(order, *v.CursorColumn) {
 			return v, errorf("cursor not found on %s", v.Summary())
@@ -314,6 +340,8 @@ func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
 	if v, err = e.GotoView(kind); err != nil {
 		return v, err
 	}
+	// 140 steps reach any of the FF numbers by 16 and by 1, with room for
+	// dropped presses.
 	for range 140 {
 		if v.Number == nil {
 			return v, errorf("no number in the title (%s)", v.Summary())
@@ -365,12 +393,7 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 	params := e.params()
 	p, ok := params[label]
 	if !ok {
-		var have []string
-		for k := range params {
-			have = append(have, k)
-		}
-		slices.Sort(have)
-		return v, errorf("no parameter %q here; have: %s", label, strings.Join(have, ", "))
+		return v, errorf("no parameter %q here; have: %s", label, paramNames(params))
 	}
 	kind, target := v.Kind, place{p.Row, p.Col}
 	known := map[place]map[string]place{} // where each move went
@@ -562,12 +585,10 @@ func (e *Editor) Restore(p view.Position) {
 	if !e.onMainRow(p.Kind) && p.Kind != "live" {
 		return
 	}
-	row := func() *int {
-		if p.Row < 0 {
-			return nil
-		}
+	var row *int // nil: the view has no row under its cursor
+	if p.Row >= 0 {
 		r := p.Row
-		return &r
+		row = &r
 	}
 	var err error
 	switch {
@@ -575,12 +596,12 @@ func (e *Editor) Restore(p view.Position) {
 		if _, err = e.GotoView("song"); err != nil {
 			return
 		}
-		if r := row(); r != nil {
-			if _, err = e.MoveCursor(r, p.Column); err != nil {
+		if row != nil {
+			if _, err = e.MoveCursor(row, p.Column); err != nil {
 				return
 			}
 		}
-		if p.Kind == "live" {
+		if p.Kind == "live" { // live mode is the song view, entered with shift+left
 			e.pressUntil("shift+left", func(w view.View) bool { return w.Kind == "live" }, 500*time.Millisecond)
 		}
 		return
@@ -598,9 +619,39 @@ func (e *Editor) Restore(p view.Position) {
 	if err != nil {
 		return
 	}
-	if r := row(); r != nil && p.Column != "" && p.Kind != "instrument" {
-		e.MoveCursor(r, p.Column)
+	// Then the cell: a grid's row and column, or an instrument's parameter.
+	if row != nil && p.Column != "" && p.Kind != "instrument" {
+		e.MoveCursor(row, p.Column)
 	} else if p.Kind == "instrument" && p.Column != "" {
 		e.MoveToParam(p.Column)
 	}
+}
+
+// reach opens a view the profile reaches from the song view (kind
+// "mixer" or "project"; name is how messages call it). It also returns
+// the song view's cursor on the way, nil when the view was on screen
+// already: the mixer's track row is the song view's track column, which
+// SetMixer puts back.
+func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
+	v := e.knownView(400 * time.Millisecond)
+	if v.Kind == kind {
+		return v, nil, nil
+	}
+	chord, ok := e.prof.Firmware.Nav.Reach[kind]
+	if !ok {
+		return v, nil, errorf("this M8's profile doesn't say how to reach %s", name)
+	}
+	v, err := e.GotoView("song")
+	if err != nil {
+		return v, nil, err
+	}
+	song := v.Position()
+	e.at = nil
+	if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, 500*time.Millisecond); err != nil {
+		return v, nil, err
+	}
+	if v.Kind != kind {
+		return v, nil, errorf("could not open %s (%s)", name, v.Summary())
+	}
+	return v, &song, nil
 }

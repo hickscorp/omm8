@@ -6,14 +6,21 @@ The command is `omm8` ([install it](../README.md#install)). It has `detect`, `sc
 omm8 detect                        # find the M8
 omm8 screen                        # print the screen as text
 omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
-omm8 replay F [--steps] [-v]       # rebuild screens from a recording, with statistics
-omm8 serve [--record F] [--ui ADDR] [--pty LINK] [--unverified]   # MCP server on stdio; web UI; m8c's device
+omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with statistics
+omm8 serve [--ui ADDR] [--pty LINK] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device
 omm8 bridge [--listen ADDR] [--pty LINK]          # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
-omm8 version                       # the version, such as "omm8 0.1.0" (md/releases.md)
+omm8 version                       # the version, such as "omm8 0.3.0"
 ```
 
 omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large font. On another model, firmware or font it reads the screen with guesses, which every screen it returns lists, and refuses EDIT, so that a misread layout can't write in the wrong place. `--unverified` (on `serve`, `bridge` and `press`) allows EDIT there anyway.
+
+Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
+
+- `--port /dev/ttyACM0` picks the serial port; it is found by USB ID otherwise.
+- `--record F` records the session (not on `screen`), for bug reports.
+
+`press` also takes `--each` (the screen after every chord) and `--force` (EDIT on dangerous items and prompts, as `allow_dangerous` does for agents). Options go before the chords or the file: `omm8 replay --steps F`. `bridge --listen ''` serves no web UI, only `--pty`.
 
 ## The web UI
 
@@ -58,7 +65,7 @@ cursor: row 6 col 3-5 'C-4'
 accent: r3c1 'PHRASE', r3c8 '00', r5c3 'N', r6c1 '0', r7c34 '1', r20c36 'P'
 ```
 
-For development, `omm8 press --each --record F` presses chords, prints the screen after each and records the session, and `omm8 call` calls the MCP tools through a real MCP client, as an agent does ([MCP calls](#mcp-calls)).
+To report a bug, `omm8 press --each --record F` presses chords, prints the screen after each and records the session, and `omm8 call` calls the MCP tools through a real MCP client, as an agent does ([MCP calls](#mcp-calls)).
 
 ## MCP calls
 

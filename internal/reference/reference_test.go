@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// Every topic is listed and readable.
 func TestTopics(t *testing.T) {
 	if got := strings.Join(Topics(), ","); got != "effects,instruments,live-performance,modulation,overview,shortcuts,tables" {
 		t.Fatalf("topics %s", got)

@@ -37,6 +37,7 @@ func (b *backend) Call(_ context.Context, name string, args json.RawMessage) (Ca
 	return CallResult{Text: name + " " + string(args)}, nil
 }
 
+// setup serves the UI for a virtual M8.
 func setup(t *testing.T) (*httptest.Server, *vm8.M8, *backend) {
 	t.Helper()
 	m8 := vm8.New(profile.Fallback())
@@ -57,6 +58,8 @@ func setup(t *testing.T) (*httptest.Server, *vm8.M8, *backend) {
 	return srv, m8, b
 }
 
+// post POSTs body to url, with header as X-OMM8 unless it is empty, and
+// returns the status code.
 func post(t *testing.T, url, header string, body string) int {
 	t.Helper()
 	req, _ := http.NewRequest("POST", url, strings.NewReader(body))
@@ -169,6 +172,7 @@ func TestHostGuard(t *testing.T) {
 	}
 }
 
+// itoa is n in decimal.
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 // The tools card's endpoints: the list, and a call, which needs the UI's

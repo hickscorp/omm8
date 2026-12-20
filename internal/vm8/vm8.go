@@ -117,7 +117,7 @@ type M8 struct {
 	// itself is not kept).
 	Naming       bool
 	charOpen     bool // the character picker shows
-	charR, charC int  // the character under its cursor, in charRows
+	charR, charC int  // the character under its cursor, in the layout's CharPicker.Keys
 	lastChar     byte // the last character chosen
 
 	picking bool // the effect picker is open (EDIT held on a command)
@@ -190,12 +190,15 @@ func (m *M8) Close() error {
 	return nil
 }
 
-// Write takes a message from omm8.
+// Write takes a message from omm8: E (SystemInfo, then drawing), R (a full
+// redraw) or a button state (C). Others are ignored.
 func (m *M8) Write(b []byte) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
 	case len(b) == 1 && b[0] == 'E':
+		// SystemInfo: the profile's hardware, the newest firmware its
+		// description covers, and the hardware's first font.
 		h, f := m.prof.Hardware, m.prof.Firmware.Versions.To
 		font := byte(0)
 		if len(h.Fonts) > 0 {
@@ -303,14 +306,7 @@ func (m *M8) setButtons(b wire.Buttons) {
 		}
 		if chord, ok := m.interrupt[m.presses]; ok {
 			delete(m.interrupt, m.presses)
-			defer func() { // the user's press lands right after this one
-				held := m.buttons
-				m.buttons = 0
-				m.setButtons(chord)
-				m.setButtons(0)
-				m.buttons = held
-				m.editOnly = false
-			}()
+			defer m.PressLocked(chord) // the user's press lands right after this one
 		}
 	}
 	if m.Naming || m.onName() {
@@ -384,9 +380,6 @@ func step(dir wire.Buttons) (dr, dc int) {
 	return 0, 0
 }
 
-// charRows are the character picker's keys (Model:02, firmware 6.6.5).
-var charRows = []string{"1234567890", "QWERTYUIOP", "ASDFGHJKL ", "ZXCVBNM_-+", "!@#$%^&=()"}
-
 // clamp keeps n between lo and hi.
 func clamp(n, lo, hi int) int { return max(lo, min(hi, n)) }
 
@@ -424,11 +417,7 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		if n == 16 { // a jump scrolls a page, the cursor keeping its place on screen
 			m.songTop = clamp(m.songTop+dr*16, 0, 256-m.lay.GridRows)
 		}
-		if m.songRow < m.songTop {
-			m.songTop = m.songRow
-		} else if m.songRow >= m.songTop+m.lay.GridRows {
-			m.songTop = m.songRow - m.lay.GridRows + 1
-		}
+		m.scroll()
 	case "chain":
 		m.chainRow = clamp(m.chainRow+dr, 0, 15)
 		m.chainCol = clamp(m.chainCol+dc, 0, len(m.columns())-1)
@@ -499,7 +488,7 @@ func (m *M8) at() (*int, string) {
 	case "instrument":
 		return &s.Instrument, col
 	}
-	slot := int(col[2] - '1')
+	slot := fxSlot(col)
 	if strings.HasSuffix(col, "_value") {
 		if s.FX[slot].Command == empty {
 			return nil, col
@@ -507,6 +496,16 @@ func (m *M8) at() (*int, string) {
 		return &s.FX[slot].Value, "fx_value"
 	}
 	return &s.FX[slot].Command, "fx"
+}
+
+// fxSlot is the effect slot (0-2) of a phrase column: 1 in "fx2_value".
+func fxSlot(col string) int { return int(col[2] - '1') }
+
+// bringFXValue gives the effect command under the phrase cursor the last
+// value used, as a command inserted into an empty slot gets on the M8.
+func (m *M8) bringFXValue() {
+	slot := fxSlot(m.columns()[m.phrCol])
+	m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
 }
 
 // cellID identifies the cell under the cursor, to tell a double tap from
@@ -547,8 +546,7 @@ func (m *M8) editTap() {
 // instrument used (Model:02, firmware 6.6.5).
 func (m *M8) fillStep(col string) {
 	if col == "fx" && m.kind == "phrase" { // a command brings the last value used
-		slot := int(m.columns()[m.phrCol][2] - '1')
-		m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
+		m.bringFXValue()
 		return
 	}
 	if col != "note" || m.kind != "phrase" {
@@ -652,7 +650,7 @@ func (m *M8) adjust(dir wire.Buttons) {
 			*p = clamp(*p+d, 0, 119)
 		}
 	case "fx": // within the command's group, as on the M8
-		lo, hi := 0, mixerFX(m)
+		lo, hi := 0, m.mixerFX()
 		if *p >= hi {
 			lo, hi = hi, len(m.prof.Firmware.FX)
 		}
@@ -669,7 +667,12 @@ func (m *M8) adjust(dir wire.Buttons) {
 
 // -- drawing ---------------------------------------------------------------------
 
-// screen draws the current view as a 40x24 grid of cells from the layout.
+// putFunc writes text on the virtual screen from a cell on, in colours.
+type putFunc func(r, c int, s string, fg, bg wire.Color)
+
+// screen draws the current view as a 40x24 grid of cells from the layout:
+// the view (or a picker or save screen over it), its title, the cursor in
+// the accent, the track display and the view map.
 func (m *M8) screen() [][]cell {
 	rows, cols := 24, 40
 	g := make([][]cell, rows)
@@ -686,31 +689,18 @@ func (m *M8) screen() [][]cell {
 			}
 		}
 	}
-	hex := func(n int) string {
-		if n == empty {
-			return "--"
-		}
-		return fmt.Sprintf("%02X", n)
-	}
-	lay := m.lay
-	var title string
-	var curRow, curCol int
-	var curW int
+	// What shows: the view, or a picker or a save screen over it, which
+	// has no title.
 	kind := m.kind
+	var title string
+	var curRow, curCol, curW int
 	if m.picking {
 		kind = "picker"
 		curRow, curCol, curW = m.drawPicker(put)
 	}
 	if m.charOpen {
-		// No title: the keys, and RANDOM with the layout switch below them.
 		kind = "charpicker"
-		for r, keys := range charRows {
-			for c := range len(keys) {
-				put(9+r, 9+2*c, keys[c:c+1], white, black)
-			}
-		}
-		put(15, 9, "RANDOM      QWERTY>", white, black)
-		curRow, curCol, curW = 9+m.charR, 9+2*m.charC, 1
+		curRow, curCol, curW = m.drawCharPicker(put)
 	}
 	if m.saving != saveNone {
 		kind = "saving"
@@ -719,57 +709,13 @@ func (m *M8) screen() [][]cell {
 	switch kind {
 	case "song":
 		title = "SONG"
-		sl := lay.Song
-		for i := range lay.GridRows {
-			r := m.songTop + i
-			put(lay.GridTop+i, sl.RowCol, fmt.Sprintf("%02X", r), white, black)
-			for t := range sl.Tracks {
-				put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t, hex(m.Song[r][t]), white, black)
-				if pr, ok := m.PlayRows[t+1]; ok && pr == r {
-					put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t-1, ">", white, black)
-				}
-			}
-		}
-		curRow, curCol, curW = lay.GridTop+m.songRow-m.songTop, sl.TrackCol+sl.TrackStride*m.songTrack, sl.TrackWidth
-		if m.sel != nil { // not drawn while selecting
-			curW = 0
-		}
+		curRow, curCol, curW = m.drawSong(put)
 	case "chain":
 		title = fmt.Sprintf("CHAIN %02X%s", m.chain, m.mark(m.chainUses(m.chain)))
-		cs := lay.Chain.Columns
-		for r, row := range m.Chains[m.chain] {
-			put(lay.GridTop+r, 1, fmt.Sprintf("%X", r), white, black)
-			put(lay.GridTop+r, cs[0].Col, hex(row.Phrase), white, black)
-			put(lay.GridTop+r, cs[1].Col, fmt.Sprintf("%02X", row.Transpose), white, black)
-		}
-		c := cs[m.chainCol]
-		curRow, curCol, curW = lay.GridTop+m.chainRow, c.Col, c.Width
+		curRow, curCol, curW = m.drawChain(put)
 	case "phrase":
 		title = fmt.Sprintf("PHRASE %02X%s", m.phrase, m.mark(m.phraseUses(m.phrase)))
-		cs := lay.Phrase.Columns
-		for r, s := range m.Phrases[m.phrase] {
-			row := lay.GridTop + r
-			put(row, 1, fmt.Sprintf("%X", r), white, black)
-			note := "---"
-			if s.Note == Off {
-				note = "OFF"
-			} else if s.Note != empty {
-				note = view.NoteName(s.Note)
-			}
-			put(row, cs[0].Col, note, white, black)
-			put(row, cs[1].Col, hex(s.Volume), white, black)
-			put(row, cs[2].Col, hex(s.Instrument), white, black)
-			for i, f := range s.FX {
-				cmd, val := "---", "00"
-				if f.Command != empty {
-					cmd, val = m.prof.Firmware.FX[f.Command].Name, fmt.Sprintf("%02X", f.Value)
-				}
-				put(row, cs[3+2*i].Col, cmd, white, black)
-				put(row, cs[4+2*i].Col, val, white, black)
-			}
-		}
-		c := cs[m.phrCol]
-		curRow, curCol, curW = lay.GridTop+m.phraseRow, c.Col, c.Width
+		curRow, curCol, curW = m.drawPhrase(put)
 	case "mixer":
 		title = "MIXER"
 		curRow, curCol, curW = m.drawMixer(put)
@@ -777,15 +723,103 @@ func (m *M8) screen() [][]cell {
 		title = "PROJECT"
 		curRow, curCol, curW = m.drawProject(put)
 	}
-	put(lay.TitleRow, 1, title, white, black)
+	put(m.lay.TitleRow, 1, title, white, black)
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
-	// The track display: the note of each playing track (its chain.s first
-	// step), or a preview.
-	td := lay.TrackDisplay
-	if m.saving == saveAsking { // a prompt hides the track display
-		td.LastRow = td.FirstRow - 1
+	m.drawTrackDisplay(put)
+	m.drawViewMap(g, put)
+	return g
+}
+
+// hex is a cell's value as two hex digits, or "--" when empty.
+func hex(n int) string {
+	if n == empty {
+		return "--"
+	}
+	return fmt.Sprintf("%02X", n)
+}
+
+// drawSong draws the song view's rows from songTop, with the play markers,
+// and returns its cursor. The cursor is not drawn while selecting.
+func (m *M8) drawSong(put putFunc) (curRow, curCol, curW int) {
+	lay, sl := m.lay, m.lay.Song
+	for i := range lay.GridRows {
+		r := m.songTop + i
+		put(lay.GridTop+i, sl.RowCol, fmt.Sprintf("%02X", r), white, black)
+		for t := range sl.Tracks {
+			put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t, hex(m.Song[r][t]), white, black)
+			if pr, ok := m.PlayRows[t+1]; ok && pr == r {
+				put(lay.GridTop+i, sl.TrackCol+sl.TrackStride*t-1, ">", white, black)
+			}
+		}
+	}
+	curRow, curCol, curW = lay.GridTop+m.songRow-m.songTop, sl.TrackCol+sl.TrackStride*m.songTrack, sl.TrackWidth
+	if m.sel != nil {
+		curW = 0
+	}
+	return curRow, curCol, curW
+}
+
+// drawChain draws the chain view's rows, and returns its cursor.
+func (m *M8) drawChain(put putFunc) (curRow, curCol, curW int) {
+	lay, cs := m.lay, m.lay.Chain.Columns
+	for r, row := range m.Chains[m.chain] {
+		put(lay.GridTop+r, 1, fmt.Sprintf("%X", r), white, black)
+		put(lay.GridTop+r, cs[0].Col, hex(row.Phrase), white, black)
+		put(lay.GridTop+r, cs[1].Col, fmt.Sprintf("%02X", row.Transpose), white, black)
+	}
+	c := cs[m.chainCol]
+	return lay.GridTop + m.chainRow, c.Col, c.Width
+}
+
+// drawPhrase draws the phrase view's steps, and returns its cursor.
+func (m *M8) drawPhrase(put putFunc) (curRow, curCol, curW int) {
+	lay, cs := m.lay, m.lay.Phrase.Columns
+	for r, s := range m.Phrases[m.phrase] {
+		row := lay.GridTop + r
+		put(row, 1, fmt.Sprintf("%X", r), white, black)
+		note := "---"
+		if s.Note == Off {
+			note = "OFF"
+		} else if s.Note != empty {
+			note = view.NoteName(s.Note)
+		}
+		put(row, cs[0].Col, note, white, black)
+		put(row, cs[1].Col, hex(s.Volume), white, black)
+		put(row, cs[2].Col, hex(s.Instrument), white, black)
+		for i, f := range s.FX {
+			cmd, val := "---", "00"
+			if f.Command != empty {
+				cmd, val = m.prof.Firmware.FX[f.Command].Name, fmt.Sprintf("%02X", f.Value)
+			}
+			put(row, cs[3+2*i].Col, cmd, white, black)
+			put(row, cs[4+2*i].Col, val, white, black)
+		}
+	}
+	c := cs[m.phrCol]
+	return lay.GridTop + m.phraseRow, c.Col, c.Width
+}
+
+// drawCharPicker draws the character picker, which has no title: the keys,
+// and RANDOM with the layout switch below them. It returns its cursor.
+func (m *M8) drawCharPicker(put putFunc) (curRow, curCol, curW int) {
+	cp := m.lay.CharPicker
+	for r, keys := range cp.Keys {
+		for c := range len(keys) {
+			put(cp.FirstRow+r, cp.FirstCol+cp.Stride*c, keys[c:c+1], white, black)
+		}
+	}
+	put(cp.FirstRow+len(cp.Keys)+1, cp.FirstCol, cp.Random+"      "+cp.KeysLayout, white, black)
+	return cp.FirstRow + m.charR, cp.FirstCol + cp.Stride*m.charC, 1
+}
+
+// drawTrackDisplay draws the note of each playing track (its chain's first
+// step), or a preview. A save prompt hides it.
+func (m *M8) drawTrackDisplay(put putFunc) {
+	td := m.lay.TrackDisplay
+	if m.saving == saveAsking {
+		return
 	}
 	for t := 1; t <= td.LastRow-td.FirstRow+1; t++ {
 		note := "---"
@@ -801,20 +835,24 @@ func (m *M8) screen() [][]cell {
 		}
 		put(td.FirstRow+t-1, td.FirstCol, fmt.Sprintf("%d %s", t, note), white, black)
 	}
-	// The view map: P above, the main row, V below; the current view in the accent.
-	vm := lay.ViewMap
+}
+
+// drawViewMap draws the view map: P above, the main row, V below, with the
+// current view in the accent.
+func (m *M8) drawViewMap(g [][]cell, put putFunc) {
+	vm := m.lay.ViewMap
 	put(vm.FirstRow+1, vm.FirstCol, "P", white, black)
 	put(vm.FirstRow+2, vm.FirstCol, "SCPIT", white, black)
 	put(vm.FirstRow+3, vm.FirstCol, "V", white, black)
-	if m.kind == "mixer" { // the row below the main row
+	switch m.kind {
+	case "mixer": // the row below the main row
 		g[vm.FirstRow+3][vm.FirstCol].fg = accent
-	} else if m.kind == "project" { // the row above
+	case "project": // the row above
 		g[vm.FirstRow+1][vm.FirstCol].fg = accent
-	} else {
+	default:
 		i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
 		g[vm.FirstRow+2][vm.FirstCol+i].fg = accent
 	}
-	return g
 }
 
 // mark is the title mark of an item that is used more than once.
@@ -851,8 +889,10 @@ func (m *M8) phraseUses(p int) int {
 	return n
 }
 
-// redraw sends what changed since the last draw; a full redraw after a
-// clear.
+// redraw sends what changed since the last draw. After R, or when the
+// title changes (another view), it clears the screen and draws it whole,
+// as the M8 does; otherwise only the cells that changed. Nothing is sent
+// before E.
 func (m *M8) redraw() {
 	if !m.enabled {
 		return
@@ -912,13 +952,13 @@ func (m *M8) Text() string {
 // -- the effect picker -------------------------------------------------------------
 
 // mixerFX is where the second group of commands (mixer and effects) starts.
-func mixerFX(m *M8) int {
+func (m *M8) mixerFX() int {
 	return slices.IndexFunc(m.prof.Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "VMV" })
 }
 
 // pickerSections are the picker's groups: first and end command indexes.
 func (m *M8) pickerSections() [][2]int {
-	mid := mixerFX(m)
+	mid := m.mixerFX()
 	return [][2]int{{0, mid}, {mid, len(m.prof.Firmware.FX)}}
 }
 
@@ -942,8 +982,7 @@ func (m *M8) pick(b, was, down wire.Buttons) {
 			if *p == empty && m.kind == "phrase" {
 				// A command picked into an empty slot brings the last value
 				// used, as on the M8.
-				slot := int(m.columns()[m.phrCol][2] - '1')
-				m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
+				m.bringFXValue()
 			}
 			*p = m.pickAt
 			m.last[col] = *p
@@ -981,7 +1020,7 @@ func (m *M8) pick(b, was, down wire.Buttons) {
 
 // drawPicker draws the picker: the section titles, and the open section's
 // commands below its title, 8 to a row.
-func (m *M8) drawPicker(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+func (m *M8) drawPicker(put putFunc) (curRow, curCol, curW int) {
 	p := m.lay.Picker
 	names := []string{"SEQUENCER FX", "MIXER/EFFECTS"}
 	open, _, _ := m.pickerPlace(m.pickAt)

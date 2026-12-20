@@ -1,9 +1,9 @@
 package editor
 
 import (
+	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"omm8/internal/view"
 )
@@ -11,34 +11,8 @@ import (
 // GotoMixer opens the mixer view, the way the profile says (shift+down
 // from the song view on the Model:02).
 func (e *Editor) GotoMixer() (view.View, error) {
-	v, _, err := e.gotoMixer()
+	v, _, err := e.reach("mixer", "the mixer")
 	return v, err
-}
-
-// gotoMixer is GotoMixer, and the song view's cursor on the way, when it
-// went through the song view.
-func (e *Editor) gotoMixer() (view.View, *view.Position, error) {
-	v := e.knownView(400 * time.Millisecond)
-	if v.Kind == "mixer" {
-		return v, nil, nil
-	}
-	chord, ok := e.prof.Firmware.Nav.Reach["mixer"]
-	if !ok {
-		return v, nil, errorf("this M8's profile doesn't say how to reach the mixer")
-	}
-	v, err := e.GotoView("song")
-	if err != nil {
-		return v, nil, err
-	}
-	song := v.Position()
-	e.at = nil
-	if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == "mixer" }, 500*time.Millisecond); err != nil {
-		return v, nil, err
-	}
-	if v.Kind != "mixer" {
-		return v, nil, errorf("could not open the mixer (%s)", v.Summary())
-	}
-	return v, &song, nil
 }
 
 // SetMixer sets mixer levels by name (hex 00-FF), each checked on screen.
@@ -63,7 +37,7 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 		labels = append(labels, l)
 	}
 	slices.Sort(labels) // maps have no order: set them in a stable one
-	v, song, err := e.gotoMixer()
+	v, song, err := e.reach("mixer", "the mixer")
 	if err != nil {
 		return v, err
 	}
@@ -104,17 +78,5 @@ func (e *Editor) ReadMixer() (map[string]string, error) {
 
 // paramNames lists the labels of a parameter screen, sorted.
 func paramNames(params map[string]view.Param) string {
-	names := make([]string, 0, len(params))
-	for k := range params {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	out := ""
-	for i, n := range names {
-		if i > 0 {
-			out += ", "
-		}
-		out += n
-	}
-	return out
+	return strings.Join(slices.Sorted(maps.Keys(params)), ", ")
 }

@@ -80,11 +80,7 @@ var (
 func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 	blocks := false
 	if len(lay.Mixer) > 0 || len(lay.Blocks) > 0 {
-		text := s.Lines()
-		lines := make([]line, len(text))
-		for i, t := range text {
-			lines[i] = line(t)
-		}
+		lines := toLines(s.Lines())
 		kind, _, _ := title(lines, lay)
 		if kind == "mixer" && len(lay.Mixer) > 0 {
 			return placedParams(lines, lay.Mixer)
@@ -92,172 +88,173 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 		blocks = slices.Contains(lay.Blocks, kind)
 	}
 	g := s.Grid()
-	type rowToks struct {
-		r    int
-		toks []token
-	}
-	var rows []rowToks
+	var rows []rowTokens
 	for r := lay.Params.FirstRow; r <= lay.Params.LastRow && r < len(g); r++ {
-		rows = append(rows, rowToks{r, tokens(g[r], lay.ContentCols)})
+		rows = append(rows, rowTokens{r, tokens(g[r], lay.ContentCols)})
 	}
+	pr := paramReader{lay: lay, underCursor: map[[2]int]bool{}}
 	cursorRows := map[int]bool{}
-	type cellAt struct{ r, c int }
-	underCursor := map[cellAt]bool{}
 	for _, h := range s.Cursor() {
 		cursorRows[h.Row] = true
 		for c := h.ColStart; c <= h.ColEnd; c++ {
-			underCursor[cellAt{h.Row, c}] = true
+			pr.underCursor[[2]int{h.Row, c}] = true
 		}
 	}
-	var firsts counterColor
+	pr.labelColor, pr.hasLabelColor = labelColor(rows, cursorRows, lay.Params.FirstCol)
+	var found []*foundParam
+	for _, rt := range rows {
+		found = append(found, pr.readRow(rt)...)
+	}
+	return nameParams(found, blocks)
+}
+
+// rowTokens are the words of one screen row.
+type rowTokens struct {
+	r    int
+	toks []token
+}
+
+// labelColor is the labels' colour: the most common colour of the words at
+// column first, on rows the cursor is not on.
+func labelColor(rows []rowTokens, cursorRows map[int]bool, first int) (wire.Color, bool) {
+	var firsts raster.Counter[wire.Color]
 	for _, rt := range rows {
 		if cursorRows[rt.r] {
 			continue
 		}
 		for _, t := range rt.toks {
-			if t.col == lay.Params.FirstCol {
-				firsts.add(t.color)
+			if t.col == first {
+				firsts.Add(t.color)
 			}
 		}
 	}
-	labelColor, hasLabelColor := firsts.mostCommon()
+	return firsts.MostCommon()
+}
 
-	// acc collects one parameter while the rows are read: its label, where
-	// the label is, and its value.
-	type acc struct {
-		label              string
-		labelRow, labelCol int
-		row, start         int
-		value              string
-	}
-	var all []*acc
-	for _, rt := range rows {
-		var cur *acc // the parameter whose value the row is reading
-		end := 0
-		for i, t := range rt.toks {
-			// nxt is the word after t, if any.
-			var nxt *token
-			if i+1 < len(rt.toks) {
-				nxt = &rt.toks[i+1]
-			}
-			text := string(t.text)
-			closeNext := nxt != nil && nxt.col-(t.col+len(t.text)) <= 4
-			// A word after a wide gap, followed closely by a value, is a
-			// label whatever its colour.
-			spaced := t.col-end >= 3 && closeNext
-			// On the cursor's row every word has the accent colour: a word
-			// right after a complete value, itself followed by a value, is
-			// the next label ('FILTER 01LOWPASS MFX 00').
-			afterValue := cur != nil && cur.value != "" && closeNext && labelRe.MatchString(text)
-			// nxt is never nil in beforeValue: spaced and afterValue need closeNext.
-			// The cursor is on a value: its word in the labels' colour (a
-			// theme whose accent is the labels' colour) is no label for that.
-			inLabelColor := hasLabelColor && t.color == labelColor && !hexish(t.text) && !underCursor[cellAt{rt.r, t.col}]
-			beforeValue := (spaced || afterValue) && !hexish(t.text) && hexish(nxt.text)
-			// A word touching the value before it, with no space, is the rest
-			// of that value even in the labels' colour: "00" "PULSE" "12%".
-			touching := cur != nil && cur.start >= 0 && t.col == end
-			isLabel := (t.col == lay.Params.FirstCol || inLabelColor || beforeValue) && !touching
-			// A label of two words ("LIVE QUANTIZ", "TIME STATS"): the
-			// second follows the first after one space, before any value. On
-			// the cursor's row, where labels and values share a colour, it
-			// is told by the value right after it.
-			labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text) &&
-				labelRe.MatchString(text) && (isLabel || closeNext && hexish(nxt.text))
-			// A name (NAME) is free text: everything after its label on its
-			// row is its value, its spaces kept ("OMM8 TEST---").
-			inText := cur != nil && cur.labelRow == rt.r && slices.Contains(lay.TextParams, cur.label)
-			switch {
-			case inText && cur.start < 0:
-				cur.start, cur.value = t.col, text
-			case inText:
-				cur.value += strings.Repeat(" ", t.col-end) + text
-			case labelGoesOn:
-				cur.label += " " + text
-			case isLabel:
-				cur = &acc{text, rt.r, t.col, rt.r, -1, ""}
-				all = append(all, cur)
-			case cur != nil && cur.value != "" && symbolsRe.MatchString(text):
-				// A cell of symbols after a value is a button of its own
-				// (TEMPO's tap, "<>"), not part of the value.
-			case cur != nil && (cur.start < 0 || t.col-end <= 2):
-				if cur.start < 0 {
-					cur.start = t.col
-				}
-				// Words that touch on screen are one value drawn in two
-				// colours ("05" "TRIANGLE" off the cursor's row): joined as
-				// drawn, "05TRIANGLE", as on the cursor's row.
-				switch {
-				case cur.value == "":
-					cur.value = text
-				case t.col == end:
-					cur.value += text
-				default:
-					cur.value += " " + text
-				}
-			default:
-				cur = nil // a lone word far from its label: a button (LOAD, SAVE)
-			}
-			end = t.col + len(t.text)
+// foundParam is one parameter as the rows are read: its label, where the
+// label is, and where its value starts (start -1 until it has one).
+type foundParam struct {
+	label              string
+	labelRow, labelCol int
+	row, start         int
+	value              string
+}
+
+// paramReader tells labels from values on the rows of a parameter screen.
+type paramReader struct {
+	lay           *profile.Layout
+	labelColor    wire.Color
+	hasLabelColor bool
+	underCursor   map[[2]int]bool // row, column
+}
+
+// readRow reads the labels and values of one row, in order. A value goes
+// to the label before it on its row; a parameter's label may go on over two
+// words.
+func (pr paramReader) readRow(rt rowTokens) []*foundParam {
+	var found []*foundParam
+	var cur *foundParam // the parameter whose value the row is reading
+	end := 0            // the column after the last word read
+	for i, t := range rt.toks {
+		// nxt is the word after t, if any.
+		var nxt *token
+		if i+1 < len(rt.toks) {
+			nxt = &rt.toks[i+1]
 		}
+		text := string(t.text)
+		closeNext := nxt != nil && nxt.col-(t.col+len(t.text)) <= 4
+		// A word after a wide gap, followed closely by a value, is a
+		// label whatever its colour.
+		spaced := t.col-end >= 3 && closeNext
+		// On the cursor's row every word has the accent colour: a word
+		// right after a complete value, itself followed by a value, is
+		// the next label ('FILTER 01LOWPASS MFX 00').
+		afterValue := cur != nil && cur.value != "" && closeNext && labelRe.MatchString(text)
+		// The cursor is on a value: its word in the labels' colour (a
+		// theme whose accent is the labels' colour) is no label for that.
+		inLabelColor := pr.hasLabelColor && t.color == pr.labelColor && !hexish(t.text) &&
+			!pr.underCursor[[2]int{rt.r, t.col}]
+		// nxt is never nil here: spaced and afterValue need closeNext.
+		beforeValue := (spaced || afterValue) && !hexish(t.text) && hexish(nxt.text)
+		// A word touching the value before it, with no space, is the rest
+		// of that value even in the labels' colour: "00" "PULSE" "12%".
+		touching := cur != nil && cur.start >= 0 && t.col == end
+		isLabel := (t.col == pr.lay.Params.FirstCol || inLabelColor || beforeValue) && !touching
+		// A label of two words ("LIVE QUANTIZ", "TIME STATS"): the
+		// second follows the first after one space, before any value. On
+		// the cursor's row, where labels and values share a colour, it
+		// is told by the value right after it.
+		labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text) &&
+			labelRe.MatchString(text) && (isLabel || closeNext && hexish(nxt.text))
+		// A name (NAME) is free text: everything after its label on its
+		// row is its value, its spaces kept ("OMM8 TEST---").
+		inText := cur != nil && cur.labelRow == rt.r && slices.Contains(pr.lay.TextParams, cur.label)
+		switch {
+		case inText && cur.start < 0:
+			cur.start, cur.value = t.col, text
+		case inText:
+			cur.value += strings.Repeat(" ", t.col-end) + text
+		case labelGoesOn:
+			cur.label += " " + text
+		case isLabel:
+			cur = &foundParam{text, rt.r, t.col, rt.r, -1, ""}
+			found = append(found, cur)
+		case cur != nil && cur.value != "" && symbolsRe.MatchString(text):
+			// A cell of symbols after a value is a button of its own
+			// (TEMPO's tap, "<>"), not part of the value.
+		case cur != nil && (cur.start < 0 || t.col-end <= 2):
+			if cur.start < 0 {
+				cur.start = t.col
+			}
+			// Words that touch on screen are one value drawn in two
+			// colours ("05" "TRIANGLE" off the cursor's row): joined as
+			// drawn, "05TRIANGLE", as on the cursor's row.
+			switch {
+			case cur.value == "":
+				cur.value = text
+			case t.col == end:
+				cur.value += text
+			default:
+				cur.value += " " + text
+			}
+		default:
+			cur = nil // a lone word far from its label: a button (LOAD, SAVE)
+		}
+		end = t.col + len(t.text)
 	}
-	// On a view of blocks, a label is named after the head of its block:
-	// the label at the top of the labels right above it in its column
-	// ("MOD2 DEST"). Elsewhere a label shown again is named so, its first
-	// showing (in reading order) keeping the bare label.
-	at := map[[2]int]*acc{}
-	for _, a := range all {
-		at[[2]int{a.labelRow, a.labelCol}] = a
+	return found
+}
+
+// nameParams names the parameters found, in reading order. On a view of
+// blocks, a label is named after the head of its block: the label at the
+// top of the labels right above it in its column ("MOD2 DEST"). Elsewhere a
+// label shown again is named so, its first showing keeping the bare label.
+// A label without a value is left out, and so is a name already taken.
+func nameParams(found []*foundParam, blocks bool) map[string]Param {
+	at := map[[2]int]*foundParam{}
+	for _, f := range found {
+		at[[2]int{f.labelRow, f.labelCol}] = f
 	}
 	params := map[string]Param{}
 	shown := map[string]bool{}
-	for _, a := range all {
-		name := a.label
-		again := shown[a.label]
-		shown[a.label] = true
+	for _, f := range found {
+		name := f.label
+		again := shown[f.label]
+		shown[f.label] = true
 		if blocks || again {
-			head := a
-			for r := a.labelRow - 1; at[[2]int{r, a.labelCol}] != nil; r-- {
-				head = at[[2]int{r, a.labelCol}]
+			head := f
+			for r := f.labelRow - 1; at[[2]int{r, f.labelCol}] != nil; r-- {
+				head = at[[2]int{r, f.labelCol}]
 			}
-			if head != a {
-				name = head.label + " " + a.label
+			if head != f {
+				name = head.label + " " + f.label
 			}
 		}
-		if _, taken := params[name]; a.start >= 0 && !taken {
-			params[name] = Param{a.row, a.start, a.value}
+		if _, taken := params[name]; f.start >= 0 && !taken {
+			params[name] = Param{f.row, f.start, f.value}
 		}
 	}
 	return params
-}
-
-// counterColor counts colours; the first seen wins a tie.
-type counterColor struct {
-	n     map[wire.Color]int
-	order []wire.Color
-}
-
-// add counts one more use of colour k.
-func (c *counterColor) add(k wire.Color) {
-	if c.n == nil {
-		c.n = map[wire.Color]int{}
-	}
-	if c.n[k] == 0 {
-		c.order = append(c.order, k)
-	}
-	c.n[k]++
-}
-
-// mostCommon returns the colour counted most; false when none was counted.
-func (c *counterColor) mostCommon() (wire.Color, bool) {
-	var best wire.Color
-	top := 0
-	for _, k := range c.order {
-		if c.n[k] > top {
-			best, top = k, c.n[k]
-		}
-	}
-	return best, top > 0
 }
 
 // placedParams reads values at the places the profile gives (the mixer).

@@ -1,0 +1,113 @@
+package editor
+
+import (
+	"time"
+
+	"omm8/internal/model"
+	"omm8/internal/view"
+)
+
+// playing tells whether the song view shows a play marker. The markers are
+// on the playing rows, which can be scrolled off screen: then only the
+// track display shows that the song plays (plays).
+func playing(v view.View) bool { return len(v.PlayingTracks) > 0 }
+
+// plays tells whether the song plays, read in the song view: from its
+// play markers, or from the track display on its right, which shows the
+// notes of the playing tracks wherever the cursor is. Notes the model knows
+// were left shown by a keyjazz omm8 played don't count. Another note shown
+// there can still be a preview (keyjazz, a MIDI note): Play and Stop check
+// what PLAY did.
+func (e *Editor) plays(v view.View) bool { return playing(v) || len(e.sounding(v)) > 0 }
+
+// sounding is the track display's notes without those the model knows
+// were left shown by a keyjazz omm8 played (model.HoldNotes).
+func (e *Editor) sounding(v view.View) map[int]string {
+	if e.model == nil {
+		return v.NowPlaying
+	}
+	ui := model.UI{NowPlaying: v.NowPlaying, Held: e.model.UI().Held}
+	return ui.Sounding()
+}
+
+// songPlaying tells whether the song plays, from v (any view) and, when
+// v doesn't show it, from what the model last saw.
+func (e *Editor) songPlaying(v view.View) bool {
+	if e.plays(v) || v.PlayRow != nil {
+		return true
+	}
+	if e.model != nil {
+		ui := e.model.UI()
+		return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0
+	}
+	return false
+}
+
+// Play plays the song from songRow (restarting if it is playing).
+func (e *Editor) Play(songRow int) (view.View, error) {
+	if _, err := e.GotoView("song"); err != nil {
+		return view.View{}, err
+	}
+	v, err := e.MoveCursor(&songRow, "")
+	if err != nil {
+		return v, err
+	}
+	if e.plays(v) {
+		// PLAY toggles: pressed again before the stop shows, it would start
+		// the song again, so each press waits well past the 0.1 s a stop
+		// takes to show (as Stop does); one that still shows playback then
+		// was dropped, as presses are during playback.
+		marked := playing(v)
+		for range 3 {
+			if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
+				1500*time.Millisecond); err != nil {
+				return v, err
+			}
+			if !marked && playing(v) {
+				// Only notes showed, and PLAY started the song from the cursor:
+				// they were a preview.
+				return v, nil
+			}
+			if !e.plays(v) {
+				break
+			}
+		}
+		if e.plays(v) {
+			return v, errorf("pressed PLAY three times to restart from row %02X but the song still plays", songRow)
+		}
+	}
+	// The song plays from the cursor row, which is on screen: its markers show.
+	if v, err = e.pressUntil("play", playing, 800*time.Millisecond); err != nil {
+		return v, err
+	}
+	if !playing(v) {
+		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
+	}
+	return v, nil
+}
+
+// Stop stops the song. PLAY toggles playback, and only an empty track
+// display shows the song stopped wherever the song view is scrolled: the
+// play markers can be off screen, and a note shown there can be a preview
+// (keyjazz, a MIDI note) on a stopped song, which PLAY then starts. So
+// Stop presses PLAY until the track display is empty: twice for a
+// preview, and once more for a press dropped on the way. A keyjazz note
+// omm8 played is known not to sound: it presses nothing for that.
+func (e *Editor) Stop() (view.View, error) {
+	v, err := e.GotoView("song")
+	if err != nil || !e.plays(v) {
+		return v, err
+	}
+	for range 3 {
+		// A stop clears the display at once on the M8 (0.1 s), but PLAY
+		// toggles: a press made before a slow screen showed the stop would
+		// start the song again. Wait well past it.
+		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) }, 1500*time.Millisecond); err != nil {
+			return v, err
+		}
+		if !e.plays(v) {
+			return v, nil
+		}
+	}
+	return v, errorf("pressed PLAY three times but the song is still playing")
+}

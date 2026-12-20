@@ -60,7 +60,10 @@ func Raw(fd int) error {
 	return unix.IoctlSetTermios(fd, unix.TCSETS, t)
 }
 
-func (p *PTY) Read(b []byte) (int, error)  { return p.master.Read(b) }
+// Read reads what the other program wrote.
+func (p *PTY) Read(b []byte) (int, error) { return p.master.Read(b) }
+
+// Write sends b to the other program.
 func (p *PTY) Write(b []byte) (int, error) { return p.master.Write(b) }
 
 // SetReadDeadline makes a blocked Read fail at t (the zero time: never).

@@ -50,7 +50,7 @@ md: lint/node_modules/.package-lock.json
 lint/node_modules/.package-lock.json: lint/package.json lint/package-lock.json
 	npm ci --prefix lint --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error
 
-# The editor on a real M8: writes a phrase at song row 00 track 1, reads it, then empties it all.
+# The editor on a real M8: writes a phrase in a free song row at the end of track 1, reads it, then empties it all.
 # It skips when that cell is in use. OMM8_DEVICE=/dev/ttyACM0 picks a port.
 device:
 	OMM8_DEVICE=$${OMM8_DEVICE:-auto} $(GO) test -count=1 -run TestDevice -v ./internal/turns/

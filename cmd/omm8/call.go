@@ -37,7 +37,7 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 		if err := syscall.Mkfifo(*fifo, 0o600); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		lines = fifoLines(*fifo)
+		lines = fifoLines(ctx, *fifo)
 	case len(args) == 1 && args[0] == "-":
 		lines = readerLines(os.Stdin)
 	case len(args) > 0 && len(args)%2 == 0:
@@ -65,6 +65,8 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 	return runCalls(ctx, cs, lines, out)
 }
 
+// serverCommand is the MCP server to start: OMM8_SERVER, or this binary's
+// serve command. It ends with ctx.
 func serverCommand(ctx context.Context) (*exec.Cmd, error) {
 	var cmd *exec.Cmd
 	if s := strings.Fields(os.Getenv("OMM8_SERVER")); len(s) > 0 {
@@ -105,9 +107,11 @@ func runCalls(ctx context.Context, cs *mcp.ClientSession, lines func(func(string
 			return ctx.Err()
 		}
 	}
-	return nil
+	return ctx.Err() // the lines end early when ctx does
 }
 
+// callTool calls tool name with raw, its arguments as a JSON object (or
+// nothing), and returns the answer's text, marked when the tool failed.
 func callTool(ctx context.Context, cs *mcp.ClientSession, name, raw string) (string, error) {
 	var args map[string]any
 	if raw = strings.TrimSpace(raw); raw != "" {
@@ -132,6 +136,7 @@ func callTool(ctx context.Context, cs *mcp.ClientSession, name, raw string) (str
 	return text, nil
 }
 
+// readerLines reads r's lines, up to 1 MiB each.
 func readerLines(r io.Reader) func(func(string) bool) {
 	return func(yield func(string) bool) {
 		sc := bufio.NewScanner(r)
@@ -144,15 +149,21 @@ func readerLines(r io.Reader) func(func(string) bool) {
 	}
 }
 
-// fifoLines reads a FIFO's lines; opening it waits for a writer, and a
-// writer closing it ends one batch, not the stream.
-func fifoLines(path string) func(func(string) bool) {
+// fifoLines reads a FIFO's lines until ctx ends; opening it waits for a
+// writer, and a writer closing it ends one batch, not the stream.
+func fifoLines(ctx context.Context, path string) func(func(string) bool) {
 	return func(yield func(string) bool) {
-		for {
+		done := make(chan struct{})
+		defer close(done)
+		go unblockFIFO(ctx, path, done)
+		for ctx.Err() == nil {
 			f, err := os.Open(path)
 			if err != nil {
 				return
 			}
+			// A FIFO's reads go through Go's poller: closing f ends one
+			// waiting for a line.
+			unwait := context.AfterFunc(ctx, func() { f.Close() })
 			stop := false
 			for line := range readerLines(f) {
 				if !yield(line) {
@@ -160,10 +171,33 @@ func fifoLines(path string) func(func(string) bool) {
 					break
 				}
 			}
+			unwait()
 			f.Close()
 			if stop {
 				return
 			}
+		}
+	}
+}
+
+// unblockFIFO lets an open of the FIFO at path that waits for a writer
+// return once ctx ends, until done closes. That open blocks in the kernel,
+// out of reach of ctx: opening the FIFO for writing ends it. It tries
+// again every 100 ms, in case ctx ended just before an open began.
+func unblockFIFO(ctx context.Context, path string, done <-chan struct{}) {
+	select {
+	case <-done:
+		return
+	case <-ctx.Done():
+	}
+	for {
+		if w, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+		select {
+		case <-done:
+			return
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }

@@ -14,13 +14,15 @@ import (
 // kept (Sent) and otherwise ignored. It lets everything above the
 // transport run without a device.
 type Replay struct {
-	name     string
-	records  []recording.Record
+	name    string
+	records []recording.Record // the M8's side only
+	// Realtime plays the records at their recorded times. Set it before
+	// the first Read.
 	Realtime bool
 
 	mu     sync.Mutex
-	next   int
-	start  time.Time
+	next   int       // the record Read returns next
+	start  time.Time // when the first Read came, the recording's time zero
 	sent   [][]byte
 	closed chan struct{}
 	once   sync.Once
@@ -51,13 +53,27 @@ func NewReplay(name string, r io.Reader) (*Replay, error) {
 // Name describes the replay.
 func (p *Replay) Name() string { return "replay of " + p.name }
 
+// isClosed tells whether Close was called.
+func (p *Replay) isClosed() bool {
+	select {
+	case <-p.closed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Read returns the next chunk the M8 sent; it expects a single reader, the
-// connection's goroutine. At the end of the recording it blocks until
-// Close, like a quiet M8, then returns io.EOF.
+// connection's goroutine. A chunk larger than b comes over several reads.
+// At the end of the recording it blocks until Close, like a quiet M8, and
+// after Close it returns io.EOF.
 func (p *Replay) Read(b []byte) (int, error) {
 	// Nothing to fill: answer now, without waiting for the next record.
 	if len(b) == 0 {
 		return 0, nil
+	}
+	if p.isClosed() {
+		return 0, io.EOF
 	}
 	p.mu.Lock()
 	if p.start.IsZero() {
@@ -72,8 +88,10 @@ func (p *Replay) Read(b []byte) (int, error) {
 	wait := time.Until(p.start.Add(rec.At))
 	p.mu.Unlock()
 	if p.Realtime && wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
 		select {
-		case <-time.After(wait):
+		case <-t.C:
 		case <-p.closed:
 			return 0, io.EOF
 		}
@@ -89,12 +107,10 @@ func (p *Replay) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// Write keeps what omm8 sent.
+// Write keeps what omm8 sent; after Close it fails, as a closed port does.
 func (p *Replay) Write(b []byte) (int, error) {
-	select {
-	case <-p.closed:
+	if p.isClosed() {
 		return 0, io.ErrClosedPipe
-	default:
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

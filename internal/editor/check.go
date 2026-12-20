@@ -9,12 +9,21 @@ import (
 
 // The checks below run before the first press of a write, so a typo in
 // its last row changes nothing instead of leaving the rows before it
-// written.
+// written. They go through the rows in order, so the error is always that
+// of the first bad row.
+
+// gridLen is the number of rows of a chain, a phrase or a table, on every
+// model.
+const gridLen = 16
+
+// fxSlots is the number of effect slots of a phrase step or a table row.
+const fxSlots = 3
 
 // CheckSteps checks phrase steps: rows 0-F, notes, hex values 00-FF and
 // effects.
 func CheckSteps(steps map[int]Step) error {
-	for r, s := range steps {
+	for _, r := range sortedKeys(steps) {
+		s := steps[r]
 		if err := checkRow(r); err != nil {
 			return err
 		}
@@ -42,7 +51,8 @@ func CheckSteps(steps map[int]Step) error {
 
 // CheckChainRows checks chain rows: rows 0-F, phrases and transposes 00-FF.
 func CheckChainRows(rows map[int]ChainRow) error {
-	for r, c := range rows {
+	for _, r := range sortedKeys(rows) {
+		c := rows[r]
 		if err := checkRow(r); err != nil {
 			return err
 		}
@@ -58,7 +68,8 @@ func CheckChainRows(rows map[int]ChainRow) error {
 
 // CheckTableRows checks table rows: rows 0-F, hex values and effects.
 func CheckTableRows(rows map[int]TableRow) error {
-	for r, t := range rows {
+	for _, r := range sortedKeys(rows) {
+		t := rows[r]
 		if err := checkRow(r); err != nil {
 			return err
 		}
@@ -75,13 +86,16 @@ func CheckTableRows(rows map[int]TableRow) error {
 	return nil
 }
 
+// checkRow refuses a row outside a chain, phrase or table.
 func checkRow(r int) error {
-	if r < 0 || r > 15 {
+	if r < 0 || r >= gridLen {
 		return errorf("row %X is out of range (rows are 0-F)", r)
 	}
 	return nil
 }
 
+// checkHex refuses a value of row that is not hex 00-FF; what names the
+// column. nil (left alone) and "" (cleared) pass.
 func checkHex(row int, what string, value *string) error {
 	if value == nil {
 		return nil
@@ -92,11 +106,11 @@ func checkHex(row int, what string, value *string) error {
 	return nil
 }
 
-// checkFX checks up to 3 effects: a command of 3 letters or digits (the
+// checkFX checks up to fxSlots effects: a command of 3 letters or digits (the
 // picker refuses one the M8 doesn't offer) and a value 00-FF.
 func checkFX(row int, fx []*FX) error {
-	if len(fx) > 3 {
-		return errorf("row %X: %d effects (at most 3)", row, len(fx))
+	if len(fx) > fxSlots {
+		return errorf("row %X: %d effects (at most %d)", row, len(fx), fxSlots)
 	}
 	for i, f := range fx {
 		if f == nil {

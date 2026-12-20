@@ -24,15 +24,15 @@ commands:
   detect        list USB serial devices, marking the M8
   screen [--port P]
                 the M8's screen as text
-  press [--each] [--force] [--record F] [--port P] CHORDS...
+  press [--each] [--force] [--unverified] [--record F] [--port P] CHORDS...
                 press chords ('shift+right down*4 edit+up~'), with the safety
                 guard, then print the screen (after each chord with --each)
-  serve [--port P] [--record F] [--ui ADDR] [--pty LINK]
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--unverified]
                 the MCP server on stdin and stdout (tools: md/mcp-tools.md);
                 it connects to the M8 on the first tool call. --ui also
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
                 a pseudo-terminal that behaves like the M8, linked from LINK
-  bridge [--listen ADDR] [--pty LINK] [--port P] [--record F]
+  bridge [--listen ADDR] [--pty LINK] [--port P] [--record F] [--unverified]
                 the player's way in without an agent: the web UI (default
                 http://127.0.0.1:8008) and, with --pty, m8c
   call TOOL JSON [TOOL JSON]... | call - | call --fifo F
@@ -43,8 +43,12 @@ commands:
                 what a recording shows: the M8, its profile, the screen at
                 the end (or before each press with --steps), and its packets
   version       the version, as "omm8 X.Y.Z"
+
+--unverified allows EDIT on an M8 omm8 has not measured (another model,
+firmware or font).
 `
 
+// main runs the command named by the first argument.
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
@@ -87,3 +91,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// unverifiedHelp is the help of the --unverified flag of press, serve and
+// bridge.
+const unverifiedHelp = "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)"

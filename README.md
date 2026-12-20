@@ -160,8 +160,7 @@ Repeat until the user stops:
    needs several edits, they must all serve that one idea.
 2. **Note what it replaces.** The receipts of the write tools give `before`
    for every cell: keep them for the revert. For presses without receipts
-   (modulators, mixer, effects), read the screen and note the old values
-   first.
+   (effect settings), read the screen and note the old values first.
 3. **Make it with the song playing.** If playback stopped, start it at a row
    where the change can be heard.
 4. **Say what you changed in one or two plain sentences**, and how to hear it
@@ -174,10 +173,9 @@ Repeat until the user stops:
      several mutations still brings back the original.
    - **Revert**: put back exactly the values noted in step 2, check them on
      screen and say so, then move on to the next idea.
-5. **Save** every few kept changes, or when asked: to the name the user
-   gave in step 1, which is this session's file. SAVE is a dangerous
-   action: pass `allow_dangerous` for that press only, and confirm
-   `OVERWRITE EXISTING SONG?` only for that file, never for another.
+5. **Save** every few kept changes, or when asked, with `m8_save`: to the
+   name the user gave in step 1, which is this session's file. Pass
+   `overwrite: true` only for that file, never for another.
 
 Suggest the next idea when asking, so the user can steer ("next: a
 counter-line for the climax"). Give the song variety: sections (verse,
@@ -236,23 +234,22 @@ unless told to.
   also scales the track's effect sends.
 - **Volume.** The mixer's `MIX` (shift+down from the song view, bottom
   right) is the master level of the headphones and USB audio. "Volume to
-  N%" means N% of its default, E0 (90% is CA). Set it with edit+up/down
-  (large steps) and edit+left/right (single steps), and check the value.
-  "No sound" can be a low `MIX` rather than a stop.
+  N%" means N% of its default, E0 (90% is CA). Set it with `m8_mixer`
+  (`{"MIX": "CA"}`). "No sound" can be a low `MIX` rather than a stop.
 - **Effect commands** are chosen in the M8's own picker, so any command
   works in any cell; one the cell's instrument doesn't offer is refused
   and the cell left as it was. See `m8_docs('effects')`.
 - **Presses get dropped during playback.** With `m8_press`, move one step at
   a time and check the cursor before every EDIT. The safety guard refuses
   EDIT on LOAD, SAVE and NEW, but don't rely on it.
-- **Modulators, mixer and effect settings have no declarative tool**: use
-  `m8_press` (shift+up from an instrument for its modulators; shift+down
-  from the song view for the mixer, then again for effect settings).
-- **Saving**: PROJECT > SAVE > `SAVE TO /SONGS`, then `OVERWRITE EXISTING
-SONG?` if the name exists (confirm only when overwriting is intended). A
-  new name saves a new file. Name characters come from a picker that only
-  shows while EDIT is held: `m8_press` with `edit~`, arrows with `~`, then
-  `edit` to write.
+- **Modulators and levels have their tools**: `m8_instrument` with `mods`
+  (`MOD1`, `MOD1 DEST`, `MOD1 AMT`...), and `m8_mixer`. Effect settings
+  (chorus, delay, reverb) have none: use `m8_press` (shift+down twice
+  from the song view).
+- **Saving**: `m8_save` saves under the project's `NAME`, or a new `name`
+  it types first, into `/SONGS`. A new name saves a new file; a song of
+  that name is replaced only with `overwrite: true`. `m8_project` sets
+  `NAME` (up to 12 capitals, digits, spaces and some symbols).
 - `m8_docs` has the M8 reference: effects, instruments, modulation, tables,
   shortcuts and live performance.
 ```
@@ -261,7 +258,7 @@ SONG?` if the name exists (confirm only when overwriting is intended). A
 
 ## Firmware
 
-Since 6.6, the M8 updates itself from its SD card: copy the Model02 `.bin` from Dirtywave's firmware release to the card, then go to PROJECT > SYSTEM SETTINGS > FIRMWARE UPDATE. omm8 was measured on a Model:02 with firmware 6.2 to 6.6.5 and the large font. It checks the M8's model, firmware and font when it connects. On anything else it still reads, from guesses (screen positions, timings, the names of dangerous items), and every screen it returns starts with them. It writes nothing there (it refuses EDIT) unless started with `--unverified` (`omm8 serve --unverified`): then watch its first writes ([md/architecture.md](md/architecture.md#profiles)).
+Since 6.6, the M8 updates itself from its SD card: copy the Model02 `.bin` from Dirtywave's firmware release to the card, then go to PROJECT > SYSTEM SETTINGS > FIRMWARE UPDATE. omm8 was measured on a Model:02 with firmware 6.2 to 6.6.5 and the large font. It checks the M8's model, firmware and font when it connects. On anything else it still reads, from guesses (screen positions, timings, the names of dangerous items), and every screen it returns starts with them. It writes nothing there (it refuses EDIT) unless started with `--unverified` (`omm8 serve --unverified`): then watch its first writes.
 
 ## Documentation
 

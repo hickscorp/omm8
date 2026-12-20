@@ -41,6 +41,8 @@ func TestGolden(t *testing.T) {
 	t.Logf("views checked: %v", kinds)
 }
 
+// asAny turns v into plain JSON values (maps, slices, numbers), as the
+// golden files hold them.
 func asAny(t *testing.T, v any) any {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -57,6 +59,8 @@ func asAny(t *testing.T, v any) any {
 	return out
 }
 
+// diff lists the keys whose values differ between got and want, one per
+// line.
 func diff(got, want map[string]any) string {
 	var keys []string
 	for k := range want {

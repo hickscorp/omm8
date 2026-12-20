@@ -99,4 +99,5 @@ func TestDevice(t *testing.T) {
 	})
 }
 
+// nil2 keeps only the error of a two-valued call.
 func nil2[T any](_ T, err error) error { return err }

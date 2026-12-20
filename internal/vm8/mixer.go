@@ -39,8 +39,9 @@ var mixerMoves = map[string]map[wire.Buttons]string{
 	"USB RE":     {wire.Up: "USB DE", wire.Left: "INPUT RE"},
 }
 
+// init adds the track volumes to mixerMoves: a row of eight, each above
+// its block of sends.
 func init() {
-	// The track volumes: a row, each above its block.
 	below := []string{"MX", "DE", "RE", "INPUT", "INPUT", "INPUT2", "USB", "USB"}
 	for t := 1; t <= 8; t++ {
 		moves := map[wire.Buttons]string{wire.Up: "OUTPUT VOL", wire.Down: below[t-1],
@@ -95,7 +96,7 @@ func (m *M8) mixerMove(dir wire.Buttons) {
 }
 
 // drawMixer draws the mixer's labels and levels, and returns its cursor.
-func (m *M8) drawMixer(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+func (m *M8) drawMixer(put putFunc) (curRow, curCol, curW int) {
 	for _, l := range []struct {
 		r, c int
 		s    string

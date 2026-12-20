@@ -65,6 +65,7 @@ Options go after `serve` ([cli.md](cli.md)):
 - `--ui 127.0.0.1:8008` also serves the web UI, to watch the agent work.
 - `--pty LINK` gives m8c a pseudo-terminal that behaves like the M8.
 - `--record F` records the session, for bug reports and tests.
+- `--unverified` lets omm8 write on an M8 it has not been measured on (another model, a firmware past 6.6.5, another font): watch its first writes ([README](../README.md#firmware)).
 
 The character grid comes from the M8 itself: it reports its model and font when omm8 connects.
 

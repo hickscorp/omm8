@@ -10,7 +10,6 @@ import (
 
 	"omm8/internal/model"
 	"omm8/internal/view"
-	"omm8/internal/wire"
 )
 
 // isHexCell tells whether a cell text holds a hex number (not "--").
@@ -23,14 +22,15 @@ func isHexCell(text *string) bool {
 }
 
 // createHere double-taps EDIT on the empty cell under the cursor to create
-// a new chain or phrase, then checks in its view that it is new (empty and
+// a new chain or phrase (kind), enters it, then checks in its view that it is new (empty and
 // unshared). A missed double tap (a press dropped during playback) inserts
 // the last number used instead: then the cell is cleared again and the
 // double tap tried once more, before an error is returned.
-func (e *Editor) createHere(what, child string) (view.View, error) {
+func (e *Editor) createHere(kind string) (view.View, error) {
 	for try := 1; ; try++ {
-		v, err := e.createTap(what, child)
-		if m, ok := err.(*missedTap); ok && m.cleared && try < 2 {
+		v, err := e.createTap(kind)
+		var m *missedTap
+		if errors.As(err, &m) && m.cleared && try < 2 {
 			continue
 		}
 		return v, err
@@ -60,20 +60,23 @@ type missedTap struct {
 	cleared bool
 }
 
+// Unwrap is the *Error that says what happened.
 func (m *missedTap) Unwrap() error { return m.error }
 
-// createTap double-taps EDIT and checks what it created.
-func (e *Editor) createTap(what, child string) (view.View, error) {
-	v, err := e.editPress("edit*2", "creating a "+what, nowFilled)
+// createTap double-taps EDIT, enters what it created, a chain or phrase
+// (kind), and checks that it is new. When it is not, it removes the
+// number again and fails with a *missedTap.
+func (e *Editor) createTap(kind string) (view.View, error) {
+	v, err := e.editPress("edit*2", "creating a "+kind, nowFilled)
 	if err != nil {
 		return v, err
 	}
 	cell := v.Position()
 	if !isHexCell(v.CursorText) {
-		return v, errorf("could not create a %s (%s)", what, v.Summary())
+		return v, errorf("could not create a %s (%s)", kind, v.Summary())
 	}
 	number := *v.CursorText
-	inner, err := e.GotoView(child)
+	inner, err := e.GotoView(kind)
 	if err != nil {
 		return inner, err
 	}
@@ -106,7 +109,7 @@ func (e *Editor) createTap(what, child string) (view.View, error) {
 	}
 	cleared := back.Position() == cell && back.CursorText != nil && !isHexCell(back.CursorText)
 	return back, &missedTap{errorf("%s %s inserted by EDIT is not new (%s; a missed double tap inserts the last "+
-		"number used); removed it again", what, number, e.notNew(inner)), cleared}
+		"number used); removed it again", kind, number, e.notNew(inner)), cleared}
 }
 
 // OpenSongCell shows the song view with the cursor on (song row, track
@@ -120,7 +123,7 @@ func (e *Editor) OpenSongCell(row, track int, create bool) (view.View, error) {
 		return v, err
 	}
 	if !isHexCell(v.CursorText) && create {
-		if _, err := e.createHere("chain", "chain"); err != nil {
+		if _, err := e.createHere("chain"); err != nil {
 			return v, err
 		}
 		return e.GotoView("song")
@@ -151,7 +154,7 @@ func (e *Editor) OpenPhrase(songRow, track, chainRow int) (view.View, error) {
 			return v, errorf("chain %02X is used elsewhere in the song (title mark %s%s): a new phrase in it "+
 				"would play in every use; use another chain", deref(v.Number), quote(v.Marks), e.usedAt(deref(v.Number)))
 		}
-		return e.createHere("phrase", "phrase")
+		return e.createHere("phrase")
 	}
 	return e.GotoView("phrase")
 }
@@ -169,9 +172,10 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	if err := e.checkVolumes(stepVolumes(steps)); err != nil {
 		return e.View(), err
 	}
-	if songRow < 0 || songRow >= songRows || track < 1 || track > 8 || chainRow < 0 || chainRow > 15 {
-		return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-8, chain rows 0-F)",
-			songRow, track, chainRow)
+	tracks := e.layout().Song.Tracks
+	if songRow < 0 || songRow >= songRows || track < 1 || track > tracks || chainRow < 0 || chainRow >= gridLen {
+		return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-%d, chain rows 0-F)",
+			songRow, track, chainRow, tracks)
 	}
 	v, err := e.OpenSongCell(songRow, track, false)
 	if err != nil {
@@ -271,32 +275,6 @@ func (e *Editor) emptyChain(chain int) error {
 	return err
 }
 
-// songPlaying tells whether the song plays, from the view and what omm8
-// last saw.
-func (e *Editor) songPlaying(v view.View) bool {
-	if len(v.PlayingTracks) > 0 || v.PlayRow != nil || len(e.sounding(v)) > 0 {
-		return true
-	}
-	if e.model != nil {
-		ui := e.model.UI()
-		return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0
-	}
-	return false
-}
-
-// sounding is the track display's notes without those the model knows
-// were left shown by a keyjazz omm8 played (model.HoldNotes).
-func (e *Editor) sounding(v view.View) map[int]string {
-	if e.model == nil {
-		return v.NowPlaying
-	}
-	ui := model.UI{NowPlaying: v.NowPlaying, Held: e.model.UI().Held}
-	return ui.Sounding()
-}
-
-// plays is songPlays without the held keyjazz notes.
-func (e *Editor) plays(v view.View) bool { return playing(v) || len(e.sounding(v)) > 0 }
-
 // FreeSongRow finds a song row in track where a chain can be built without
 // being played: an empty cell between empty cells, at the end of the song
 // and more than a row away from avoid. -1 when the end of the song has none.
@@ -325,140 +303,6 @@ func (e *Editor) FreeSongRow(track, avoid int) (int, error) {
 		}
 	}
 	return -1, nil
-}
-
-// SetInstrument shows instrument number and sets its type, its
-// parameters, and the parameters of its modulators (mods, by their names
-// on the modulators' view: "MOD1", "MOD1 DEST"...).
-func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]string) (view.View, error) {
-	// Refuse a text or multi-cell parameter before pressing anything, so
-	// nothing is half done.
-	for l, value := range params {
-		if slices.Contains(e.layout().TextParams, l) {
-			return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
-		}
-		if view.MultiCell(value) {
-			return e.View(), multiCellErr(l, value)
-		}
-	}
-	for l, value := range mods {
-		if view.MultiCell(value) {
-			return e.View(), multiCellErr(l, value)
-		}
-	}
-	v, err := e.GotoNumbered("instrument", number)
-	if err != nil {
-		return v, err
-	}
-	// The modulators' names are checked on their view before anything
-	// changes, so a typo changes nothing. An instrument of type NONE has
-	// no modulators until it has a type: then setMods checks them.
-	none := strings.TrimSpace(v.Params["TYPE"]) == "NONE"
-	if len(mods) > 0 && none && typ == "" {
-		return v, errorf("instrument %02X has no type (NONE), so no modulators: give it a type too", number)
-	}
-	if len(mods) > 0 && !none {
-		m, err := e.openMods()
-		if err != nil {
-			return m, err
-		}
-		if err := checkMods(m, mods); err != nil {
-			e.closeMods()
-			return m, err
-		}
-		if v, err = e.closeMods(); err != nil {
-			return v, err
-		}
-	}
-	if typ != "" {
-		if v, err = e.SetParam("TYPE", typ); err != nil {
-			return v, err
-		}
-		// From NONE, the instrument's settings are omm8's work: a later
-		// TYPE change may lose them (LOSE CHANGES TO INSTRUMENT?).
-		if none && e.model != nil && strings.TrimSpace(e.params()["TYPE"].Value) != "NONE" {
-			e.model.SetUp(number)
-		}
-	}
-	labels := paramOrder(params)
-	// Before the first value changes: a label whose value is several cells
-	// on screen (an FM synth's RATIO, LEV/FB) is refused.
-	shown := e.params()
-	for _, l := range labels {
-		if p, ok := shown[l]; ok && view.MultiCell(p.Value) {
-			return v, multiCellErr(l, p.Value)
-		}
-	}
-	for i, l := range labels {
-		if v, err = e.SetParam(l, params[l]); err != nil {
-			return e.putBack(labels[:i], shown, typ, err)
-		}
-	}
-	if len(mods) > 0 {
-		return e.setMods(mods)
-	}
-	return v, nil
-}
-
-// paramOrder is the order SetInstrument sets params in: the named values
-// first, which may turn out not to be in their list, so that a bad name
-// fails before the hex values have changed; each kind sorted, as maps
-// have no order.
-func paramOrder(params map[string]string) []string {
-	labels := slices.Sorted(maps.Keys(params))
-	slices.SortStableFunc(labels, func(a, b string) int {
-		ha := hex2.MatchString(strings.ToUpper(strings.TrimSpace(params[a])))
-		hb := hex2.MatchString(strings.ToUpper(strings.TrimSpace(params[b])))
-		switch {
-		case ha == hb:
-			return 0
-		case hb:
-			return -1
-		}
-		return 1
-	})
-	return labels
-}
-
-// putBack sets the parameters labels, already set by a call that then
-// failed with err, back to their values in was, so that a failed call
-// leaves them as they were. Only after an edit that could not be done:
-// when the user is using the M8, omm8 presses nothing more. A TYPE the
-// call changed stays: changing it back would lose what the M8 carried
-// over to the new type.
-func (e *Editor) putBack(labels []string, was map[string]view.Param, typ string, err error) (view.View, error) {
-	var ee *Error
-	if !errors.As(err, &ee) {
-		return e.View(), err
-	}
-	var back, stuck []string
-	for _, l := range labels {
-		before := strings.TrimSpace(was[l].Value)
-		if _, berr := e.SetParam(l, before); berr != nil {
-			stuck = append(stuck, l)
-			continue
-		}
-		back = append(back, l+" "+before)
-	}
-	more := ""
-	if len(back) > 0 {
-		more += "; put back what this call had set: " + strings.Join(back, ", ")
-	}
-	if len(stuck) > 0 {
-		more += "; could not put back " + strings.Join(stuck, ", ") + ", which keep the values asked for"
-	}
-	if typ != "" {
-		more += "; TYPE stays " + strings.TrimSpace(e.params()["TYPE"].Value)
-	}
-	return e.View(), annotate(err, more)
-}
-
-// OpenTable shows the table of instrument number.
-func (e *Editor) OpenTable(instrument int) (view.View, error) {
-	if _, err := e.GotoNumbered("instrument", instrument); err != nil {
-		return view.View{}, err
-	}
-	return e.GotoView("table")
 }
 
 // setHexAt moves to (row, column) and sets the cell: nil leaves it alone,
@@ -541,27 +385,40 @@ func (e *Editor) rowReceipts(was view.View, row, since int) {
 	}
 }
 
-// WriteTable writes rows into the table on screen.
+// WriteTable writes rows into the table on screen, top to bottom. The rows
+// are checked first, as WritePhrase checks its steps, so a bad value
+// changes nothing.
 func (e *Editor) WriteTable(rows map[int]TableRow) (view.View, error) {
 	v := e.View()
+	if err := CheckTableRows(rows); err != nil {
+		return v, err
+	}
+	if err := e.checkVolumes(tableVolumes(rows)); err != nil {
+		return v, err
+	}
 	if v.Kind != "table" {
 		return v, errorf("not in a table (%s)", v.Summary())
 	}
-	var err error
 	for _, r := range sortedKeys(rows) {
-		t := rows[r]
-		defer e.rowReceipts(v, r, len(e.receipts))
-		if _, err = e.setHexAt(r, "transpose", t.Transpose); err != nil {
-			return e.View(), err
-		}
-		if _, err = e.setHexAt(r, "volume", t.Volume); err != nil {
-			return e.View(), err
-		}
-		if _, err = e.writeFX(r, t.FX); err != nil {
+		if err := e.writeTableRow(r, rows[r]); err != nil {
 			return e.View(), err
 		}
 	}
 	return e.View(), nil
+}
+
+// writeTableRow writes one table row, and then makes its receipts
+// (rowReceipts), after a failure too.
+func (e *Editor) writeTableRow(row int, t TableRow) error {
+	defer e.rowReceipts(e.View(), row, len(e.receipts))
+	if _, err := e.setHexAt(row, "transpose", t.Transpose); err != nil {
+		return err
+	}
+	if _, err := e.setHexAt(row, "volume", t.Volume); err != nil {
+		return err
+	}
+	_, err := e.writeFX(row, t.FX)
+	return err
 }
 
 // writeStep writes one phrase step.
@@ -653,135 +510,7 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 }
 
 // sortedKeys lists a map's keys in order, so writes run top to bottom.
-func sortedKeys[V any](m map[int]V) []int {
-	keys := make([]int, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-// -- playback -------------------------------------------------------------------
-
-// playing tells whether the song view shows a play marker. The markers are
-// on the playing rows, which can be scrolled off screen: then only the
-// track display shows that the song plays (songPlays).
-func playing(v view.View) bool { return len(v.PlayingTracks) > 0 }
-
-// songPlays tells whether the song plays, read in the song view: from its
-// play markers, or from the track display on its right, which shows the
-// notes of the playing tracks wherever the cursor is. A note shown there
-// can also be a preview (keyjazz, a MIDI note): Play and Stop check what
-// PLAY did.
-func songPlays(v view.View) bool { return playing(v) || len(v.NowPlaying) > 0 }
-
-// Play plays the song from songRow (restarting if it is playing).
-func (e *Editor) Play(songRow int) (view.View, error) {
-	if _, err := e.GotoView("song"); err != nil {
-		return view.View{}, err
-	}
-	v, err := e.MoveCursor(&songRow, "")
-	if err != nil {
-		return v, err
-	}
-	if e.plays(v) {
-		// PLAY toggles: pressed again before the stop shows, it would start
-		// the song again, so each press waits well past the 0.1 s a stop
-		// takes to show (as Stop does); one that still shows playback then
-		// was dropped, as presses are during playback.
-		marked := playing(v)
-		for range 3 {
-			if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) || !marked && playing(w) },
-				1500*time.Millisecond); err != nil {
-				return v, err
-			}
-			if !marked && playing(v) {
-				// Only notes showed, and PLAY started the song from the cursor:
-				// they were a preview.
-				return v, nil
-			}
-			if !e.plays(v) {
-				break
-			}
-		}
-		if e.plays(v) {
-			return v, errorf("pressed PLAY three times to restart from row %02X but the song still plays", songRow)
-		}
-	}
-	// The song plays from the cursor row, which is on screen: its markers show.
-	if v, err = e.pressUntil("play", playing, 800*time.Millisecond); err != nil {
-		return v, err
-	}
-	if !playing(v) {
-		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
-	}
-	return v, nil
-}
-
-// Stop stops the song. PLAY toggles playback, and only an empty track
-// display shows the song stopped wherever the song view is scrolled: the
-// play markers can be off screen, and a note shown there can be a preview
-// (keyjazz, a MIDI note) on a stopped song, which PLAY then starts. So
-// Stop presses PLAY until the track display is empty: twice for a
-// preview, and once more for a press dropped on the way. A keyjazz note
-// omm8 played is known not to sound: it presses nothing for that.
-func (e *Editor) Stop() (view.View, error) {
-	v, err := e.GotoView("song")
-	if err != nil || !e.plays(v) {
-		return v, err
-	}
-	for range 3 {
-		// A stop clears the display at once on the M8 (0.1 s), but PLAY
-		// toggles: a press made before a slow screen showed the stop would
-		// start the song again. Wait well past it.
-		if v, err = e.pressUntil("play", func(w view.View) bool { return !e.plays(w) }, 1500*time.Millisecond); err != nil {
-			return v, err
-		}
-		if !e.plays(v) {
-			return v, nil
-		}
-	}
-	return v, errorf("pressed PLAY three times but the song is still playing")
-}
-
-// -- project ---------------------------------------------------------------------
-
-// promptOpen tells whether a prompt is on screen.
-func (e *Editor) promptOpen() bool {
-	return view.PromptText(e.lines(), e.layout().Prompt) != nil
-}
-
-// NewProject is PROJECT > NEW, confirmed: the current song is lost unless
-// saved. Only when the user asked for it.
-func (e *Editor) NewProject() (view.View, error) {
-	if v, err := e.gotoProjectItem("PROJECT", "NEW"); err != nil {
-		return v, err
-	}
-	if err := e.pressUnchecked(wire.Edit); err != nil {
-		return view.View{}, err
-	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) && !e.promptOpen() {
-		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
-			return view.View{}, err
-		}
-	}
-	v := e.View()
-	if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
-		return v, errorf("expected the NEW prompt with OK selected (%s)", v.Summary())
-	}
-	if err := e.pressUnchecked(wire.Edit); err != nil {
-		return v, err
-	}
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && e.promptOpen() {
-		if err := sleep(e.ctx, 50*time.Millisecond); err != nil {
-			return v, err
-		}
-	}
-	return e.GotoView("song")
-}
+func sortedKeys[V any](m map[int]V) []int { return slices.Sorted(maps.Keys(m)) }
 
 // emptyCell tells whether a chain or phrase cell holds nothing: dashes, or
 // a value of 00 (an effect's value, a transpose) that does nothing.

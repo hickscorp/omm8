@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"context"
 	"strings"
 	"time"
 
@@ -50,7 +49,8 @@ func (e *Editor) checkName(label, name string, width int) error {
 func nameText(shown string) string { return strings.TrimRight(shown, string(emptyChar)) }
 
 // setName types name into the text parameter label: the characters that
-// differ, then deletes the ones past its end.
+// differ, then deletes the ones past its end. A name that changes in a
+// way omm8's presses don't explain is an *Interference.
 func (e *Editor) setName(label, name string) (view.View, error) {
 	v, err := e.MoveToParam(label)
 	if err != nil {
@@ -58,8 +58,8 @@ func (e *Editor) setName(label, name string) (view.View, error) {
 	}
 	p := e.params()[label]
 	before := strings.TrimSpace(p.Value)
-	width := len(p.Value)
-	if err := e.checkName(label, name, width); err != nil {
+	f := nameField{e: e, label: label, row: p.Row, col: p.Col, width: len(p.Value)}
+	if err := e.checkName(label, name, f.width); err != nil {
 		return v, err
 	}
 	if nameText(before) == name {
@@ -76,69 +76,27 @@ func (e *Editor) setName(label, name string) (view.View, error) {
 			e.model.Wrote(key, r.After)
 		}
 	}()
-	// At is where the cursor is on the name: its character's index.
-	at := func() int {
-		if here, ok := e.cursorAny(); ok && here.row == p.Row {
-			return here.col - p.Col
-		}
-		return -1
-	}
-	moveTo := func(i int) error {
-		for range width + 2 {
-			n := at()
-			if n < 0 {
-				return &Interference{"the cursor left " + label + " while omm8 was typing it: the user is using the M8; stopped"}
-			}
-			if n == i {
-				e.placed(e.View())
-				return nil
-			}
-			chord := "right"
-			if n > i {
-				chord = "left"
-			}
-			if _, err := e.Press(chord); err != nil {
-				return err
-			}
-			r.presses++
-		}
-		return errorf("could not reach character %d of %s", i+1, label)
-	}
-	// shown is the name as drawn: the view under the picker is redrawn
-	// once it closes, so wait for the whole name.
-	shown := func() string {
-		deadline := time.Now().Add(time.Second)
-		s := e.params()[label].Value
-		for len(s) != width && time.Now().Before(deadline) {
-			if sleep(e.ctx, 20*time.Millisecond) != nil {
-				break
-			}
-			s = e.params()[label].Value
-		}
-		return s
-	}
 	for i := range len(name) {
-		if s := shown(); i < len(s) && s[i] == name[i] && (name[i] != emptyChar || i < len(nameText(s))) {
-			continue
+		if s := f.shown(); i < len(s) && s[i] == name[i] && (name[i] != emptyChar || i < len(nameText(s))) {
+			continue // already so
 		}
-		if err := moveTo(i); err != nil {
+		if err := f.moveTo(i); err != nil {
 			return e.View(), err
 		}
-		was := shown()
+		was := f.shown()
 		if err := e.typeChar(name[i]); err != nil {
 			// Letting go wrote the character under the picker's cursor: on
 			// a place that was empty, delete it again.
 			if i >= len(nameText(was)) {
-				if now := shown(); i < len(now) && now[i] != emptyChar && e.ctx.Err() == nil && moveTo(i) == nil {
+				if now := f.shown(); i < len(now) && now[i] != emptyChar && e.ctx.Err() == nil && f.moveTo(i) == nil {
 					e.Press("edit+option")
 				}
 			}
 			return e.View(), err
 		}
-		r.presses++
 		// A space typed at the end of the name shows as an empty character
 		// until a character follows it.
-		if s := shown(); i >= len(s) || s[i] != name[i] && !(name[i] == ' ' && s[i] == emptyChar) {
+		if s := f.shown(); i >= len(s) || s[i] != name[i] && !(name[i] == ' ' && s[i] == emptyChar) {
 			return e.View(), &Interference{label + ": omm8 typed " + quote(string(name[i])) + " but the name shows " +
 				quote(s) + ": someone else edited it; stopped"}
 		}
@@ -146,22 +104,76 @@ func (e *Editor) setName(label, name string) (view.View, error) {
 	// Delete what is left past the end, from its last character back, so
 	// each one deleted is the last and becomes empty. A '-' before that
 	// character is a real one: only the end of a name is empty.
-	s := shown()
+	s := f.shown()
 	for i := len(nameText(s)) - 1; i >= len(name); i-- {
-		if err := moveTo(i); err != nil {
+		if err := f.moveTo(i); err != nil {
 			return e.View(), err
 		}
 		w, err := e.Press("edit+option")
 		if err != nil {
 			return w, err
 		}
-		r.presses++
-		if now := shown(); i >= len(now) || now[i] != emptyChar {
+		if now := f.shown(); i >= len(now) || now[i] != emptyChar {
 			return e.View(), &Interference{label + ": deleting its character " + quote(string(s[i])) +
 				" left " + quote(now) + ": someone else edited it; stopped"}
 		}
 	}
 	return e.View(), nil
+}
+
+// nameField is a text parameter being typed: its label, where its first
+// character is on screen, and how many characters it holds.
+type nameField struct {
+	e        *Editor
+	label    string
+	row, col int
+	width    int
+}
+
+// at is the index of the character under the cursor, or -1 when the
+// cursor is not on the name.
+func (f nameField) at() int {
+	if here, ok := f.e.cursorAny(); ok && here.row == f.row {
+		return here.col - f.col
+	}
+	return -1
+}
+
+// moveTo puts the cursor on character i, and records that place as the
+// editor's. A cursor that leaves the name is an *Interference.
+func (f nameField) moveTo(i int) error {
+	for range f.width + 2 {
+		n := f.at()
+		if n < 0 {
+			return &Interference{"the cursor left " + f.label + " while omm8 was typing it: the user is using the M8; stopped"}
+		}
+		if n == i {
+			f.e.placed(f.e.View())
+			return nil
+		}
+		chord := "right"
+		if n > i {
+			chord = "left"
+		}
+		if _, err := f.e.Press(chord); err != nil {
+			return err
+		}
+	}
+	return errorf("could not reach character %d of %s", i+1, f.label)
+}
+
+// shown is the name as drawn. The view under the character picker is
+// redrawn once it closes, so it waits, up to a second, for the whole name.
+func (f nameField) shown() string {
+	deadline := time.Now().Add(time.Second)
+	s := f.e.params()[f.label].Value
+	for len(s) != f.width && time.Now().Before(deadline) {
+		if sleep(f.e.ctx, 20*time.Millisecond) != nil {
+			break
+		}
+		s = f.e.params()[f.label].Value
+	}
+	return s
 }
 
 // cursorAny is where the cursor is, on a blank character too.
@@ -189,32 +201,21 @@ func (e *Editor) typeChar(c byte) error {
 	if tr < 0 {
 		return errorf("the character picker has no %q", c)
 	}
-	// A lone EDIT soon after another is a double tap: let the window pass.
-	if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
-		return err
-	}
-	e.Log = append(e.Log, "edit~ (the character picker)")
-	if err := e.conn.Hold(e.ctx, wire.Edit, 0); err != nil {
-		return err
-	}
-	release := func() error {
-		err := e.conn.Release(context.WithoutCancel(e.ctx))
-		e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
-		e.Log = append(e.Log, "(EDIT let go)")
+	if err := e.holdEdit("the character picker"); err != nil {
 		return err
 	}
 	if p := e.waitFor(func(w view.View) bool { return w.Kind == "charpicker" }, time.Second); p.Kind != "charpicker" {
-		_ = release()
+		_ = e.releaseEdit()
 		return errorf("the character picker did not open (%s)", p.Summary())
 	}
 	err := e.pickChar(cp, tr, tc)
-	if rerr := release(); err == nil {
+	if rerr := e.releaseEdit(); err == nil {
 		err = rerr
 	}
 	if w := e.waitFor(func(w view.View) bool { return w.Kind != "charpicker" }, time.Second); w.Kind == "charpicker" && err == nil {
 		err = errorf("the character picker stayed open after EDIT was let go")
 	}
-	if _, qerr := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); qerr != nil && err == nil {
+	if qerr := e.settle(); qerr != nil && err == nil {
 		err = qerr
 	}
 	return err

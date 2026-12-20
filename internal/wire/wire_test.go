@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// rect is a draw-rectangle packet with its size and colour.
 func rect(x, y, w, h int, c Color) []byte {
 	b := []byte{cmdRect}
 	for _, v := range []int{x, y, w, h} {
@@ -14,6 +15,7 @@ func rect(x, y, w, h int, c Color) []byte {
 	return append(b, c.R, c.G, c.B)
 }
 
+// Packets survive SLIP framing, however the stream is split.
 func TestSLIPRoundTrip(t *testing.T) {
 	packets := [][]byte{
 		{0xFD, 'A', 0xC0, 0xDB, 1},
@@ -42,6 +44,7 @@ func TestSLIPRoundTrip(t *testing.T) {
 	}
 }
 
+// Two END bytes in a row make no packet.
 func TestSLIPSkipsEmptyPackets(t *testing.T) {
 	var d SLIPDecoder
 	if got := d.Feed([]byte{0xC0, 0xC0, 0xFB, 1, 0xC0}); len(got) != 1 {
@@ -49,6 +52,7 @@ func TestSLIPSkipsEmptyPackets(t *testing.T) {
 	}
 }
 
+// Rectangles of every length parse, and keep the last colour.
 func TestParseRects(t *testing.T) {
 	red := Color{255, 0, 0}
 	var p Parser
@@ -76,6 +80,8 @@ func TestParseRects(t *testing.T) {
 	}
 }
 
+// Characters, the oscilloscope and SystemInfo parse; an unknown command
+// is Unknown.
 func TestParseOthers(t *testing.T) {
 	var p Parser
 	c := p.Parse([]byte{0xFD, 'Q', 12, 0, 28, 0, 1, 2, 3, 4, 5, 6}).(DrawChar)
@@ -95,6 +101,7 @@ func TestParseOthers(t *testing.T) {
 	}
 }
 
+// Versions compare by major, then minor, then patch.
 func TestVersionLess(t *testing.T) {
 	cases := []struct {
 		a, b Version
@@ -112,6 +119,7 @@ func TestVersionLess(t *testing.T) {
 	}
 }
 
+// Chords parse from names and short forms, and print back.
 func TestChords(t *testing.T) {
 	b, err := ParseChord("Shift+UP")
 	if err != nil || b != Shift|Up {
@@ -133,6 +141,7 @@ func TestChords(t *testing.T) {
 	}
 }
 
+// The messages to the M8 are the bytes m8c sends.
 func TestMessages(t *testing.T) {
 	if !bytes.Equal(Controller(Shift|Up), []byte{'C', 0x50}) {
 		t.Fatalf("controller % x", Controller(Shift|Up))

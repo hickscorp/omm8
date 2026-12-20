@@ -11,7 +11,6 @@ package safety
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,18 +30,28 @@ type Error struct {
 	unread bool
 }
 
+// Error returns the reason.
 func (e *Error) Error() string { return e.Reason }
 
 // gridKinds are the views where edit+option deletes a value and a double
 // tap creates a chain or phrase.
 var gridKinds = []string{"song", "live", "chain", "phrase", "table"}
 
-// known tells whether omm8 knows what EDIT does on a view of this kind.
-// File browsers, system and MIDI settings are not: EDIT there loads,
+// Known tells whether omm8 knows what EDIT does on a view of this kind: a
+// view the layout has a title for, the live view, or a picker. File
+// browsers, system and MIDI settings are not known: EDIT there loads,
 // deletes or changes settings. In the pickers EDIT is already held, the
 // arrows move, and letting go writes the choice.
-func known(kind string, lay *profile.Layout) bool {
-	return kind == "live" || Picker(kind) || slices.Contains(slices.Collect(maps.Values(lay.Titles)), kind)
+func Known(kind string, lay *profile.Layout) bool {
+	if kind == "live" || Picker(kind) {
+		return true
+	}
+	for _, k := range lay.Titles {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // Picker tells whether a view is one of the pickers that only show while
@@ -70,7 +79,7 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 		return &Error{Reason: fmt.Sprintf("refusing %s on the prompt %s: press OPTION to cancel",
 			b, raster.Quote(*v.Prompt))}
 	}
-	if !known(v.Kind, lay) {
+	if !Known(v.Kind, lay) {
 		return &Error{Reason: fmt.Sprintf("refusing %s on a view omm8 doesn't know (%s): in file browsers and "+
 			"settings EDIT loads, deletes or changes things", b, v.Summary()), unread: true}
 	}
@@ -106,15 +115,6 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 	return nil
 }
 
-// CheckScreen checks a press against the screen as it is.
-func CheckScreen(s *raster.Screen, b wire.Buttons, count int) error {
-	p := profile.Fallback()
-	if s.Profile != nil {
-		p = *s.Profile
-	}
-	return Check(view.ParseWith(s, &p.Firmware.Layout), b, count, &p.Firmware)
-}
-
 // CheckConn checks a press against the connection's screen, counting the
 // buttons it holds. A refusal because the screen was half drawn is checked
 // again once the screen has settled.
@@ -148,9 +148,11 @@ func inPicker(c *device.Conn, fw *profile.Firmware) (in bool) {
 
 // Press presses a sequence of chords ('shift+right down*4 edit*2'),
 // checking each against the screen first unless allowDangerous. A refused
-// chord, or any error, lets go of every button, except EDIT held in a
-// picker: letting go there would write the choice under its cursor, so it
-// stays down and the refusal says so.
+// chord, or an error before or during a press, lets go of every button,
+// except EDIT held in a picker on a refusal: letting go there would write
+// the choice under its cursor, so it stays down and the refusal says so.
+// An error while waiting for the screen after a press leaves the buttons
+// as they are.
 func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bool) error {
 	tokens, err := device.ParseSequence(chords)
 	if err != nil {

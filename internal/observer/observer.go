@@ -21,13 +21,25 @@ const OwnMovesGrace = 500 * time.Millisecond
 // Quiet is how long the view's text must be still before it is read.
 const Quiet = 80 * time.Millisecond
 
+// Polling of the loop and of ObserveNow.
+const (
+	// wake: the loop looks at the connection at least this often, so it
+	// notices one that failed without drawing anything.
+	wake = 100 * time.Millisecond
+	// cursorTries and cursorGap: ObserveNow reads the screen up to
+	// cursorTries times, cursorGap apart, to catch a frame of the
+	// cursor's animation where it shows.
+	cursorTries = 10
+	cursorGap   = 8 * time.Millisecond
+)
+
 // Observer watches one connection.
 type Observer struct {
-	mu      sync.Mutex // ObserveNow runs from the loop and from the editor
+	mu      sync.Mutex // ObserveNow runs from the loop and from the editor; guards seen and profile
 	conn    *device.Conn
 	model   *model.Model
-	seen    int // the content count last recorded
-	profile string
+	seen    int    // the content count last recorded
+	profile string // the profile last given to the model
 	done    chan struct{}
 }
 
@@ -42,7 +54,7 @@ func Start(ctx context.Context, conn *device.Conn, m *model.Model) *Observer {
 func (o *Observer) Done() <-chan struct{} { return o.done }
 
 // loop waits for the screen to change and be quiet, then records it. It
-// also wakes every 100 ms, so it notices a failed connection.
+// also wakes every so often (wake), so it notices a failed connection.
 func (o *Observer) loop(ctx context.Context) {
 	defer close(o.done)
 	for {
@@ -50,7 +62,7 @@ func (o *Observer) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-o.conn.Changed():
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(wake):
 		}
 		if o.conn.Err() != nil {
 			return
@@ -62,7 +74,8 @@ func (o *Observer) loop(ctx context.Context) {
 		if st.Content == seen {
 			continue // nothing new since the last recording
 		}
-		// Text was drawn a moment ago: wait for it to settle, then look again.
+		// Text was drawn a moment ago: wait for it to settle, then look again
+		// at the next change or wake.
 		if wait := Quiet - time.Since(st.LastContent); wait > 0 {
 			select {
 			case <-ctx.Done():
@@ -85,7 +98,7 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 	var count int
 	found := false
 	// The cursor blinks: try a few times to catch a frame where it shows.
-	for range 10 {
+	for range cursorTries {
 		o.conn.Read(func(s *raster.Screen, st device.State) {
 			count = st.Content
 			v = view.Parse(s)
@@ -94,7 +107,7 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 			found = true
 			break
 		}
-		time.Sleep(8 * time.Millisecond)
+		time.Sleep(cursorGap)
 	}
 	if !found {
 		return v, false

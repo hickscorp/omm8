@@ -14,8 +14,10 @@ import (
 	"omm8/internal/wire"
 )
 
+// ptr returns a pointer to a copy of v.
 func ptr[T any](v T) *T { return &v }
 
+// TestCheck checks which chords Check refuses on which views.
 func TestCheck(t *testing.T) {
 	fw := profile.Fallback().Firmware
 	check := func(v view.View, b wire.Buttons) error { return Check(v, b, 1, &fw) }
@@ -183,6 +185,7 @@ func TestKeyjazz(t *testing.T) {
 	}
 }
 
+// or is p, or a pointer to s when p is nil.
 func or(p *string, s string) *string {
 	if p == nil {
 		return &s

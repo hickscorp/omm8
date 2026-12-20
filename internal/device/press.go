@@ -13,17 +13,16 @@ import (
 // SetButtons sends a button state: omm8's own press.
 func (c *Conn) SetButtons(b wire.Buttons) error {
 	c.mu.Lock()
-	c.buttons = b
 	c.state.LastPress = time.Now()
 	c.mu.Unlock()
 	return c.send(wire.Controller(b))
 }
 
 // SetPlayerButtons sends the player's button state, from the bridge: the
-// screen changes it causes are the player's, not omm8's.
+// screen changes it causes are the player's, not omm8's. It wakes the
+// waiters, so the layers above see the player's press at once.
 func (c *Conn) SetPlayerButtons(b wire.Buttons) error {
 	c.mu.Lock()
-	c.buttons = b
 	c.state.LastPlayerPress = time.Now()
 	c.state.PlayerPresses++
 	c.notify()
@@ -53,7 +52,7 @@ func (c *Conn) press(ctx context.Context, b wire.Buttons, hold, gap time.Duratio
 		// modifiers alone, so the M8 never sees the main key without them.
 		steps = []pressStep{{mods, gap}, {b, hold}, {mods, gap}, {0, gap}}
 	}
-	return c.run(ctx, steps)
+	return c.run(ctx, steps, 0)
 }
 
 // pressStep is a button state held for a while.
@@ -62,15 +61,16 @@ type pressStep struct {
 	hold    time.Duration
 }
 
-// run sends each step's state and waits for its time. If ctx ends, it
-// releases every button before returning the error.
-func (c *Conn) run(ctx context.Context, steps []pressStep) error {
+// run sends each step's state and waits for its time. If ctx ends, it sends
+// rest (the buttons that may stay down) before returning the error, so no
+// key is left pressed halfway through a chord.
+func (c *Conn) run(ctx context.Context, steps []pressStep, rest wire.Buttons) error {
 	for _, s := range steps {
 		if err := c.SetButtons(s.buttons); err != nil {
 			return err
 		}
 		if err := sleep(ctx, s.hold); err != nil {
-			_ = c.SetButtons(0)
+			_ = c.SetButtons(rest)
 			return err
 		}
 	}
@@ -81,10 +81,7 @@ func (c *Conn) run(ctx context.Context, steps []pressStep) error {
 // modifiers stay down in between: edit+right*5 holds EDIT and taps RIGHT
 // five times. A lone EDIT twice is a quick double tap.
 func (c *Conn) Tap(ctx context.Context, b wire.Buttons, count int, hold, gap time.Duration) error {
-	c.mu.Lock()
-	held := c.held
-	c.mu.Unlock()
-	if held != 0 {
+	if c.Held() != 0 {
 		return c.tapHeld(ctx, b, count, hold, gap)
 	}
 	mods, main := b&wire.Modifiers, b&^wire.Modifiers
@@ -103,40 +100,24 @@ func (c *Conn) Tap(ctx context.Context, b wire.Buttons, count int, hold, gap tim
 		steps = append(steps, pressStep{b, hold}, pressStep{mods, gap})
 	}
 	steps = append(steps, pressStep{0, gap})
-	return c.run(ctx, steps)
+	return c.run(ctx, steps, 0)
 }
 
-// tapHeld taps while modifiers are held by an earlier 'chord~'.
+// tapHeld taps b count times while modifiers are held by an earlier
+// 'chord~', adding b's own modifiers to them. The modifiers stay down at
+// the end, and also when ctx ends: Release lets go of them.
 func (c *Conn) tapHeld(ctx context.Context, b wire.Buttons, count int, hold, gap time.Duration) error {
-	c.mu.Lock()
-	base := c.held | b&wire.Modifiers
-	c.mu.Unlock()
-	if err := c.SetButtons(base); err != nil {
-		return err
-	}
-	if err := sleep(ctx, gap); err != nil {
-		return err
-	}
+	base := c.Held() | b&wire.Modifiers
+	steps := []pressStep{{base, gap}}
 	for range count {
-		if err := c.SetButtons(base | b); err != nil {
-			return err
-		}
-		if err := sleep(ctx, hold); err != nil {
-			return err
-		}
-		if err := c.SetButtons(base); err != nil {
-			return err
-		}
-		if err := sleep(ctx, gap); err != nil {
-			return err
-		}
+		steps = append(steps, pressStep{base | b, hold}, pressStep{base, gap})
 	}
-	return nil
+	return c.run(ctx, steps, base)
 }
 
 // Hold presses a chord count times and keeps its modifiers down
 // ('edit+down~', 'down*3~'): pickers (effect commands, characters) only
-// show while EDIT is held.
+// show while EDIT is held. A chord of modifiers alone just puts them down.
 func (c *Conn) Hold(ctx context.Context, b wire.Buttons, count int) error {
 	hold, gap := c.timing()
 	c.mu.Lock()
@@ -149,7 +130,7 @@ func (c *Conn) Hold(ctx context.Context, b wire.Buttons, count int) error {
 	return c.tapHeld(ctx, b&^wire.Modifiers, n, hold, gap)
 }
 
-// Release lets go of every button.
+// Release lets go of every button, those held by a 'chord~' included.
 func (c *Conn) Release(ctx context.Context) error {
 	c.mu.Lock()
 	c.held = 0
@@ -198,7 +179,8 @@ func ParseSequence(s string) ([]Token, error) {
 	return out, nil
 }
 
-// PressToken presses one token of a sequence.
+// PressToken presses one token of a sequence. A token without '~' after
+// held ones ends the hold: everything is let go after it.
 func (c *Conn) PressToken(ctx context.Context, t Token) error {
 	if t.Hold {
 		return c.Hold(ctx, t.Chord, t.Count)
@@ -207,10 +189,7 @@ func (c *Conn) PressToken(ctx context.Context, t Token) error {
 	if err := c.Tap(ctx, t.Chord, t.Count, hold, gap); err != nil {
 		return err
 	}
-	c.mu.Lock()
-	held := c.held
-	c.mu.Unlock()
-	if held != 0 {
+	if c.Held() != 0 {
 		return c.Release(ctx)
 	}
 	return nil

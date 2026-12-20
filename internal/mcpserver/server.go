@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -251,12 +250,14 @@ func (s *Server) ServeUI(ctx context.Context, listen string, ready func(addr str
 		// would wait for them.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	go func() {
-		<-ctx.Done()
+	// Shut down when ctx ends; a server that stops for another reason
+	// unregisters this, so no goroutine waits on ctx for nothing.
+	unregister := context.AfterFunc(ctx, func() {
 		sctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		srv.Shutdown(sctx)
-	}()
+	})
+	defer unregister()
 	if ready != nil {
 		ready(ln.Addr().String())
 	}
@@ -400,32 +401,6 @@ func screen(c *device.Conn) string {
 	return head + "\n" + c.Render()
 }
 
-// midiOut opens the M8's MIDI device on first use.
-func (s *Server) midiOut() (midi.Out, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed.Load() {
-		return nil, errors.New("omm8 is shutting down")
-	}
-	if s.midi != nil {
-		return s.midi, nil
-	}
-	h := s.profile().Hardware
-	if !h.MIDI {
-		return nil, fmt.Errorf("%s has no MIDI over USB", h.Name)
-	}
-	path, err := midi.Find(h.MIDIName)
-	if err != nil {
-		return nil, err
-	}
-	out, err := midi.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	s.midi = out
-	return out, nil
-}
-
 // profile is the M8's profile, or the fallback before it connected.
 func (s *Server) profile() profile.Profile {
 	if p := s.prof.Load(); p != nil {
@@ -443,122 +418,4 @@ func (s *Server) columns(kind string) []string {
 		out = append(out, c.Name)
 	}
 	return out
-}
-
-func quote(s string) string { return raster.Quote(s) }
-
-// text is a tool's plain text answer.
-func text(s string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
-}
-
-// failed is a tool's answer when the arguments are wrong: "FAILED: why".
-func failed(format string, a ...any) *mcp.CallToolResult {
-	return text("FAILED: " + fmt.Sprintf(format, a...))
-}
-
-// outOfRange is "FAILED: ..." when an argument is outside lo-hi, else nil.
-// MIDI values are checked before anything is sent: masking them would play
-// another note than the one asked for.
-func outOfRange(what string, v, lo, hi int) *mcp.CallToolResult {
-	if v < lo || v > hi {
-		return failed("%s must be %d-%d, got %d", what, lo, hi, v)
-	}
-	return nil
-}
-
-// firstFailed is the first answer that is not nil, or nil.
-func firstFailed(answers ...*mcp.CallToolResult) *mcp.CallToolResult {
-	for _, a := range answers {
-		if a != nil {
-			return a
-		}
-	}
-	return nil
-}
-
-// hexArg parses a hex argument, such as "0A"; what names it in the error.
-func hexArg(value, what string) (int, error) {
-	var n int
-	v := strings.TrimSpace(value)
-	if _, err := fmt.Sscanf(v, "%x", &n); err != nil || v == "" || strings.Trim(v, "0123456789abcdefABCDEF") != "" {
-		return 0, fmt.Errorf("%s must be hex, got %s", what, quote(value))
-	}
-	if n > 0xFF {
-		return 0, fmt.Errorf("%s must be 00-FF, got %s", what, quote(value))
-	}
-	return n, nil
-}
-
-// rowArg is a chain, phrase or table row: hex 0-F.
-func rowArg(value, what string) (int, error) {
-	n, err := hexArg(value, what)
-	if err == nil && n > 0xF {
-		err = fmt.Errorf("%s must be 0-F, got %s", what, quote(value))
-	}
-	return n, err
-}
-
-// trackArg is a track, 1-8.
-func trackArg(t int) (int, error) {
-	if t < 1 || t > 8 {
-		return 0, fmt.Errorf("track must be 1-8, got %d", t)
-	}
-	return t, nil
-}
-
-// or is *p, or def when p is nil: the default of an optional argument.
-func or[T any](p *T, def T) T {
-	if p == nil {
-		return def
-	}
-	return *p
-}
-
-// instrumentArg is an instrument number: hex 00-7F.
-func instrumentArg(value, what string) (int, error) {
-	n, err := hexArg(value, what)
-	if err == nil && n > 0x7F {
-		err = fmt.Errorf("%s must be 00-7F, got %s", what, quote(value))
-	}
-	return n, err
-}
-
-// maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
-const maxNoteMS = 60_000
-
-// noteOff sends off after d, or when the server closes, whichever is first.
-func (s *Server) noteOff(d time.Duration, off func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.noteID++
-	id := s.noteID
-	var once sync.Once
-	send := func() { once.Do(off) }
-	s.noteOffs[id] = send
-	time.AfterFunc(d, func() {
-		s.mu.Lock()
-		delete(s.noteOffs, id)
-		s.mu.Unlock()
-		send()
-	})
-}
-
-// tracksArg is a range of tracks, "1-8", "3" or "2-4".
-func tracksArg(value string) (first, last int, err error) {
-	v := strings.TrimSpace(value)
-	a, b, isRange := strings.Cut(v, "-")
-	if !isRange {
-		b = a
-	}
-	if _, err1 := fmt.Sscanf(strings.TrimSpace(a), "%d", &first); err1 != nil {
-		return 0, 0, fmt.Errorf("tracks must be like 1-8 or 3, got %s", quote(value))
-	}
-	if _, err2 := fmt.Sscanf(strings.TrimSpace(b), "%d", &last); err2 != nil {
-		return 0, 0, fmt.Errorf("tracks must be like 1-8 or 3, got %s", quote(value))
-	}
-	if first < 1 || last > 8 || first > last {
-		return 0, 0, fmt.Errorf("tracks must be 1-8, first to last, got %s", quote(value))
-	}
-	return first, last, nil
 }

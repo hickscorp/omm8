@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +39,46 @@ func TestRunCalls(t *testing.T) {
 	for _, want := range []string{"=== m8_docs {\"topic\": \"tables\"} (", "Topics: ", "call error: arguments:"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+}
+
+// Ctrl+C ends call --fifo, whether it waits for a writer or for a line.
+func TestFIFOLinesEndWithTheContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, withWriter := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(context.Background())
+		ended := make(chan []string)
+		go func() {
+			var got []string
+			for line := range fifoLines(ctx, path) {
+				got = append(got, line)
+			}
+			ended <- got
+		}()
+		if withWriter {
+			// A writer that sends a line and stays open.
+			w, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			if _, err := w.WriteString("m8_state\n"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+		select {
+		case got := <-ended:
+			if withWriter && (len(got) != 1 || got[0] != "m8_state") {
+				t.Errorf("lines %q, want the one written", got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("writer %v: fifoLines did not end with its context", withWriter)
 		}
 	}
 }

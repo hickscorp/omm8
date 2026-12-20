@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"omm8/internal/model"
 	"omm8/internal/view"
 	"omm8/internal/wire"
 )
@@ -16,113 +17,33 @@ import (
 // while the picker lists every group, one open at a time: moving down past
 // a group's last row opens the next. Letting go of EDIT writes the command
 // under the picker's cursor. When target is not offered, the picker goes
-// back to the cell's command before letting go, so nothing changes.
+// back to the cell's command before letting go, so nothing changes, and
+// the result is an *Error.
 func (e *Editor) pickCommand(target string) (view.View, error) {
 	doing := "choosing " + target
-	if _, err := e.conn.WaitContentQuiet(e.ctx, 25*time.Millisecond, 250*time.Millisecond); err != nil {
-		return view.View{}, err
-	}
-	v := e.View()
-	if err := e.checkPlace(v, doing); err != nil {
+	v, key, err := e.startEdit(doing)
+	if err != nil {
 		return v, err
 	}
-	if e.at == nil {
-		e.placed(v)
-	}
-	key, ok := cellKey(v)
-	if !ok {
-		return v, errorf("no editable cell under the cursor (%s)", v.Summary())
-	}
-	before := ""
-	if v.CursorText != nil {
-		before = strings.TrimSpace(*v.CursorText)
-	}
+	before := cursorValue(v)
 	if before == target {
 		return v, nil
 	}
-	if e.model != nil {
-		e.model.Expect(key)
+	opened, found, err := e.pickWithEditHeld(key, before, target)
+	if !opened {
+		return e.View(), err
 	}
-	// A lone EDIT soon after another is a double tap: let the window pass.
-	if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
-		return v, err
-	}
-	e.Log = append(e.Log, "edit~ (the effect picker)")
-	if err := e.conn.Hold(e.ctx, wire.Edit, 0); err != nil {
-		return v, err
-	}
-	released := false
-	release := func() error {
-		released = true
-		err := e.conn.Release(context.WithoutCancel(e.ctx))
-		e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
-		e.Log = append(e.Log, "(EDIT let go)")
-		return err
-	}
-	defer func() {
-		if !released {
-			_ = release()
-		}
-	}()
-	// UP with EDIT held opens the picker on the cell's command (holding EDIT
-	// alone doesn't, and LEFT/RIGHT cycle the command instead).
-	if err := e.heldPress(wire.Up, 1); err != nil {
-		return v, err
-	}
-	if p := e.waitFor(func(w view.View) bool { return w.Kind == "picker" }, time.Second); p.Kind != "picker" {
-		_ = release()
-		return e.View(), errorf("the effect picker did not open on %s (%s)", key.Name(), p.Summary())
-	}
-	found, err := e.pickerFind(target)
-	// An empty cell has no command to go back to: what letting go writes
-	// is cleared afterwards.
-	wasEmpty := strings.Trim(before, "-") == ""
-	if (err != nil || !found) && !wasEmpty {
-		// Letting go of EDIT writes the command under the picker's cursor:
-		// walk back to the cell's own command first, even when the call was
-		// cancelled, so a failure leaves the cell as it was.
-		back, berr := e.pickerBack(before)
-		if err == nil && berr != nil {
-			err = berr
-		}
-		if err == nil && !back {
-			err = errorf("command %q not offered here, and the picker lost %q: "+
-				"check %s on the screen", target, before, key.Name())
-		}
-	}
-	if rerr := release(); rerr != nil && err == nil {
-		err = rerr
-	}
-	w := e.waitFor(func(w view.View) bool { return w.Kind != "picker" }, time.Second)
-	// The view under the picker is redrawn once it closes, and a read in
-	// between can catch the cursor or its cell half drawn ('A N' for DEL,
-	// during playback): wait for the cell omm8 expects, then for the text
-	// to settle, before taking a difference for someone else's doing.
-	want := func(w view.View) bool {
-		if w.Kind == "picker" || w.Position() != v.Position() {
-			return false
-		}
-		return err != nil || !found || w.CursorText != nil && strings.TrimSpace(*w.CursorText) == target
-	}
-	if !want(w) {
-		if w = e.waitFor(want, 600*time.Millisecond); !want(w) {
-			if _, qerr := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); qerr == nil {
-				w = e.View()
-			}
-		}
-	}
+	w := e.pickerClosed(v, target, found && err == nil)
 	if w.Position() != v.Position() {
-		if err != nil && IsInterference(err) {
+		if IsInterference(err) {
 			return w, err
 		}
-		return w, &Interference{"the cursor left " + key.Name() + " while omm8 was " + doing +
-			" (now " + w.Summary() + "): the user is using the M8; stopped"}
+		return w, leftCell(key, doing, w)
 	}
-	after := ""
-	if w.CursorText != nil {
-		after = strings.TrimSpace(*w.CursorText)
-	}
-	if wasEmpty && (err != nil || !found) && strings.Trim(after, "-") != "" {
+	after := cursorValue(w)
+	// An empty cell has no command to go back to: what letting go wrote
+	// is cleared now.
+	if isEmpty(before) && (err != nil || !found) && !isEmpty(after) {
 		e.placed(w)
 		if c, cerr := e.editPress("edit+option", "clearing what the picker left", nowEmpty); cerr == nil {
 			w, after = c, "---"
@@ -133,9 +54,7 @@ func (e *Editor) pickCommand(target string) (view.View, error) {
 	if e.model != nil {
 		e.model.Wrote(key, after)
 	}
-	r := e.receiptFor(key, before)
-	r.After = after
-	r.presses++
+	e.receiptFor(key, before).After = after
 	if err != nil {
 		return w, err
 	}
@@ -148,6 +67,74 @@ func (e *Editor) pickCommand(target string) (view.View, error) {
 	}
 	return w, nil
 }
+
+// pickWithEditHeld holds EDIT, opens the effect picker with UP, moves its
+// cursor to target, and lets go of EDIT, which writes the command under
+// the picker's cursor. When target is not there, it first walks back to
+// the cell's own command (before) unless the cell was empty. found tells
+// whether target was chosen, and opened whether the picker opened at all
+// (when not, err says why and nothing was written). EDIT is let go
+// whatever happens.
+func (e *Editor) pickWithEditHeld(key model.Key, before, target string) (opened, found bool, err error) {
+	if err := e.holdEdit("the effect picker"); err != nil {
+		return false, false, err
+	}
+	defer func() {
+		if rerr := e.releaseEdit(); rerr != nil && err == nil {
+			err = rerr
+		}
+	}()
+	// UP with EDIT held opens the picker on the cell's command (holding EDIT
+	// alone doesn't, and LEFT/RIGHT cycle the command instead).
+	if err := e.heldPress(wire.Up, 1); err != nil {
+		return false, false, err
+	}
+	if p := e.waitFor(func(w view.View) bool { return w.Kind == "picker" }, time.Second); p.Kind != "picker" {
+		return false, false, errorf("the effect picker did not open on %s (%s)", key.Name(), p.Summary())
+	}
+	found, err = e.pickerFind(target)
+	if (err != nil || !found) && !isEmpty(before) {
+		// Letting go of EDIT writes the command under the picker's cursor:
+		// walk back to the cell's own command first, even when the call was
+		// cancelled, so a failure leaves the cell as it was.
+		back, berr := e.pickerBack(before)
+		if err == nil && berr != nil {
+			err = berr
+		}
+		if err == nil && !back {
+			err = errorf("command %q not offered here, and the picker lost %q: "+
+				"check %s on the screen", target, before, key.Name())
+		}
+	}
+	return true, found, err
+}
+
+// pickerClosed waits for the effect picker to close and the view under it
+// to be drawn again, and returns that view; v is the view the picker was
+// opened from. chose tells whether the picker chose target.
+func (e *Editor) pickerClosed(v view.View, target string, chose bool) view.View {
+	w := e.waitFor(func(w view.View) bool { return w.Kind != "picker" }, time.Second)
+	// The view under the picker is redrawn once it closes, and a read in
+	// between can catch the cursor or its cell half drawn ('A N' for DEL,
+	// during playback): wait for the cell omm8 expects, then for the text
+	// to settle, before taking a difference for someone else's doing.
+	want := func(w view.View) bool {
+		if w.Kind == "picker" || w.Position() != v.Position() {
+			return false
+		}
+		return !chose || cursorValue(w) == target
+	}
+	if want(w) {
+		return w
+	}
+	if w = e.waitFor(want, 600*time.Millisecond); !want(w) && e.settle() == nil {
+		w = e.View()
+	}
+	return w
+}
+
+// isEmpty tells whether a cell's text is empty: dashes or nothing.
+func isEmpty(text string) bool { return strings.Trim(text, "-") == "" }
 
 // pickerBack moves the open picker back to the cell's own command before
 // EDIT is let go. It runs even when the call was cancelled, for a few
@@ -236,19 +223,5 @@ func (e *Editor) heldPress(dir wire.Buttons, n int) error {
 	if err := e.conn.Hold(e.ctx, dir, n); err != nil {
 		return err
 	}
-	_, err := e.conn.WaitTextUpdate(e.ctx, since, 150*time.Millisecond, 15*time.Millisecond, 120*time.Millisecond)
-	return err
-}
-
-// waitFor polls the view until ok or the wait ends, and returns the last.
-func (e *Editor) waitFor(ok func(view.View) bool, wait time.Duration) view.View {
-	deadline := time.Now().Add(wait)
-	v := e.View()
-	for !ok(v) && time.Now().Before(deadline) {
-		if sleep(e.ctx, 15*time.Millisecond) != nil {
-			break
-		}
-		v = e.View()
-	}
-	return v
+	return e.waitRedraw(since)
 }

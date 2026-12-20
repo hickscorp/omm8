@@ -9,6 +9,18 @@ import (
 	"omm8/internal/view"
 )
 
+// songRead is song rows as ReadSong reads them: row -> track -> chain,
+// non-empty cells only.
+type songRead map[int]map[int]string
+
+// cell is the chain in a song cell, "--" when empty.
+func (s songRead) cell(row, track int) string {
+	if c, ok := s[row][track]; ok {
+		return c
+	}
+	return "--"
+}
+
 // InsertSongRows inserts count rows at song row at, in tracks t0 to t1
 // (1-8): copies of the rows from from on, or empty rows when from < 0.
 // The rows from at down move down by count in those tracks. It uses the
@@ -32,45 +44,28 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	case t0 < 1 || t1 > e.layout().Song.Tracks || t0 > t1:
 		return e.View(), errorf("tracks %d-%d: tracks are 1-%d", t0, t1, e.layout().Song.Tracks)
 	}
-	blank := from < 0
-	if blank { // copies of the empty rows the insert pushes out of the song
+	if from < 0 { // copies of the empty rows the insert pushes out of the song
 		from = songRows - count
 	}
 	first := min(at, from)
-	before, err := e.ReadSong(first, songRows-first)
+	read, err := e.ReadSong(first, songRows-first)
 	if err != nil {
 		return e.View(), err
 	}
-	cell := func(song map[int]map[int]string, r, t int) string {
-		if c, ok := song[r][t]; ok {
-			return c
-		}
-		return "--"
-	}
+	before := songRead(read)
 	// Nothing may be pushed past row FF.
 	for r := songRows - count; r < songRows; r++ {
 		for t := t0; t <= t1; t++ {
-			if c := cell(before, r, t); c != "--" {
+			if c := before.cell(r, t); c != "--" {
 				return e.View(), errorf("inserting %d rows would push chain %s at row %02X track %d past row FF: "+
 					"empty the song's last %d rows in tracks %d-%d first", count, c, r, t, count, t0, t1)
 			}
 		}
 	}
-	// What the rows should hold afterwards, in the tracks the insert covers.
-	want := map[model.Key]string{}
-	for t := t0; t <= t1; t++ {
-		for r := at; r < songRows; r++ {
-			switch {
-			case r < at+count:
-				want[model.SongKey(r, t)] = cell(before, from+r-at, t)
-			default:
-				want[model.SongKey(r, t)] = cell(before, r-count, t)
-			}
-		}
-	}
+	want := insertedSong(before, at, from, count, t0, t1)
 	same := true
 	for k, w := range want {
-		if cell(before, k.Row, k.Track) != w {
+		if before.cell(k.Row, k.Track) != w {
 			same = false
 			break
 		}
@@ -78,8 +73,44 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	if same { // inserting empty rows where only empty rows follow
 		return e.View(), nil
 	}
+	if v, err := e.copySongRows(from, count, t0, t1); err != nil {
+		return v, err
+	}
+	// Paste, which inserts.
+	row := at
+	if _, err := e.MoveCursor(&row, fmt.Sprintf("track%d", t0)); err != nil {
+		return e.View(), err
+	}
+	if v, err := e.Press("shift+edit"); err != nil {
+		return v, err
+	}
+	after, err := e.readInserted(before, want, at, count, t0, t1)
+	if err != nil {
+		return e.View(), err
+	}
+	return e.checkInserted(before, after, want, at, t0, t1)
+}
 
-	// Copy the source rows.
+// insertedSong is what the rows from at to FF of tracks t0-t1 should hold
+// once count rows, copied from from on, are inserted at at.
+func insertedSong(before songRead, at, from, count, t0, t1 int) map[model.Key]string {
+	want := map[model.Key]string{}
+	for t := t0; t <= t1; t++ {
+		for r := at; r < songRows; r++ {
+			if r < at+count {
+				want[model.SongKey(r, t)] = before.cell(from+r-at, t)
+			} else {
+				want[model.SongKey(r, t)] = before.cell(r-count, t)
+			}
+		}
+	}
+	return want
+}
+
+// copySongRows selects count rows from song row from on, in tracks t0-t1,
+// and copies them (OPTION ends the selection with a copy). A dropped press
+// leaves the song unchanged, and is an *Error.
+func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
 	if _, err := e.GotoView("song"); err != nil {
 		return e.View(), err
 	}
@@ -107,38 +138,28 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 		return v.Kind == "song" && v.CursorRow != nil && *v.CursorRow == wantRow &&
 			v.CursorColumn != nil && *v.CursorColumn == wantCol
 	}
-	settle := func() view.View { // the cursor shows again a moment after the copy
-		deadline := time.Now().Add(500 * time.Millisecond)
-		v := e.View()
-		for !copied(v) && time.Now().Before(deadline) && sleep(e.ctx, 20*time.Millisecond) == nil {
-			v = e.View()
-		}
-		return v
-	}
-	if v = settle(); !copied(v) {
+	// The cursor shows again a moment after the copy.
+	waitCopied := func() view.View { return e.waitFor(copied, 500*time.Millisecond) }
+	if v = waitCopied(); !copied(v) {
 		// OPTION dropped leaves the selection open (the cursor shows on
 		// its moving end when that cell is empty): OPTION again copies and
 		// leaves it. Outside a selection it does nothing here.
 		if v, err = e.Press("option"); err != nil {
 			return v, err
 		}
-		v = settle()
+		v = waitCopied()
 	}
 	if !copied(v) {
 		return v, errorf("selecting rows %02X-%02X of tracks %d-%d went wrong (the cursor ended on %s, not row %02X %s; "+
 			"a press was dropped?): the song is unchanged, try again", from, from+count-1, t0, t1, v.Summary(), wantRow, wantCol)
 	}
+	return v, nil
+}
 
-	// Paste, which inserts.
-	row = at
-	if _, err := e.MoveCursor(&row, fmt.Sprintf("track%d", t0)); err != nil {
-		return e.View(), err
-	}
-	if v, err = e.Press("shift+edit"); err != nil {
-		return v, err
-	}
-	// Read back down to a page past the last chain the insert moved:
-	// below, the rows were empty and stay so.
+// readInserted reads the song back after the paste, down to a page past
+// the last chain the insert moved: below, the rows were empty and stay
+// so, and are taken to be as want says.
+func (e *Editor) readInserted(before songRead, want map[model.Key]string, at, count, t0, t1 int) (songRead, error) {
 	last := at + count - 1
 	for r := range before {
 		for t := t0; t <= t1; t++ {
@@ -148,10 +169,11 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 		}
 	}
 	end := min(last+e.layout().GridRows, songRows-1)
-	after, err := e.ReadSong(at, end-at+1)
+	read, err := e.ReadSong(at, end-at+1)
 	if err != nil {
-		return e.View(), err
+		return nil, err
 	}
+	after := songRead(read)
 	for r := end + 1; r < songRows; r++ { // not read: as expected
 		for t := t0; t <= t1; t++ {
 			if w := want[model.SongKey(r, t)]; w != "--" {
@@ -162,14 +184,26 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 			}
 		}
 	}
+	return after, nil
+}
+
+// checkInserted compares the rows after the paste with want, gives every
+// changed cell a receipt, and, when they differ, writes the rows back as
+// they were and fails.
+func (e *Editor) checkInserted(before, after songRead, want map[model.Key]string, at, t0, t1 int) (view.View, error) {
 	var wrong []string
+	back := map[SongCell]*int{} // what to write back, if wrong
 	for t := t0; t <= t1; t++ {
 		for r := at; r < songRows; r++ {
 			k := model.SongKey(r, t)
-			was, now := cell(before, r, t), cell(after, r, t)
+			was, now := before.cell(r, t), after.cell(r, t)
 			if now != was {
-				rc := e.receiptFor(k, was)
-				rc.After = now
+				e.receiptFor(k, was).After = now
+				var n *int
+				if c, ok := hex(was); ok {
+					n = &c
+				}
+				back[SongCell{r, t}] = n
 			}
 			if now != want[k] {
 				wrong = append(wrong, fmt.Sprintf("row %02X track %d %s, not %s", r, t, now, want[k]))
@@ -178,19 +212,6 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	}
 	if len(wrong) == 0 {
 		return e.View(), nil
-	}
-	// Put the rows back as they were, cell by cell.
-	back := map[SongCell]*int{}
-	for t := t0; t <= t1; t++ {
-		for r := at; r < songRows; r++ {
-			if was := cell(before, r, t); cell(after, r, t) != was {
-				var n *int
-				if c, ok := hex(was); ok {
-					n = &c
-				}
-				back[SongCell{r, t}] = n
-			}
-		}
 	}
 	msg := fmt.Sprintf("the paste did not give the rows expected (%s", strings.Join(wrong[:min(len(wrong), 4)], "; "))
 	if len(wrong) > 4 {

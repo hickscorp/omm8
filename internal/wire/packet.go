@@ -64,6 +64,7 @@ type SystemInfo struct {
 // when a firmware changes the protocol.
 type Unknown struct{ Raw []byte }
 
+// packet marks the Packet types.
 func (DrawRect) packet()   {}
 func (DrawChar) packet()   {}
 func (Waveform) packet()   {}

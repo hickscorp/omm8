@@ -52,7 +52,7 @@ func gcd(a, b int) int {
 
 // origin is the most common offset of the positions on the grid.
 func origin(values []int, step int) int {
-	var cnt counter[int]
+	var cnt Counter[int]
 	for _, v := range values {
 		cnt.Add(((v % step) + step) % step)
 	}

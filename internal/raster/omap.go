@@ -10,6 +10,8 @@ type omap[K comparable, V any] struct {
 	dead int
 }
 
+// entry is one slot of an omap. A deleted entry stays, not live, until
+// the map compacts.
 type entry[K comparable, V any] struct {
 	key  K
 	val  V
@@ -112,15 +114,16 @@ func (m *omap[K, V]) compact() {
 	m.dead = 0
 }
 
-// counter counts values and returns the most common one, the first seen
-// winning a tie.
-type counter[K comparable] struct {
+// Counter counts values and returns the most common one, the first seen
+// winning a tie, so a reading that depends on it is the same every time.
+// The zero Counter is ready to use.
+type Counter[K comparable] struct {
 	n     map[K]int
 	order []K
 }
 
 // Add counts one more k.
-func (c *counter[K]) Add(k K) {
+func (c *Counter[K]) Add(k K) {
 	if c.n == nil {
 		c.n = map[K]int{}
 	}
@@ -131,7 +134,7 @@ func (c *counter[K]) Add(k K) {
 }
 
 // MostCommon returns the value counted most, false if none.
-func (c *counter[K]) MostCommon() (K, bool) {
+func (c *Counter[K]) MostCommon() (K, bool) {
 	var best K
 	top := 0
 	for _, k := range c.order {

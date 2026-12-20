@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 // Error is an edit that could not be done.
 type Error struct{ Msg string }
 
+// Error is the message.
 func (e *Error) Error() string { return e.Msg }
 
 // errorf formats an *Error.
@@ -54,16 +56,27 @@ func annotate(err error, more string) error {
 // user is using the M8.
 type Interference struct{ Msg string }
 
+// Error is the message.
 func (e *Interference) Error() string { return e.Msg }
 
 // Receipt is what one cell held before omm8 edited it, and after.
 type Receipt struct {
-	Cell    string   `json:"cell"`
-	Before  string   `json:"before"`
-	After   string   `json:"after"`
-	Notes   []string `json:"notes,omitempty"`
-	presses int
+	Cell   string   `json:"cell"`
+	Before string   `json:"before"`
+	After  string   `json:"after"`
+	Notes  []string `json:"notes,omitempty"`
 }
+
+// note adds a note to the receipt, once: an edit made in several batches
+// of presses would otherwise repeat it.
+func (r *Receipt) note(text string) {
+	if !slices.Contains(r.Notes, text) {
+		r.Notes = append(r.Notes, text)
+	}
+}
+
+// droppedNote is the receipt note for a press the M8 dropped.
+const droppedNote = "a press was dropped and repeated"
 
 // Editor is one action on the M8. It carries the action's context, like a
 // request, and is not safe for concurrent use: there is one cursor.
@@ -149,12 +162,70 @@ func (e *Editor) params() map[string]view.Param {
 	return p
 }
 
-// knownView is the view, waiting while its title is unreadable (mid-redraw).
+// knownView is the view, waiting up to wait while its title is unreadable
+// (mid-redraw). It returns the last view read, which may still be
+// "unknown".
 func (e *Editor) knownView(wait time.Duration) view.View {
 	deadline := time.Now().Add(wait)
 	v := e.View()
 	for v.Kind == "unknown" && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+		if sleep(e.ctx, 20*time.Millisecond) != nil {
+			break
+		}
+		v = e.View()
+	}
+	return v
+}
+
+// -- waiting for the screen -----------------------------------------------------
+
+// How long the editor waits for the screen. These are not the M8's
+// timings (those are in the profile) but margins over them, found on the
+// Model:02 and the virtual M8.
+const (
+	// After a press: up to redrawFirst for the first character it
+	// redraws, then until no text was drawn for redrawQuiet, up to
+	// redrawLimit more.
+	redrawFirst = 150 * time.Millisecond
+	redrawQuiet = 15 * time.Millisecond
+	redrawLimit = 120 * time.Millisecond
+
+	// Before an edit: the cell's text quiet for editQuiet, up to editWait.
+	editQuiet = 25 * time.Millisecond
+	editWait  = 250 * time.Millisecond
+
+	// After a prompt or a picker opens or closes: quiet for settleQuiet,
+	// up to settleWait.
+	settleQuiet = 40 * time.Millisecond
+	settleWait  = 400 * time.Millisecond
+
+	// pollEvery is how often a wait for a view reads the screen again.
+	pollEvery = 15 * time.Millisecond
+)
+
+// waitRedraw waits for the text a press redraws: since is the screen's
+// character count (State.Chars) before the press.
+func (e *Editor) waitRedraw(since int) error {
+	_, err := e.conn.WaitTextUpdate(e.ctx, since, redrawFirst, redrawQuiet, redrawLimit)
+	return err
+}
+
+// settle waits for the view's text to stop changing, after a prompt or a
+// picker opened or closed. It fails only when the context ends.
+func (e *Editor) settle() error {
+	_, err := e.conn.WaitContentQuiet(e.ctx, settleQuiet, settleWait)
+	return err
+}
+
+// waitFor polls the view until ok or the wait ends, and returns the last
+// view read. It stops early, without an error, when the context ends.
+func (e *Editor) waitFor(ok func(view.View) bool, wait time.Duration) view.View {
+	deadline := time.Now().Add(wait)
+	v := e.View()
+	for !ok(v) && time.Now().Before(deadline) {
+		if sleep(e.ctx, pollEvery) != nil {
+			break
+		}
 		v = e.View()
 	}
 	return v
@@ -164,7 +235,8 @@ func (e *Editor) knownView(wait time.Duration) view.View {
 
 // Press presses each chord of a sequence, waits for the text it redraws,
 // and reads the screen. A press that changes nothing (against a limit)
-// costs the wait for its first redraw.
+// costs the wait for its first redraw. A chord the safety guard refuses
+// is an *Error, and nothing after it is pressed.
 func (e *Editor) Press(chords string) (view.View, error) {
 	toks, err := device.ParseSequence(chords)
 	if err != nil {
@@ -173,17 +245,8 @@ func (e *Editor) Press(chords string) (view.View, error) {
 	e.Log = append(e.Log, chords)
 	t := e.prof.Hardware.Press
 	for _, tok := range toks {
-		if tok.Chord&wire.Edit != 0 {
-			// Two EDIT presses close together are a double tap when either
-			// is a lone EDIT (on an empty cell: a new chain or phrase,
-			// replacing the value just inserted). Let the window pass.
-			last := e.lastEditTap
-			if tok.Chord == wire.Edit {
-				last = e.lastEditAny
-			}
-			if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(last)); err != nil {
-				return view.View{}, err
-			}
+		if err := e.waitDoubleTap(tok.Chord); err != nil {
+			return view.View{}, err
 		}
 		if refused := safety.CheckConn(e.ctx, e.conn, tok.Chord, tok.Count, &e.prof.Firmware); refused != nil {
 			return view.View{}, &Error{refused.Error()}
@@ -192,43 +255,91 @@ func (e *Editor) Press(chords string) (view.View, error) {
 		if err := e.conn.Tap(e.ctx, tok.Chord, tok.Count, t.Hold, t.Gap); err != nil {
 			return view.View{}, err
 		}
-		if tok.Chord&wire.Edit != 0 {
-			e.lastEditAny = time.Now()
-			if tok.Chord == wire.Edit {
-				e.lastEditTap = e.lastEditAny
-			}
-		}
-		if _, err := e.conn.WaitTextUpdate(e.ctx, since, 150*time.Millisecond, 15*time.Millisecond, 120*time.Millisecond); err != nil {
+		e.pressedEdit(tok.Chord)
+		if err := e.waitRedraw(since); err != nil {
 			return view.View{}, err
 		}
 	}
 	return e.View(), nil
 }
 
-// pressUnchecked presses without the safety guard, for actions the user
-// asked for (a new project).
+// waitDoubleTap lets the M8's double-tap window pass before a chord with
+// EDIT. Two EDIT presses close together are a double tap when either is
+// a lone EDIT (on an empty cell: a new chain or phrase, replacing the
+// value just inserted), so a lone EDIT waits after any chord with EDIT,
+// and a chord with EDIT after a lone EDIT. Other chords don't wait.
+func (e *Editor) waitDoubleTap(chord wire.Buttons) error {
+	if chord&wire.Edit == 0 {
+		return nil
+	}
+	last := e.lastEditTap
+	if chord == wire.Edit {
+		last = e.lastEditAny
+	}
+	return sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(last))
+}
+
+// pressedEdit notes the time of a chord just pressed, when it has EDIT,
+// for waitDoubleTap.
+func (e *Editor) pressedEdit(chord wire.Buttons) {
+	if chord&wire.Edit == 0 {
+		return
+	}
+	e.lastEditAny = time.Now()
+	if chord == wire.Edit {
+		e.lastEditTap = e.lastEditAny
+	}
+}
+
+// pressUnchecked presses chord once without the safety guard, for actions
+// the user asked for (a new project, a save) or prompts omm8 answers
+// itself, and waits for the screen to settle. It still keeps out of the
+// double-tap window.
 func (e *Editor) pressUnchecked(chord wire.Buttons) error {
-	t := e.prof.Hardware.Press
-	e.Log = append(e.Log, chord.String()+" (allowed)")
-	if err := e.conn.Tap(e.ctx, chord, 1, t.Hold, t.Gap); err != nil {
+	if err := e.waitDoubleTap(chord); err != nil {
 		return err
 	}
-	_, err := e.conn.WaitSettled(e.ctx, 30*time.Millisecond, 300*time.Millisecond)
+	t := e.prof.Hardware.Press
+	e.Log = append(e.Log, chord.String()+" (allowed)")
+	err := e.conn.Tap(e.ctx, chord, 1, t.Hold, t.Gap)
+	e.pressedEdit(chord)
+	if err != nil {
+		return err
+	}
+	_, err = e.conn.WaitSettled(e.ctx, 30*time.Millisecond, 300*time.Millisecond)
 	return err
 }
 
-// pressUntil presses, then waits until changed(view) or the wait ends.
+// holdEdit holds EDIT down, out of the double-tap window, for a picker
+// (the effect picker, the character picker). what names it in the log.
+// releaseEdit must follow.
+func (e *Editor) holdEdit(what string) error {
+	if err := e.waitDoubleTap(wire.Edit); err != nil {
+		return err
+	}
+	e.Log = append(e.Log, "edit~ ("+what+")")
+	return e.conn.Hold(e.ctx, wire.Edit, 0)
+}
+
+// releaseEdit lets go of EDIT (and anything held with it), even when the
+// action was cancelled: a button left down would keep editing.
+func (e *Editor) releaseEdit() error {
+	err := e.conn.Release(context.WithoutCancel(e.ctx))
+	e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
+	e.Log = append(e.Log, "(EDIT let go)")
+	return err
+}
+
+// pressUntil presses, then waits until changed(view) or the wait ends. It
+// returns the last view read; only a failed press or the context ending
+// is an error, not a view that never changed.
 func (e *Editor) pressUntil(chords string, changed func(view.View) bool, wait time.Duration) (view.View, error) {
 	if _, err := e.Press(chords); err != nil {
 		return view.View{}, err
 	}
-	deadline := time.Now().Add(wait)
-	v := e.View()
-	for !changed(v) && time.Now().Before(deadline) {
-		if err := sleep(e.ctx, 15*time.Millisecond); err != nil {
-			return v, err
-		}
-		v = e.View()
+	v := e.waitFor(changed, wait)
+	if !changed(v) {
+		return v, e.ctx.Err()
 	}
 	return v, nil
 }
@@ -319,50 +430,31 @@ func nowFilled(_, after string) string {
 
 // editPress presses edit chords on the cell under the cursor, with a
 // receipt. Before: the cursor must still be where the editor put it. After:
-// on the same cell, with a value chk accepts.
+// on the same cell, with a value chk accepts (nil accepts any). A cursor
+// that moved, or a value chk refuses, is an *Interference.
 func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
-	if _, err := e.conn.WaitContentQuiet(e.ctx, 25*time.Millisecond, 250*time.Millisecond); err != nil {
-		return view.View{}, err
-	}
-	v := e.View()
-	if err := e.checkPlace(v, doing); err != nil {
+	v, key, err := e.startEdit(doing)
+	if err != nil {
 		return v, err
 	}
-	if e.at == nil {
-		e.placed(v)
-	}
-	key, ok := cellKey(v)
-	if !ok {
-		return v, errorf("no editable cell under the cursor (%s)", v.Summary())
-	}
-	if e.model != nil {
-		e.model.Expect(key)
-	}
-	before := ""
-	if v.CursorText != nil {
-		before = strings.TrimSpace(*v.CursorText)
-	}
+	before := cursorValue(v)
 	w, err := e.Press(chords)
 	if err != nil {
 		return w, err
 	}
+	// A press that took the cursor away may have opened a prompt: omm8
+	// confirms the loss of an instrument it set up itself, and cancels
+	// anything else.
 	confirmed := false
 	if w.Position() != v.Position() && key.Kind == model.Instrument && key.Column == "TYPE" &&
 		e.model != nil && e.model.OwnInstrument(key.Number) {
 		w, confirmed = e.confirmLoss(w)
 	}
 	if w.Position() != v.Position() {
-		if q, cancelled := e.ownPrompt(w); q != "" {
-			if !cancelled {
-				return e.View(), errorf("the M8 asked %q while omm8 was %s, and CANCEL did not close it: "+
-					"ask the user to answer it on the M8", q, doing)
-			}
-			return e.View(), errorf("the M8 asked %q while omm8 was %s: omm8 answered CANCEL, nothing changed. "+
-				"This change needs the user's go-ahead (changing the type of an edited instrument loses its settings; "+
-				"omm8 confirms it only for an instrument it set up itself, from NONE, since it connected)", q, doing)
+		if err := e.promptErr(w, doing); err != nil {
+			return e.View(), err
 		}
-		return w, &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
-			"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
+		return w, leftCell(key, doing, w)
 	}
 	after := cursorValue(w)
 	// A cell that still shows its old value may only be drawn late (the
@@ -371,11 +463,12 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	// again, before blaming anyone (bug 43).
 	retried := 0
 	for chk != nil && after == before && chk(before, after) != "" && retried < 2 {
-		w = e.waitFor(func(v view.View) bool {
-			return v.Position() != w.Position() || cursorValue(v) != before
+		cell := v.Position()
+		w = e.waitFor(func(u view.View) bool {
+			return u.Position() != cell || cursorValue(u) != before
 		}, 400*time.Millisecond)
-		if w.Position() != v.Position() {
-			break
+		if w.Position() != cell {
+			return w, leftCell(key, doing, w)
 		}
 		if after = cursorValue(w); after != before {
 			break
@@ -384,9 +477,8 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		if w, err = e.Press(chords); err != nil {
 			return w, err
 		}
-		if w.Position() != v.Position() {
-			return w, &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
-				"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
+		if w.Position() != cell {
+			return w, leftCell(key, doing, w)
 		}
 		after = cursorValue(w)
 	}
@@ -396,29 +488,72 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	r := e.receiptFor(key, before)
 	r.After = after
 	if confirmed {
-		r.Notes = append(r.Notes, "confirmed "+e.layout().Prompt.LoseInstrument+": omm8 set this instrument up itself")
-	}
-	if toks, err := device.ParseSequence(chords); err == nil {
-		for _, t := range toks {
-			r.presses += t.Count * (1 + retried)
-		}
+		r.note("confirmed " + e.layout().Prompt.LoseInstrument + ": omm8 set this instrument up itself")
 	}
 	if retried > 0 {
-		r.Notes = append(r.Notes, "a press was dropped and repeated")
+		r.note(droppedNote)
 	}
-	if chk != nil {
-		switch problem := chk(before, after); problem {
-		case "":
-		case "dropped":
-			if retried == 0 {
-				r.Notes = append(r.Notes, "a press was dropped and repeated")
-			}
-		default:
-			return w, &Interference{fmt.Sprintf("%s: %s while omm8 was %s: someone else edited it; stopped",
-				key.Name(), problem, doing)}
-		}
+	if chk == nil {
+		return w, nil
+	}
+	switch problem := chk(before, after); problem {
+	case "":
+	case "dropped":
+		r.note(droppedNote)
+	default:
+		return w, &Interference{fmt.Sprintf("%s: %s while omm8 was %s: someone else edited it; stopped",
+			key.Name(), problem, doing)}
 	}
 	return w, nil
+}
+
+// startEdit gets ready to edit the cell under the cursor: it waits for
+// the cell to be drawn, checks that the cursor is still where the editor
+// put it, and tells the model the change to come is omm8's. It returns
+// the view and the cell's key; a cursor that moved is an *Interference,
+// and a cursor on no editable cell an *Error.
+func (e *Editor) startEdit(doing string) (view.View, model.Key, error) {
+	if _, err := e.conn.WaitContentQuiet(e.ctx, editQuiet, editWait); err != nil {
+		return view.View{}, model.Key{}, err
+	}
+	v := e.View()
+	if err := e.checkPlace(v, doing); err != nil {
+		return v, model.Key{}, err
+	}
+	if e.at == nil {
+		e.placed(v)
+	}
+	key, ok := cellKey(v)
+	if !ok {
+		return v, key, errorf("no editable cell under the cursor (%s)", v.Summary())
+	}
+	if e.model != nil {
+		e.model.Expect(key)
+	}
+	return v, key, nil
+}
+
+// leftCell is the *Interference of a cursor that left the cell omm8 was
+// editing: w is where it is now.
+func leftCell(key model.Key, doing string, w view.View) error {
+	return &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
+		"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
+}
+
+// promptErr cancels a prompt omm8's own press opened, and says so as an
+// *Error; nil when no prompt opened.
+func (e *Editor) promptErr(w view.View, doing string) error {
+	q, cancelled := e.ownPrompt(w)
+	switch {
+	case q == "":
+		return nil
+	case !cancelled:
+		return errorf("the M8 asked %q while omm8 was %s, and CANCEL did not close it: "+
+			"ask the user to answer it on the M8", q, doing)
+	}
+	return errorf("the M8 asked %q while omm8 was %s: omm8 answered CANCEL, nothing changed. "+
+		"This change needs the user's go-ahead (changing the type of an edited instrument loses its settings; "+
+		"omm8 confirms it only for an instrument it set up itself, from NONE, since it connected)", q, doing)
 }
 
 // receiptFor returns the receipt of a cell, starting one (with the value the
@@ -442,42 +577,37 @@ func IsInterference(err error) bool {
 // quote shows s in quotes for messages.
 func quote(s string) string { return raster.Quote(s) }
 
-// ownPrompt tells whether omm8's own press opened a confirmation prompt
-// (such as LOSE CHANGES TO INSTRUMENT? when a TYPE changes): the prompt
-// can take a moment to be read, so it waits for the screen to settle. Such a
-// prompt is cancelled: question is its text ("" when there is none), and
-// cancelled tells whether OPTION closed it.
 // confirmLoss answers OK to LOSE CHANGES TO INSTRUMENT?, asked by a TYPE
 // change on an instrument omm8 set up itself: only omm8's own work is lost.
 // It tells whether the question was answered and gone; anything else is
 // left for ownPrompt to cancel.
 func (e *Editor) confirmLoss(w view.View) (view.View, bool) {
 	p := e.layout().Prompt
+	// The prompt can take a moment to be read.
 	if w.Prompt == nil {
-		if _, err := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); err != nil {
+		if e.settle() != nil {
 			return w, false
 		}
 		w = e.View()
 	}
-	if p.LoseInstrument == "" || w.Prompt == nil || *w.Prompt != p.LoseInstrument ||
-		w.CursorText == nil || strings.TrimSpace(*w.CursorText) != p.OK {
-		return w, false
-	}
-	// A lone EDIT soon after another is a double tap: let the window pass.
-	if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
+	if p.LoseInstrument == "" || w.Prompt == nil || *w.Prompt != p.LoseInstrument || cursorValue(w) != p.OK {
 		return w, false
 	}
 	if err := e.pressUnchecked(wire.Edit); err != nil {
 		return e.View(), false
 	}
-	e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
 	w = e.waitFor(func(v view.View) bool { return v.Prompt == nil }, 1500*time.Millisecond)
 	return w, w.Prompt == nil
 }
 
+// ownPrompt cancels a confirmation prompt omm8's own press opened (such as
+// LOSE CHANGES TO INSTRUMENT? when a TYPE changes). The prompt can take a
+// moment to be read, so it waits for the screen to settle first. question
+// is the prompt's text ("" when there is none), and cancelled tells
+// whether OPTION closed it.
 func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 	if w.Prompt == nil {
-		if _, err := e.conn.WaitContentQuiet(e.ctx, 40*time.Millisecond, 400*time.Millisecond); err != nil {
+		if e.settle() != nil {
 			return "", false
 		}
 		w = e.View()
@@ -499,7 +629,8 @@ func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 	return *w.Prompt, false
 }
 
-// cursorValue is the text of the cell under the cursor, trimmed.
+// cursorValue is the text of the cell under the cursor, trimmed; "" when
+// there is no cursor.
 func cursorValue(v view.View) string {
 	if v.CursorText == nil {
 		return ""

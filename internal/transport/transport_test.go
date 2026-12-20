@@ -1,6 +1,8 @@
 package transport
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,8 +10,9 @@ import (
 	"omm8/internal/profile"
 )
 
-// A fake /sys and /dev: ttyACM0 is an M8, ttyACM1 something else, ttyACM2
-// has no USB parent, and ttyACM3 is a link to a device that is not there.
+// Candidates in a fake /sys and /dev: ttyACM0 is an M8, ttyACM1 something
+// else, ttyACM2 has no USB parent, and ttyACM3 is a link to a device that
+// is not there.
 func TestCandidates(t *testing.T) {
 	root := t.TempDir()
 	dev := filepath.Join(root, "dev")
@@ -54,6 +57,8 @@ func TestCandidates(t *testing.T) {
 	}
 }
 
+// A replay returns the M8's bytes, keeps what is written, and ends at
+// Close even with records left.
 func TestReplay(t *testing.T) {
 	f, err := os.Open("../../testdata/recordings/model02/first.bin")
 	must(t, err)
@@ -74,8 +79,12 @@ func TestReplay(t *testing.T) {
 		t.Fatal("write not kept")
 	}
 	p.Close()
+	if n, err := p.Read(buf); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("read after close: %d, %v", n, err)
+	}
 }
 
+// must fails the test on an error.
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

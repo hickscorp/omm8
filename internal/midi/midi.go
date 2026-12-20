@@ -25,6 +25,8 @@ type Out interface {
 // cardsFile lists the sound cards; a variable for tests.
 var cardsFile = "/proc/asound/cards"
 
+// cardRe matches a card's first line in the card list: " 3 [M8   ]: ...",
+// its number and its name.
 var cardRe = regexp.MustCompile(`(?m)^\s*(\d+)\s+\[(\S+)\s*\]`)
 
 // Find returns the raw MIDI device of the sound card named card ("M8"):

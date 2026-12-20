@@ -60,7 +60,7 @@ func (m *M8) songName() string {
 func (m *M8) saveTap() bool {
 	switch {
 	case m.saving == saveBrowsing:
-		path := "/SONGS/" + m.songName() + ".m8s"
+		path := "/SONGS/" + m.songName() + m.lay.Save.Ext
 		if m.Songs[path] {
 			m.saving = saveAsking
 			return true
@@ -98,20 +98,20 @@ func (m *M8) typeName(b, was, down wire.Buttons) bool {
 				c = m.Project.Name[m.projCol]
 			}
 			m.charR, m.charC = 0, 0
-			for r, keys := range charRows {
+			for r, keys := range m.lay.CharPicker.Keys {
 				if i := strings.IndexByte(keys, c); i >= 0 {
 					m.charR, m.charC = r, i
 				}
 			}
 		}
 		if dr, dc := step(down & (wire.Up | wire.Down | wire.Left | wire.Right)); dr != 0 || dc != 0 {
-			m.charR = clamp(m.charR+dr, 0, len(charRows)-1)
-			m.charC = clamp(m.charC+dc, 0, len(charRows[m.charR])-1)
+			m.charR = clamp(m.charR+dr, 0, len(m.lay.CharPicker.Keys)-1)
+			m.charC = clamp(m.charC+dc, 0, len(m.lay.CharPicker.Keys[m.charR])-1)
 		}
 		return true
 	case m.charOpen && was&wire.Edit != 0 && b&wire.Edit == 0:
 		m.charOpen = false
-		m.lastChar = charRows[m.charR][m.charC]
+		m.lastChar = m.lay.CharPicker.Keys[m.charR][m.charC]
 		if m.onName() {
 			m.Project.Name[m.projCol] = m.lastChar
 			m.projCol = min(m.projCol+1, len(m.Project.Name)-1)
@@ -185,8 +185,17 @@ func (m *M8) projectAdjust(dir wire.Buttons) {
 // scaleNames are the scales of a new project.
 var scaleNames = []string{"C CHROMATIC", "C MAJOR", "C MINOR"}
 
-// drawProject draws the project view, and returns its cursor.
-func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+// projectLine is a row of the project view: its label, its cells (the
+// cursor's stops) and a text after them.
+type projectLine struct {
+	label string
+	cells []string
+	after string
+}
+
+// projectLines are the project view's rows, as projectCells and
+// projectRows place them.
+func (m *M8) projectLines() []projectLine {
 	p := m.Project
 	groove, scale, quantize := "", "", "STEPS"
 	if p.Groove == 0 {
@@ -198,17 +207,6 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 	if p.Quantize == 0 {
 		quantize = "CHAIN LEN"
 	}
-	rows := []struct {
-		label string
-		cells []string
-		after string
-	}{
-		{"TEMPO", []string{fmt.Sprintf("%03d", p.Tempo/100), fmt.Sprintf(".%02d", p.Tempo%100), "<>"}, ""},
-		{"TRANSPOSE", []string{fmt.Sprintf("%02X", p.Transpose)}, ""},
-		{"GROOVE", []string{fmt.Sprintf("%02X", p.Groove)}, groove},
-		{"SCALE", []string{fmt.Sprintf("%02X", p.Scale)}, scale},
-		{"LIVE QUANTIZ", []string{fmt.Sprintf("%02X", p.Quantize)}, quantize},
-	}
 	name := make([]byte, len(p.Name))
 	for i, c := range p.Name {
 		name[i] = c
@@ -216,16 +214,22 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 			name[i] = '-'
 		}
 	}
-	rows = append(rows, struct {
-		label string
-		cells []string
-		after string
-	}{"NAME", strings.Split(string(name), ""), ""}, struct {
-		label string
-		cells []string
-		after string
-	}{"PROJECT", []string{"LOAD", " SAVE", " NEW"}, ""})
-	for i, r := range rows {
+	return []projectLine{
+		{"TEMPO", []string{fmt.Sprintf("%03d", p.Tempo/100), fmt.Sprintf(".%02d", p.Tempo%100), "<>"}, ""},
+		{"TRANSPOSE", []string{fmt.Sprintf("%02X", p.Transpose)}, ""},
+		{"GROOVE", []string{fmt.Sprintf("%02X", p.Groove)}, groove},
+		{"SCALE", []string{fmt.Sprintf("%02X", p.Scale)}, scale},
+		{"LIVE QUANTIZ", []string{fmt.Sprintf("%02X", p.Quantize)}, quantize},
+		{"NAME", strings.Split(string(name), ""), ""},
+		{"PROJECT", []string{"LOAD", " SAVE", " NEW"}, ""},
+	}
+}
+
+// drawProject draws the project view, and returns its cursor. A cell
+// starting with a space is a button after a space, and one starting with
+// '.' has the point outside the cursor.
+func (m *M8) drawProject(put putFunc) (curRow, curCol, curW int) {
+	for i, r := range m.projectLines() {
 		row := projectRows[i]
 		// The cursor's row is all in one colour, labels included; the
 		// cursor's cell is in another, which splits its words.
@@ -240,10 +244,10 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 				col++
 			}
 			text, at := c, col
-			if c[0] == ' ' && len(c) > 1 { // a button after a space
+			if c[0] == ' ' && len(c) > 1 {
 				text, at = c[1:], col+1
 			}
-			if c[0] == '.' { // the point is not part of the cursor
+			if c[0] == '.' {
 				put(row, col, ".", vc, black)
 				text, at = c[1:], col+1
 			}
@@ -260,16 +264,20 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 	return curRow, curCol, curW
 }
 
-// drawSave draws the save screens, and returns the cursor.
-func (m *M8) drawSave(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+// drawSave draws the save screens from the layout's words, and returns
+// the cursor: the directory browser on /SONGS, or the overwrite prompt
+// with the cursor on OK.
+func (m *M8) drawSave(put putFunc) (curRow, curCol, curW int) {
+	save, prompt := m.lay.Save, m.lay.Prompt
 	if m.saving == saveAsking {
-		put(10, 2, "OVERWRITE EXISTING SONG?", accent, black)
-		put(12, 2, "OK CANCEL", white, black)
-		return 12, 2, 2
+		put(10, 2, save.Overwrite, accent, black)
+		put(12, 2, prompt.OK+" "+prompt.Cancel, white, black)
+		return 12, 2, len(prompt.OK)
 	}
-	put(3, 1, "SELECT SAVE DIRECTORY", accent, black)
-	for i, l := range []string{"SAVE TO /SONGS", "/..", "/DEMOS", "(CREATE DIRECTORY)"} {
+	here := save.Here + "/SONGS"
+	put(3, 1, save.Title, accent, black)
+	for i, l := range []string{here, "/..", "/DEMOS", "(CREATE DIRECTORY)"} {
 		put(5+i, 1, l, white, black)
 	}
-	return 5, 1, len("SAVE TO /SONGS")
+	return 5, 1, len(here)
 }

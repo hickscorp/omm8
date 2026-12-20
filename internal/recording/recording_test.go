@@ -11,6 +11,7 @@ import (
 	"omm8/internal/wire"
 )
 
+// Records read back as written.
 func TestRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	w, err := NewWriter(&buf)
@@ -41,6 +42,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// A file without the magic is refused.
 func TestNotARecording(t *testing.T) {
 	if _, err := NewReader(bytes.NewReader([]byte("OMM8REC0"))); err == nil {
 		t.Fatal("wrong magic accepted")

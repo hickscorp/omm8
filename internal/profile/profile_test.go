@@ -2,16 +2,19 @@ package profile
 
 import (
 	"image"
+	"reflect"
 	"strings"
 	"testing"
 
 	"omm8/internal/wire"
 )
 
+// info is a SystemInfo packet.
 func info(hw uint8, major, minor, patch uint8, font uint8) wire.SystemInfo {
 	return wire.SystemInfo{Hardware: hw, Firmware: wire.Version{Major: major, Minor: minor, Patch: patch}, Font: font}
 }
 
+// The measured Model:02 resolves verified, with its font and layout.
 func TestModel02Verified(t *testing.T) {
 	for _, v := range []wire.SystemInfo{info(3, 6, 2, 0, 1), info(3, 6, 6, 5, 1)} {
 		p := Resolve(v)
@@ -27,6 +30,7 @@ func TestModel02Verified(t *testing.T) {
 	}
 }
 
+// Whatever was not measured is listed in Notes, with a layout anyway.
 func TestUnverified(t *testing.T) {
 	cases := []struct {
 		name string
@@ -56,6 +60,7 @@ func TestUnverified(t *testing.T) {
 	}
 }
 
+// Capabilities come from the hardware.
 func TestCapabilities(t *testing.T) {
 	if Resolve(info(0, 6, 6, 5, 0)).Hardware.OwnButtons {
 		t.Error("a headless M8 has no buttons of its own")
@@ -65,6 +70,7 @@ func TestCapabilities(t *testing.T) {
 	}
 }
 
+// A patch applies to its hardware only, on a copy.
 func TestPatches(t *testing.T) {
 	r := &Registry{
 		Hardware: Default.Hardware,
@@ -88,6 +94,7 @@ func TestPatches(t *testing.T) {
 	}
 }
 
+// A patch changing a slice leaves the registry alone.
 func TestPatchesDoNotLeak(t *testing.T) {
 	r := &Registry{Hardware: Default.Hardware, Firmware: Default.Firmware, Patches: []Patch{{
 		Name:  "drop-column",
@@ -99,6 +106,32 @@ func TestPatchesDoNotLeak(t *testing.T) {
 	}
 }
 
+// Every map and slice of a resolved profile is its own copy, so a patch
+// can change any of them without touching the registry. The Mixer and
+// TextParams slices were once shared.
+func TestCloneSharesNothing(t *testing.T) {
+	p := Resolve(info(3, 6, 6, 5, 1))
+	checkShared(t, "Firmware", reflect.ValueOf(p.Firmware), reflect.ValueOf(Default.Firmware[0]))
+	checkShared(t, "Hardware", reflect.ValueOf(p.Hardware), reflect.ValueOf(Default.Hardware[0]))
+}
+
+// checkShared fails for each non-empty map or slice that a and b (values of
+// the same type) share, walking through structs.
+func checkShared(t *testing.T, path string, a, b reflect.Value) {
+	t.Helper()
+	switch a.Kind() {
+	case reflect.Struct:
+		for i := range a.NumField() {
+			checkShared(t, path+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
+		}
+	case reflect.Map, reflect.Slice:
+		if a.Len() > 0 && a.UnsafePointer() == b.UnsafePointer() {
+			t.Errorf("%s is shared with the registry", path)
+		}
+	}
+}
+
+// Discovery looks for each USB ID once.
 func TestUSBIDs(t *testing.T) {
 	ids := Default.USBIDs()
 	if len(ids) != 1 || ids[0].String() != "16c0:048a" {
@@ -106,6 +139,7 @@ func TestUSBIDs(t *testing.T) {
 	}
 }
 
+// The effect commands of firmware 6 are all there, in order.
 func TestFX(t *testing.T) {
 	fx := Resolve(info(3, 6, 6, 5, 1)).Firmware.FX
 	if len(fx) != 78 || fx[0].Name != "ARP" || fx[len(fx)-1].Name != "OTI" {

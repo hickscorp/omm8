@@ -16,20 +16,24 @@ import (
 // fakeM8 answers like an M8: SystemInfo for E, a clear and a screen for R.
 // It keeps the button states it receives.
 type fakeM8 struct {
-	mu      sync.Mutex
-	out     chan []byte
-	buttons []wire.Buttons
-	closed  chan struct{}
-	once    sync.Once
-	ignoreR int // R messages to ignore, as a busy M8 might
+	mu        sync.Mutex
+	out       chan []byte
+	buttons   []wire.Buttons
+	closed    chan struct{}
+	once      sync.Once
+	ignoreR   int                // R messages to ignore, as a busy M8 might
+	onButtons func(wire.Buttons) // called with each button state, if set (f.mu held)
 }
 
+// newFake is a fake M8 that has sent nothing yet.
 func newFake() *fakeM8 {
 	return &fakeM8{out: make(chan []byte, 64), closed: make(chan struct{})}
 }
 
+// Name is the port's name.
 func (f *fakeM8) Name() string { return "fake M8" }
 
+// Read returns the next chunk the fake sends, or io.EOF once closed.
 func (f *fakeM8) Read(b []byte) (int, error) {
 	select {
 	case d := <-f.out:
@@ -39,6 +43,7 @@ func (f *fakeM8) Read(b []byte) (int, error) {
 	}
 }
 
+// slip frames packets as the M8 sends them.
 func slip(packets ...[]byte) []byte {
 	var out []byte
 	for _, p := range packets {
@@ -47,6 +52,7 @@ func slip(packets ...[]byte) []byte {
 	return out
 }
 
+// char is a draw-character packet at a cell of the large font.
 func char(ch byte, col, row int) []byte {
 	b := []byte{0xFD, ch}
 	b = binary.LittleEndian.AppendUint16(b, uint16(col*12))
@@ -54,6 +60,7 @@ func char(ch byte, col, row int) []byte {
 	return append(b, 255, 255, 255, 0, 0, 0)
 }
 
+// screenPackets are a full redraw: a clear, a song grid and its title.
 func screenPackets() [][]byte {
 	clear := []byte{0xFE, 0, 0, 0, 0}
 	clear = binary.LittleEndian.AppendUint16(clear, 480)
@@ -71,6 +78,7 @@ func screenPackets() [][]byte {
 	return ps
 }
 
+// Write answers E and R, and keeps button states.
 func (f *fakeM8) Write(b []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -85,21 +93,27 @@ func (f *fakeM8) Write(b []byte) (int, error) {
 		f.out <- slip(screenPackets()...)
 	case len(b) == 2 && b[0] == 'C':
 		f.buttons = append(f.buttons, wire.Buttons(b[1]))
+		if f.onButtons != nil {
+			f.onButtons(wire.Buttons(b[1]))
+		}
 	}
 	return len(b), nil
 }
 
+// Close ends the fake's stream, as an M8 unplugged.
 func (f *fakeM8) Close() error {
 	f.once.Do(func() { close(f.closed) })
 	return nil
 }
 
+// sent is the button states received so far.
 func (f *fakeM8) sent() []wire.Buttons {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]wire.Buttons(nil), f.buttons...)
 }
 
+// connect opens a connection to f and handshakes; the test closes it.
 func connect(t *testing.T, f *fakeM8) *Conn {
 	t.Helper()
 	c, err := New(f, nil)
@@ -115,6 +129,7 @@ func connect(t *testing.T, f *fakeM8) *Conn {
 	return c
 }
 
+// The handshake gets a full screen and the Model:02's profile.
 func TestHandshake(t *testing.T) {
 	c := connect(t, newFake())
 	if !strings.Contains(c.Render(), " 3  SONG") {
@@ -126,12 +141,14 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
+// An M8 that misses an R gets the handshake again.
 func TestHandshakeRetries(t *testing.T) {
 	f := newFake()
 	f.ignoreR = 1
 	connect(t, f)
 }
 
+// Chords go out as a hand presses them: modifiers first and last.
 func TestPressOrder(t *testing.T) {
 	f := newFake()
 	c := connect(t, f)
@@ -164,6 +181,7 @@ func TestPressOrder(t *testing.T) {
 	}
 }
 
+// Bad counts and unknown buttons are refused.
 func TestParseSequence(t *testing.T) {
 	if _, err := ParseSequence("down*x"); err == nil {
 		t.Error("bad count accepted")
@@ -173,6 +191,7 @@ func TestParseSequence(t *testing.T) {
 	}
 }
 
+// Waits fail once the M8 goes away.
 func TestConnectionLost(t *testing.T) {
 	f := newFake()
 	c := connect(t, f)
@@ -180,5 +199,51 @@ func TestConnectionLost(t *testing.T) {
 	ctx := context.Background()
 	if _, err := c.WaitSettled(ctx, time.Second, 2*time.Second); err == nil {
 		t.Fatal("no error after the M8 went away")
+	}
+}
+
+// A cancelled tap with EDIT held by 'edit~' lifts the arrow it was holding
+// but keeps EDIT down, for Release to let go of.
+func TestHeldTapCancelled(t *testing.T) {
+	f := newFake()
+	c := connect(t, f)
+	if err := c.Hold(context.Background(), wire.Edit, 0); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.mu.Lock()
+	f.onButtons = func(b wire.Buttons) {
+		if b&wire.Up != 0 {
+			cancel() // in the middle of the arrow's hold
+		}
+	}
+	f.mu.Unlock()
+	if err := c.Hold(ctx, wire.Up, 3); err == nil {
+		t.Fatal("no error from a cancelled tap")
+	}
+	got := f.sent()
+	if last := got[len(got)-1]; last != wire.Edit {
+		t.Fatalf("left %s down, want edit: %v", last, got)
+	}
+	if c.Held() != wire.Edit {
+		t.Fatalf("held %s", c.Held())
+	}
+}
+
+// Waiting for text to settle fails, rather than reporting a settled
+// screen, when the M8 goes away meanwhile.
+func TestWaitTextUpdateConnectionLost(t *testing.T) {
+	f := newFake()
+	c := connect(t, f)
+	since := c.State().Chars
+	f.out <- slip(char('X', 1, 3))
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		f.Close()
+	}()
+	ok, err := c.WaitTextUpdate(context.Background(), since, time.Second, time.Second, 2*time.Second)
+	if ok || err == nil {
+		t.Fatalf("settled %v, error %v", ok, err)
 	}
 }

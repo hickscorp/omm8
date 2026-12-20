@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,10 +60,9 @@ type Conn struct {
 	err     error
 	changed chan struct{} // closed and replaced on every change
 
-	subs    map[chan []byte]struct{} // copies of the raw stream from the M8
-	acting  int                      // omm8 actions running
-	buttons wire.Buttons             // the state last sent
-	held    wire.Buttons             // modifiers kept down by a 'chord~'
+	subs   map[chan []byte]struct{} // copies of the raw stream from the M8
+	acting int                      // omm8 actions running
+	held   wire.Buttons             // modifiers kept down by a 'chord~'
 
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
@@ -86,9 +86,10 @@ type Options struct {
 func Open(ctx context.Context, opt Options) (*Conn, error) {
 	path := opt.Port
 	if path == "" {
+		ids := profile.Default.USBIDs()
 		var ok bool
-		if path, ok = transport.Find(profile.Default.USBIDs()); !ok {
-			return nil, errors.New("no M8 found (USB 16c0:048a on /dev/ttyACM*): is it plugged in and on?")
+		if path, ok = transport.Find(ids); !ok {
+			return nil, fmt.Errorf("no M8 found (USB %s on /dev/ttyACM*): is it plugged in and on?", joinIDs(ids))
 		}
 	}
 	port, err := transport.OpenSerial(path)
@@ -114,6 +115,8 @@ func Open(ctx context.Context, opt Options) (*Conn, error) {
 		return nil, err
 	}
 	if recFile != nil {
+		// Assigned only when there is a file: a nil *os.File in the
+		// io.Closer would not be nil.
 		c.recFile = recFile
 	}
 	c.SetUnverified(opt.Unverified)
@@ -122,6 +125,15 @@ func Open(ctx context.Context, opt Options) (*Conn, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// joinIDs lists USB IDs as "16c0:048a or 2341:0043".
+func joinIDs(ids []profile.USBID) string {
+	s := make([]string, len(ids))
+	for i, id := range ids {
+		s[i] = id.String()
+	}
+	return strings.Join(s, " or ")
 }
 
 // New starts reading from port. rec, if not nil, records the session.
@@ -164,42 +176,55 @@ func (c *Conn) read() {
 	buf := make([]byte, 1<<16)
 	for {
 		n, err := c.port.Read(buf)
+		// Bytes read come first: a read may return data and an error.
 		if n > 0 {
-			data := buf[:n]
-			if c.rec != nil {
-				// A failing recording must not stop the session; the
-				// Writer remembers its error.
-				_ = c.rec.Write(recording.FromM8, data)
-			}
-			packets := dec.Feed(data)
-			now := time.Now()
-			c.mu.Lock()
-			for ch := range c.subs {
-				select {
-				case ch <- append([]byte(nil), data...):
-				default: // a slow reader loses bytes; SLIP resyncs at the next frame
-				}
-			}
-			for _, raw := range packets {
-				pkt := parser.Parse(raw)
-				c.screen.Apply(pkt)
-				c.updateClocks(pkt, now)
-			}
-			c.notify()
-			c.mu.Unlock()
+			c.take(buf[:n], &dec, &parser)
 		}
 		if err != nil {
-			c.mu.Lock()
-			if !c.closed {
-				c.err = fmt.Errorf("M8 connection lost: %w", err)
-			} else {
-				c.err = errors.New("connection closed")
-			}
-			c.notify()
-			c.mu.Unlock()
+			c.fail(err)
 			return
 		}
 	}
+}
+
+// take handles one chunk from the M8: it records it, copies it to the
+// subscribers, and applies its complete packets to the screen. A packet
+// split across reads waits in dec for its end.
+func (c *Conn) take(data []byte, dec *wire.SLIPDecoder, parser *wire.Parser) {
+	if c.rec != nil {
+		// A failing recording must not stop the session; the Writer
+		// remembers its error.
+		_ = c.rec.Write(recording.FromM8, data)
+	}
+	packets := dec.Feed(data)
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for ch := range c.subs {
+		select {
+		case ch <- append([]byte(nil), data...): // buf is reused by the next read
+		default: // a slow reader loses bytes; SLIP resyncs at the next frame
+		}
+	}
+	for _, raw := range packets {
+		pkt := parser.Parse(raw)
+		c.screen.Apply(pkt)
+		c.updateClocks(pkt, now)
+	}
+	c.notify()
+}
+
+// fail records why the reader stopped, and wakes the waiters so they
+// return it.
+func (c *Conn) fail(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		c.err = errors.New("connection closed")
+	} else {
+		c.err = fmt.Errorf("M8 connection lost: %w", err)
+	}
+	c.notify()
 }
 
 // updateClocks counts one packet in the state (c.mu held).
@@ -258,21 +283,24 @@ func (c *Conn) contentLimit() int {
 func (c *Conn) tinyArea() int { return c.profile().Hardware.Cursor.TinyArea }
 
 // profile is the M8's profile, or the fallback before its SystemInfo
-// (c.mu held).
-func (c *Conn) profile() profile.Profile {
+// (c.mu held). It is a pointer, not a copy, as the reader asks for it at
+// every character drawn; callers must not change it. The screen replaces
+// its profile rather than changing it, so it is safe to read under c.mu.
+func (c *Conn) profile() *profile.Profile {
 	if c.screen.Profile != nil {
-		return *c.screen.Profile
+		return c.screen.Profile
 	}
-	return fallback
+	return &fallback
 }
 
+// fallback is the profile before the M8 sends its SystemInfo.
 var fallback = profile.Fallback()
 
 // Profile is what omm8 knows about the connected M8.
 func (c *Conn) Profile() profile.Profile {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.profile()
+	return *c.profile()
 }
 
 // Err is why the connection failed, or nil.
@@ -479,8 +507,12 @@ func (c *Conn) WaitTextUpdate(ctx context.Context, since int, first, quiet, limi
 	end := time.Now().Add(limit)
 	for {
 		c.mu.Lock()
-		last := c.state.LastChar
+		last, failed := c.state.LastChar, c.err
 		c.mu.Unlock()
+		if failed != nil {
+			// A dead connection draws nothing more: that is no settled screen.
+			return false, failed
+		}
 		now := time.Now()
 		if now.Sub(last) >= quiet || !now.Before(end) {
 			return true, nil
@@ -494,24 +526,23 @@ func (c *Conn) WaitTextUpdate(ctx context.Context, since int, first, quiet, limi
 // Handshake gets a complete screen. The M8 only sends what changes, so a
 // client needs a full redraw to start from. E and R back to back are not
 // reliable; what works is D (end any old session), E (the M8 answers with
-// SystemInfo), then R (a clear, then the whole screen).
+// SystemInfo), then R (a clear, then the whole screen). It tries three
+// times.
 func (c *Conn) Handshake(ctx context.Context) error {
 	// Write errors are not checked here: a dead port also ends the reader,
 	// and the waits below return its error.
 	for range 3 {
-		c.send(wire.Disconnect)
+		_ = c.send(wire.Disconnect)
 		if err := sleep(ctx, 50*time.Millisecond); err != nil {
 			return err
 		}
 		infos := c.State().Infos
-		c.send(wire.Enable)
+		_ = c.send(wire.Enable)
+		// No SystemInfo is no failure yet: the redraw below tells.
 		if _, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.state.Infos != infos }); err != nil {
 			return err
 		}
-		var clears int
-		c.WithScreen(func(s *raster.Screen) { clears = s.Clears })
-		c.send(wire.Reset)
-		ok, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+		ok, err := c.askRedraw(ctx)
 		if err != nil {
 			return err
 		}
@@ -520,7 +551,7 @@ func (c *Conn) Handshake(ctx context.Context) error {
 		}
 		// An earlier session that ended without letting go (killed, or a
 		// crash) may have left a button down: release everything.
-		c.send(wire.Controller(0))
+		_ = c.send(wire.Controller(0))
 		// The clear comes first; then the title and the grid.
 		if _, err := c.waitFor(ctx, 1500*time.Millisecond, func() bool { return c.screen.CharCount() >= 40 }); err != nil {
 			return err
@@ -531,12 +562,18 @@ func (c *Conn) Handshake(ctx context.Context) error {
 	return errors.New("the M8 did not send a full screen (no redraw after E and R)")
 }
 
-// Redraw asks for a full redraw, and handshakes again if none comes.
-func (c *Conn) Redraw(ctx context.Context) error {
+// askRedraw sends R and tells whether the M8 cleared the screen, which
+// starts a full redraw, within half a second.
+func (c *Conn) askRedraw(ctx context.Context) (bool, error) {
 	var clears int
 	c.WithScreen(func(s *raster.Screen) { clears = s.Clears })
-	c.send(wire.Reset)
-	ok, err := c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+	_ = c.send(wire.Reset)
+	return c.waitFor(ctx, 500*time.Millisecond, func() bool { return c.screen.Clears != clears })
+}
+
+// Redraw asks for a full redraw, and handshakes again if none comes.
+func (c *Conn) Redraw(ctx context.Context) error {
+	ok, err := c.askRedraw(ctx)
 	if err != nil || ok {
 		return err
 	}

@@ -20,7 +20,7 @@ func serve(ctx context.Context, args []string) error {
 	record := fs.String("record", "", "record the session to this file")
 	ui := fs.String("ui", "", "also serve the web UI on this address, such as 127.0.0.1:8008")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
-	unverified := fs.Bool("unverified", false, "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)")
+	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func bridge(ctx context.Context, args []string) error {
 	record := fs.String("record", "", "record the session to this file")
 	listen := fs.String("listen", "127.0.0.1:8008", "address of the web UI; empty for none")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
-	unverified := fs.Bool("unverified", false, "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)")
+	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -52,6 +52,7 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// nonNil is s, or an empty slice for nil, as the golden files write it.
 func nonNil[T any](s []T) []T {
 	if s == nil {
 		return []T{}
@@ -59,6 +60,7 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
+// deref is the text s points to, or "none".
 func deref(s *string) string {
 	if s == nil {
 		return "none"

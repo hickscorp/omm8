@@ -16,6 +16,7 @@ import (
 	"omm8/internal/wire"
 )
 
+// rig is a virtual M8 with omm8's connection, observer and model on it.
 type rig struct {
 	m8    *vm8.M8
 	conn  *device.Conn
@@ -23,10 +24,13 @@ type rig struct {
 	model *model.Model
 }
 
+// Conn hands out the rig's connection: the Device of the turns.
 func (r *rig) Conn(context.Context) (*device.Conn, *observer.Observer, error) {
 	return r.conn, r.obs, nil
 }
 
+// newRig starts a rig whose observer has read the screen, and turns on it
+// with short waits for the user.
 func newRig(t *testing.T) (*rig, *Turns) {
 	t.Helper()
 	t.Parallel()
@@ -64,6 +68,7 @@ func (r *rig) userMoves(chords ...wire.Buttons) {
 	time.Sleep(200 * time.Millisecond)
 }
 
+// TestBusy checks that an action answers BUSY while the user is pressing.
 func TestBusy(t *testing.T) {
 	r, tu := newRig(t)
 	tu.Wait = 0
@@ -82,6 +87,8 @@ func TestBusy(t *testing.T) {
 	}
 }
 
+// TestWriteRestoresCursor checks that a write puts back the cursor of a
+// user who used the M8 lately.
 func TestWriteRestoresCursor(t *testing.T) {
 	r, tu := newRig(t)
 	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
@@ -104,6 +111,8 @@ func TestWriteRestoresCursor(t *testing.T) {
 	}
 }
 
+// TestUserStepsIn checks that the user pressing mid-write stops the action,
+// with its receipts and the screen.
 func TestUserStepsIn(t *testing.T) {
 	r, tu := newRig(t)
 	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
@@ -122,6 +131,7 @@ func TestUserStepsIn(t *testing.T) {
 	}
 }
 
+// ptrInt and ptrStr return pointers to a copy of their argument.
 func ptrInt(n int) *int       { return &n }
 func ptrStr(s string) *string { return &s }
 

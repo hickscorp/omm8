@@ -55,6 +55,7 @@ func TestMake(t *testing.T) {
 	}
 }
 
+// asAny is v through JSON, for comparisons that ignore Go types.
 func asAny(t *testing.T, v any) any {
 	t.Helper()
 	b, err := json.Marshal(v)

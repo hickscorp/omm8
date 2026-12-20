@@ -407,22 +407,49 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 			delete(m.targets, k)
 		}
 	}
-	ui := &m.ui
-	moved := v.Kind != ui.Kind || !eqPtr(v.Number, ui.Number) || !eqPtr(v.CursorRow, ui.CursorRow) ||
-		!eqPtr(v.CursorColumn, ui.CursorColumn)
-	// A prompt opening or closing, and the effect picker, are the user's
-	// doing too, though neither has a cursor row.
-	prompted := (v.Prompt == nil) != (ui.Prompt == nil)
-	if !ui.Seen.IsZero() && !omm8Moving && (moved && (v.CursorRow != nil || v.Kind == "picker" || v.Kind == "charpicker") || prompted) {
-		m.userActive = now
-		m.userWhat = "moved to " + v.Summary()
-		if prompted && v.Prompt != nil {
-			m.userWhat = "opened the prompt " + *v.Prompt
-		}
+	if !omm8Moving {
+		m.noteUserMove(v, now)
 	}
 	if v.Prompt != nil || v.Kind == "unknown" {
 		m.staleBefore = now // whatever is answered may change any cell
 	}
+	m.updateUI(v, now)
+	if v.Prompt != nil {
+		return // the prompt covers part of the view
+	}
+	m.observeCells(v, now)
+}
+
+// noteUserMove records the user as active when the screen moved since the
+// last one seen, omm8 not pressing: another view or cursor place, or a
+// prompt opening or closing. The caller holds the lock.
+func (m *Model) noteUserMove(v view.View, now time.Time) {
+	ui := &m.ui
+	if ui.Seen.IsZero() {
+		return // the first screen seen: there is nothing to have moved from
+	}
+	moved := v.Kind != ui.Kind || !eqPtr(v.Number, ui.Number) || !eqPtr(v.CursorRow, ui.CursorRow) ||
+		!eqPtr(v.CursorColumn, ui.CursorColumn)
+	// A move counts only where the cursor was read (the pickers have no
+	// cursor row): without it the screen may be half drawn. A prompt
+	// opening or closing is the user's doing too, cursor or not.
+	cursorShown := v.CursorRow != nil || v.Kind == "picker" || v.Kind == "charpicker"
+	prompted := (v.Prompt == nil) != (ui.Prompt == nil)
+	if !(moved && cursorShown || prompted) {
+		return
+	}
+	m.userActive = now
+	m.userWhat = "moved to " + v.Summary()
+	if prompted && v.Prompt != nil {
+		m.userWhat = "opened the prompt " + *v.Prompt
+	}
+}
+
+// updateUI records where the M8 is: view and cursor (kept from the last
+// screen that showed a cursor row, unless the view changed), playback and
+// prompt. The caller holds the lock.
+func (m *Model) updateUI(v view.View, now time.Time) {
+	ui := &m.ui
 	if v.CursorRow != nil || v.Kind != ui.Kind {
 		ui.Kind, ui.Number, ui.CursorRow, ui.CursorColumn = v.Kind, v.Number, v.CursorRow, v.CursorColumn
 		ui.CursorText = nil
@@ -436,21 +463,17 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	ui.Playing = append([]int(nil), v.PlayingTracks...)
 	ui.SongPlayRows = maps.Clone(v.SongPlayRows)
 	ui.NowPlaying = map[int]string{}
-	for k, n := range v.NowPlaying {
-		ui.NowPlaying[k] = n
-	}
+	maps.Copy(ui.NowPlaying, v.NowPlaying)
 	ui.PlayRow, ui.Prompt, ui.Message, ui.Seen = v.PlayRow, v.Prompt, v.Message, now
 	if v.Prompt == nil { // a prompt hides the track display
+		// A held note stops being held once the track shows another one,
+		// or playback starts (see HoldNotes).
 		for t, n := range ui.Held {
 			if v.NowPlaying[t] != n || len(v.PlayingTracks) > 0 || v.PlayRow != nil {
 				delete(ui.Held, t)
 			}
 		}
 	}
-	if v.Prompt != nil {
-		return // the prompt covers part of the view
-	}
-	m.observeCells(v, now)
 }
 
 // observeCells records the cells a view shows: song cells, grid cells, or
@@ -492,37 +515,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 			}
 		}
 	case (v.Kind == Instrument || v.Kind == Mods) && v.Number != nil:
-		// An instrument shows its TYPE first; its modulators show nothing
-		// until drawn.
-		if _, ok := v.Params["TYPE"]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
-			return
-		}
-		labels := make([]string, 0, len(v.Params))
-		for l := range v.Params {
-			labels = append(labels, l)
-		}
-		slices.Sort(labels)
-		for _, l := range labels {
-			k := Key{Kind: v.Kind, Number: *v.Number, Column: l}
-			value := strings.TrimSpace(v.Params[l])
-			if m.drawing(k, value) {
-				m.cells[k] = Entry{value, now}
-				continue
-			}
-			if m.cut(k, value) {
-				continue
-			}
-			m.put(k, value, now)
-		}
-		// Another type has other parameters: forget those of the old one
-		// (an LFO has no DEC).
-		for k := range m.cells {
-			if k.Kind == v.Kind && k.Number == *v.Number {
-				if _, ok := v.Params[k.Column]; !ok {
-					delete(m.cells, k)
-				}
-			}
-		}
+		m.observeInstrument(v, now)
 	case v.Kind == Mixer && len(m.mixer) > 0:
 		for _, l := range m.mixer {
 			if value, ok := v.Params[l]; !ok || !m.wellFormed(Mixer, value) {
@@ -536,6 +529,39 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		for _, l := range m.project {
 			if value, ok := v.Params[l]; ok {
 				m.put(ProjectKey(l), strings.TrimSpace(value), now)
+			}
+		}
+	}
+}
+
+// observeInstrument records the parameters of an instrument or its
+// modulators (v.Kind), and forgets those it no longer shows. The caller
+// holds the lock.
+func (m *Model) observeInstrument(v view.View, now time.Time) {
+	// An instrument shows its TYPE first; its modulators show nothing
+	// until drawn.
+	if _, ok := v.Params["TYPE"]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
+		return
+	}
+	// In order, so changes are recorded the same way every time.
+	for _, l := range slices.Sorted(maps.Keys(v.Params)) {
+		k := Key{Kind: v.Kind, Number: *v.Number, Column: l}
+		value := strings.TrimSpace(v.Params[l])
+		if m.drawing(k, value) {
+			m.cells[k] = Entry{value, now}
+			continue
+		}
+		if m.cut(k, value) {
+			continue
+		}
+		m.put(k, value, now)
+	}
+	// Another type has other parameters: forget those of the old one
+	// (an LFO has no DEC).
+	for k := range m.cells {
+		if k.Kind == v.Kind && k.Number == *v.Number {
+			if _, ok := v.Params[k.Column]; !ok {
+				delete(m.cells, k)
 			}
 		}
 	}
@@ -566,13 +592,21 @@ func (m *Model) Fresh(k Key) (string, bool) {
 func (m *Model) FindSongCell(chain int) (row, track int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.findSongCell(chain)
+	if cells := m.songCells(chain); len(cells) > 0 {
+		return cells[0].Row, cells[0].Track, true
+	}
+	return 0, 0, false
 }
 
 // SongCells returns the fresh song cells holding chain, by row then track.
 func (m *Model) SongCells(chain int) []Key {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.songCells(chain)
+}
+
+// songCells is SongCells for a caller that holds the lock.
+func (m *Model) songCells(chain int) []Key {
 	want := fmt.Sprintf("%02X", chain)
 	var out []Key
 	for k, e := range m.cells {
@@ -584,42 +618,15 @@ func (m *Model) SongCells(chain int) []Key {
 	return out
 }
 
-// findSongCell is FindSongCell for a caller that holds the lock: the first
-// fresh song cell (lowest row, then track) holding the chain.
-func (m *Model) findSongCell(chain int) (int, int, bool) {
-	want := fmt.Sprintf("%02X", chain)
-	best := Key{Row: math.MaxInt}
-	for k, e := range m.cells {
-		if k.Kind == Song && e.Value == want && !e.Seen.Before(m.staleBefore) &&
-			(k.Row < best.Row || k.Row == best.Row && k.Track < best.Track) {
-			best = k
-		}
-	}
-	return best.Row, best.Track, best.Row != math.MaxInt
-}
-
 // FindChainRow returns a chain row (chain, row) holding phrase, whose chain
-// is in the song as far as the model knows.
+// is in the song as far as the model knows: the lowest chain, then the
+// lowest row, so the answer is stable.
 func (m *Model) FindChainRow(phrase int) (chain, row int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	want := fmt.Sprintf("%02X", phrase)
-	var hits []Key
-	for k, e := range m.cells {
-		if k.Kind == Chain && k.Column == "phrase" && e.Value == want && !e.Seen.Before(m.staleBefore) {
-			hits = append(hits, k)
-		}
-	}
-	// Lowest chain first, then lowest row, so the answer is stable.
-	slices.SortFunc(hits, func(a, b Key) int {
-		if a.Number != b.Number {
-			return a.Number - b.Number
-		}
-		return a.Row - b.Row
-	})
-	for _, h := range hits {
-		if _, _, ok := m.findSongCell(h.Number); ok {
-			return h.Number, h.Row, true
+	for _, k := range m.chainRows(phrase) {
+		if len(m.songCells(k.Number)) > 0 {
+			return k.Number, k.Row, true
 		}
 	}
 	return 0, 0, false
@@ -629,6 +636,11 @@ func (m *Model) FindChainRow(phrase int) (chain, row int, ok bool) {
 func (m *Model) ChainRows(phrase int) []Key {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.chainRows(phrase)
+}
+
+// chainRows is ChainRows for a caller that holds the lock.
+func (m *Model) chainRows(phrase int) []Key {
 	want := fmt.Sprintf("%02X", phrase)
 	var out []Key
 	for k, e := range m.cells {

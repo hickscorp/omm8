@@ -11,6 +11,7 @@ import (
 	"omm8/internal/wire"
 )
 
+// TestNoteName checks NoteName, and that NoteNumber reads its names back.
 func TestNoteName(t *testing.T) {
 	for n, want := range map[int]string{0: "C-0", 48: "C-4", 49: "C#4", 127: "G-A", -1: ""} {
 		if got := view.NoteName(n); got != want {
@@ -24,6 +25,8 @@ func TestNoteName(t *testing.T) {
 	}
 }
 
+// TestLayoutWithoutGridRows reads real screens with a layout that has no
+// grid rows.
 func TestLayoutWithoutGridRows(t *testing.T) {
 	// A layout without grid rows reads no rows from a real song screen,
 	// and does not panic.
@@ -51,6 +54,8 @@ func TestLayoutWithoutGridRows(t *testing.T) {
 	}
 }
 
+// TestValueWordsInTheLabelsColour checks that a word of a value drawn in
+// the labels' colour stays in the value.
 func TestValueWordsInTheLabelsColour(t *testing.T) {
 	// SHAPE 00PULSE 12%: the M8 draws PULSE in the labels' colour, touching
 	// 00. It belongs to the value, not a label of its own.
@@ -82,6 +87,7 @@ func TestValueWordsInTheLabelsColour(t *testing.T) {
 	}
 }
 
+// TestMultiCell checks which values are several cells side by side.
 func TestMultiCell(t *testing.T) {
 	for value, want := range map[string]bool{
 		"80/00 80/00 80/00 80/00": true, "01.00 01.00 14.00 01.00": true, "3F 00": true,
@@ -168,6 +174,7 @@ func TestRepeatedLabels(t *testing.T) {
 	}
 }
 
+// TestParseNote checks the spellings of notes agents may write.
 func TestParseNote(t *testing.T) {
 	for in, want := range map[string]int{
 		"C-4": 48, "c-4": 48, "C4": 48, "C#4": 49, "C#-4": 49, "D#-4": 51, "d#4": 51,

@@ -14,8 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +23,7 @@ import (
 	"omm8/internal/model"
 	"omm8/internal/observer"
 	"omm8/internal/raster"
+	"omm8/internal/safety"
 	"omm8/internal/view"
 )
 
@@ -191,12 +190,7 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 		res.Value = nil
 	}
 	res.Receipts = ed.Receipts()
-	now := t.now()
-	for _, c := range t.model.ChangesAfter(start) {
-		if c.Source == "user" {
-			res.UserChanges = append(res.UserChanges, c.Report(now))
-		}
-	}
+	res.UserChanges = t.userChanges(start)
 	if res.Status != OK || opt.ShowScreen {
 		res.Screen = conn.Render()
 	}
@@ -227,7 +221,7 @@ func (t *Turns) inTheMiddle(conn *device.Conn, force bool) string {
 	case v.Prompt != nil:
 		return fmt.Sprintf("the M8 asks %s: answer it (or ask the user to), or pass force=true to cancel it",
 			raster.Quote(*v.Prompt))
-	case v.Kind == "unknown" || !slices.Contains(slices.Collect(maps.Values(lay.Titles)), v.Kind) && v.Kind != "live":
+	case !safety.Known(v.Kind, &lay):
 		return fmt.Sprintf("the M8 shows a view omm8 doesn't know (%s), such as a file browser or settings: "+
 			"leave it first, or pass force=true if the user asked for this now", v.Summary())
 	}
@@ -315,4 +309,17 @@ func JSON(v any, indent string) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
+// userChanges reports the changes the user made after the model's bookmark
+// start (from Seq).
+func (t *Turns) userChanges(start int) []map[string]any {
+	now := t.now()
+	var out []map[string]any
+	for _, c := range t.model.ChangesAfter(start) {
+		if c.Source == "user" {
+			out = append(out, c.Report(now))
+		}
+	}
+	return out
 }

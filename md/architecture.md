@@ -26,7 +26,7 @@ Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `mod
 
 | Package                | Contents                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `cmd/omm8`             | The command: `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call` ([cli.md](cli.md)).                    |
+| `cmd/omm8`             | The command: `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `version` ([cli.md](cli.md)).         |
 | `internal/wire`        | SLIP, packets, buttons, outgoing messages. No I/O.                                                                   |
 | `internal/recording`   | The `OMM8REC1` recording format.                                                                                     |
 | `internal/profile`     | What depends on the M8 model, firmware and font (below).                                                             |
@@ -47,7 +47,7 @@ Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `mod
 | `internal/vm8`         | A virtual M8 for tests: song, chains and phrases, drawn from the profile.                                            |
 | `internal/golden`      | Makes and reads the golden files of the recordings.                                                                  |
 | `testdata/recordings/` | Real sessions, one folder per hardware model ([README](../testdata/recordings/README.md)).                           |
-| `tools/dev/`           | Developer helpers: audio recording and `audiostats` ([tools.md](tools.md)).                                          |
+| `tools/dev/`           | Developer helpers: audio recording, `audiostats`, MCP calls through a FIFO or a bridge ([tools.md](tools.md)).       |
 
 The module path is `omm8`. Everything is under `internal/`: the module is a program, not a library.
 
@@ -129,7 +129,7 @@ A review of the whole code base looked for what could surprise the player or dam
 The editor:
 
 - **The in-place fallback is silent.** While the song plays, `m8_write_phrase` builds a new chain at a free row at the end of the song. With none free, it builds it in place, and the track may run ahead while the chain is short; nothing in the answer says so. `FreeSongRow` also looks only at the target track, in the last 16 rows.
-- **A failed out-of-the-way build leaves its chain.** The error says where (song row and track), but nothing clears it, and a retry picks another free row.
+- **A failed out-of-the-way build can leave its chain** when the user stepped in or the call was cancelled: omm8 presses nothing more and the error says where (song row and track), for `m8_set_song` to empty. A retry picks another free row.
 - **`adjust` gives up when every press of a batch is dropped** ("value stuck"), though dropped presses are expected during playback. The write stops safely with its receipts.
 - **The `00` probe.** On a hex cell showing `00` with no check function, `adjust` presses `edit+right` to learn the column's step, which briefly changes the value.
 - **Stepping a TYPE or a named value** passes through the values in between. On an unedited instrument, each intermediate TYPE resets its parameters with no prompt (plausible). With dropped presses it can give up between two values; the receipt keeps the old one.

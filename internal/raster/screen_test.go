@@ -20,12 +20,15 @@ func unknownFont() *Screen {
 	return NewScreen(Config{Size: image.Pt(480, 320), Cursor: profile.Default.Hardware[0].Cursor})
 }
 
+// text draws str on the unknown font's grid, from column col of row row.
 func text(s *Screen, str string, col, row int) {
 	for i := range len(str) {
 		s.Apply(wire.DrawChar{Char: str[i], X: (col + i) * 12, Y: row*16 + 2, FG: white, BG: black})
 	}
 }
 
+// TestInferredGrid checks that the grid of an unknown font is inferred from
+// where characters are drawn.
 func TestInferredGrid(t *testing.T) {
 	s := unknownFont()
 	s.Apply(wire.DrawRect{W: 480, H: 320, Color: black})
@@ -43,6 +46,8 @@ func TestInferredGrid(t *testing.T) {
 	}
 }
 
+// TestEraseAndCursor checks that background rectangles erase text and that
+// the cursor's brackets frame its cells.
 func TestEraseAndCursor(t *testing.T) {
 	s := NewScreen(DefaultConfig()) // 12x14
 	s.Apply(wire.DrawRect{W: 480, H: 320, Color: black})
@@ -73,6 +78,8 @@ func TestEraseAndCursor(t *testing.T) {
 	}
 }
 
+// TestSystemInfoConfigures checks that a SystemInfo resolves the profile,
+// resizes the screen and clears it.
 func TestSystemInfoConfigures(t *testing.T) {
 	s := NewScreen(DefaultConfig())
 	text(s, "X", 0, 0)
@@ -85,6 +92,8 @@ func TestSystemInfoConfigures(t *testing.T) {
 	}
 }
 
+// TestOmapOrder checks that the ordered map keeps insertion order through
+// updates, deletes and compaction.
 func TestOmapOrder(t *testing.T) {
 	m := newOmap[string, int]()
 	m.Set("a", 1)

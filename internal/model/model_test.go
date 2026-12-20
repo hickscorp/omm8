@@ -10,17 +10,23 @@ import (
 	"omm8/internal/view"
 )
 
+// ptr returns a pointer to a copy of v.
 func ptr[T any](v T) *T { return &v }
 
+// t0 is the tests' clock origin.
 var t0 = time.Unix(1000, 0)
 
+// at is s seconds after t0.
 func at(s float64) time.Time { return t0.Add(time.Duration(s * float64(time.Second))) }
 
+// newModel returns an empty model with the fallback layout.
 func newModel() *Model {
 	lay := profile.Fallback().Firmware.Layout
 	return New(&lay)
 }
 
+// phraseView is a whole phrase view with notes by row, the cursor on the
+// note column of cursorRow.
 func phraseView(number int, notes map[int]string, cursorRow int) view.View {
 	v := view.View{Kind: "phrase", Number: ptr(number), CursorRow: ptr(cursorRow), CursorColumn: ptr("note")}
 	text := "---"
@@ -41,6 +47,8 @@ func phraseView(number int, notes map[int]string, cursorRow int) view.View {
 	return v
 }
 
+// songView is a whole song view from song row first, with chains by (song
+// row, track), the cursor on cursorRow and cursorCol.
 func songView(cells map[[2]int]string, first, cursorRow int, cursorCol string) view.View {
 	v := view.View{Kind: "song", CursorRow: ptr(cursorRow), CursorColumn: ptr(cursorCol), CursorText: ptr("--"), FirstRow: first}
 	for i := range 16 {
@@ -57,8 +65,10 @@ func songView(cells map[[2]int]string, first, cursorRow int, cursorCol string) v
 	return v
 }
 
+// change is a Change without its time, to compare.
 type change struct{ cell, before, after, source string }
 
+// changes strips the times off cs.
 func changes(cs []Change) []change {
 	var out []change
 	for _, c := range cs {
@@ -67,6 +77,8 @@ func changes(cs []Change) []change {
 	return out
 }
 
+// TestSnapshotsReplaceAndAttribute checks that a newer value replaces the
+// older one, and that each change is attributed to omm8 or the user.
 func TestSnapshotsReplaceAndAttribute(t *testing.T) {
 	m := newModel()
 	m.now = func() time.Time { return at(2.5) }
@@ -107,6 +119,8 @@ func TestSnapshotsReplaceAndAttribute(t *testing.T) {
 	}
 }
 
+// TestHalfDrawnRowsAreIgnored checks that a row caught half drawn is not
+// recorded, while the complete rows of the same screen are.
 func TestHalfDrawnRowsAreIgnored(t *testing.T) {
 	m := newModel()
 	m.Observe(phraseView(1, map[int]string{0: "C-4"}, 0), at(1), false)
@@ -124,6 +138,8 @@ func TestHalfDrawnRowsAreIgnored(t *testing.T) {
 	}
 }
 
+// TestUserMovesAndStaleMarks checks that only moves omm8 did not make count
+// as the user's, and that a prompt makes what was seen stale.
 func TestUserMovesAndStaleMarks(t *testing.T) {
 	m := newModel()
 	cells := map[[2]int]string{{0, 1}: "00"}
@@ -150,6 +166,8 @@ func TestUserMovesAndStaleMarks(t *testing.T) {
 	}
 }
 
+// TestFindChainRowNeedsTheChainInTheSong checks that FindChainRow only
+// answers with a chain the song is known to hold.
 func TestFindChainRowNeedsTheChainInTheSong(t *testing.T) {
 	m := newModel()
 	chain := view.View{Kind: "chain", Number: ptr(2), CursorRow: ptr(0), CursorColumn: ptr("phrase"), CursorText: ptr("05")}
@@ -170,6 +188,8 @@ func TestFindChainRowNeedsTheChainInTheSong(t *testing.T) {
 	}
 }
 
+// TestInstrumentTypeChange checks that a new instrument type forgets the
+// parameters the old one had.
 func TestInstrumentTypeChange(t *testing.T) {
 	m := newModel()
 	inst := view.View{Kind: "instrument", Number: ptr(0), Params: map[string]string{"TYPE": "WAVSYNTH", "SHAPE": "00PULSE"}}
@@ -182,6 +202,8 @@ func TestInstrumentTypeChange(t *testing.T) {
 	}
 }
 
+// TestWroteIsOmm8s checks that a value omm8 wrote is omm8's change when it
+// is seen, even after its action ended.
 func TestWroteIsOmm8s(t *testing.T) {
 	m := newModel()
 	m.now = func() time.Time { return at(1.5) }
@@ -200,6 +222,7 @@ func TestWroteIsOmm8s(t *testing.T) {
 	}
 }
 
+// TestKnown checks that Known lists the numbered items seen, not the song.
 func TestKnown(t *testing.T) {
 	p := profile.Fallback()
 	m := New(&p.Firmware.Layout)
@@ -223,6 +246,8 @@ func TestRecentBounds(t *testing.T) {
 	}
 }
 
+// TestUIIsACopy checks that changing the UI returned leaves the model's
+// alone.
 func TestUIIsACopy(t *testing.T) {
 	m := newModel()
 	v := phraseView(3, nil, 0)
@@ -253,6 +278,8 @@ func TestShorterValueIsAChange(t *testing.T) {
 	}
 }
 
+// TestSweepsKeepTheirWindows checks that ending one sweep or action keeps
+// the window of a longer sweep.
 func TestSweepsKeepTheirWindows(t *testing.T) {
 	// Two sweeps: the shorter one ending, or an editor action ending, must
 	// not end the longer sweep's window.
@@ -280,6 +307,8 @@ func TestSweepsKeepTheirWindows(t *testing.T) {
 	}
 }
 
+// TestMixer checks that the mixer is recorded only once all its cells are
+// drawn.
 func TestMixer(t *testing.T) {
 	lay := profile.Fallback().Firmware.Layout
 	lay.Mixer = []profile.Cell{{Name: "MIX", Row: 17, Col: 28, Width: 2}, {Name: "INPUT", Row: 17, Col: 13, Width: 2}}

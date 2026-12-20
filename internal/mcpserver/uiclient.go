@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -96,11 +95,5 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (u
 	if err != nil {
 		return ui.CallResult{}, err
 	}
-	var parts []string
-	for _, c := range res.Content {
-		if tc, ok := c.(*mcp.TextContent); ok {
-			parts = append(parts, tc.Text)
-		}
-	}
-	return ui.CallResult{Text: strings.Join(parts, "\n"), Error: res.IsError}, nil
+	return ui.CallResult{Text: contentText(res), Error: res.IsError}, nil
 }

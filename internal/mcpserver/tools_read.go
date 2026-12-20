@@ -1,0 +1,259 @@
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/device"
+	"omm8/internal/editor"
+	"omm8/internal/observer"
+	"omm8/internal/reference"
+	"omm8/internal/turns"
+	"omm8/internal/view"
+)
+
+// What omm8 knows: reads of the project, m8_state and the M8 reference.
+
+// readIn is m8_read's input.
+type readIn struct {
+	What     string  `json:"what" jsonschema:"song, chain, phrase, table or instrument"`
+	Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table or instrument number (hex)"`
+	FirstRow *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
+	Rows     *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
+	SongRow  *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
+	Track    *int    `json:"track,omitempty" jsonschema:"With song_row: the track 1-8"`
+	ChainRow *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
+	Lengths  bool    `json:"lengths,omitempty" jsonschema:"For the song: also the length in rows of each chain, and the song rows whose chains differ in length"`
+	Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
+	Force    bool    `json:"force,omitempty"`
+}
+
+// addReadTools adds m8_read, m8_state and m8_docs.
+func (s *Server) addReadTools(ts toolset) {
+	tool(ts, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
++rows: {row: {track: chain}}), 'chain', 'phrase', 'table' (non-empty rows)
+or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). A chain or phrase
+can be named by its place instead: song_row + track (+ chain_row for a
+phrase) reads the one played there, and its number comes back in the
+answer. lengths=true with 'song' adds chain_rows, each chain's length in
+rows, and uneven_rows, the song rows whose chains differ in length
+(their tracks drift apart). Answers from what omm8
+has already seen when it is up to date, otherwise visits the screen (and
+puts the user's cursor back). refresh=true always visits.`,
+		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) { return s.read(ctx, in) })
+
+	tool(ts, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
+cursor, what plays (playing_tracks; on the song view song_play_rows, the
+song row each playing track is on, when on screen; on a chain, phrase or
+table view play_row, its playing row; track_notes, the track display:
+a keyjazz note stays shown there after it ends, until playback starts or
+stops; playing leaves out such a note m8_keyjazz played, but a note the
+user auditioned, with no playing_tracks or play_row, reads as playing),
+an open prompt, whether the user is using the M8,
+the cells the user changed since the last m8_state call (one change per
+cell, from its first value to its last; the latest 40, older_changes
+counts the others), how many cells omm8 changed (omm8_changes: its
+answers listed them), what omm8 has seen (known: numbers by kind),
+m8_batch's background batches (running, and the last to end, with the
+answer of a batch that did not succeed: its status and the steps that
+failed), and with serve --ui, the web
+UI's address (ui), or why it isn't served (its port held elsewhere: omm8
+tries it again every 5 s), as JSON. Call it to follow what
+the user does.`,
+		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
+			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
+				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)
+				obs.ObserveNow()
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			return text(s.state(s.reader(ctx))), nil
+		})
+
+	type docsIn struct {
+		Topic string `json:"topic,omitempty" jsonschema:"Topic; none lists them"`
+	}
+	tool(ts, "m8_docs", `M8 reference, from the official manual. Without a topic: the list of
+topics. Topics include overview, effects, instruments, modulation,
+tables, shortcuts, live-performance. Read 'tables' before using tables.`,
+		func(ctx context.Context, in docsIn) (*mcp.CallToolResult, error) {
+			topics := strings.Join(reference.Topics(), ", ")
+			if in.Topic == "" {
+				return text("Topics: " + topics), nil
+			}
+			t, ok := reference.Topic(in.Topic)
+			if !ok {
+				return text(fmt.Sprintf("Unknown topic %s. Topics: %s", quote(in.Topic), topics)), nil
+			}
+			return text(t), nil
+		})
+}
+
+// read is m8_read. A grid omm8 has seen whole and up to date is answered
+// without pressing anything (unless refresh); anything else is read on
+// screen, taking turns with the user.
+func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, error) {
+	what := strings.ToLower(strings.TrimSpace(in.What))
+	if in.SongRow != nil || in.Track != nil || in.ChainRow != nil {
+		return s.readAt(ctx, what, in)
+	}
+	grid := what == "chain" || what == "phrase" || what == "table"
+	if (grid || what == "instrument") && in.Number == nil {
+		return failed("a number is needed (or, for a chain or phrase, song_row and track)"), nil
+	}
+	n := 0
+	if in.Number != nil {
+		arg := hexArg
+		if what == "instrument" {
+			arg = instrumentArg // 00-7F
+		}
+		var err error
+		if n, err = arg(*in.Number, "number"); err != nil {
+			return failed("%v", err), nil
+		}
+	}
+	first, rows := 0, or(in.Rows, 16)
+	if what == "song" {
+		if bad := outOfRange("rows", rows, 1, 256); bad != nil {
+			return bad, nil
+		}
+		var err error
+		if first, err = hexArg(or(in.FirstRow, "00"), "first_row"); err != nil {
+			return failed("%v", err), nil
+		}
+	}
+	if !in.Refresh && grid {
+		if seen, ok := s.seenGrid(what, n); ok {
+			b, _ := turns.JSON(map[string]any{"source": "seen", "rows": seen}, " ")
+			return text(string(b)), nil
+		}
+	}
+	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+		switch what {
+		case "song":
+			return s.readSong(ed, first, rows, in.Lengths)
+		case "instrument":
+			return ed.ReadInstrument(n)
+		}
+		return ed.ReadGrid(what, n)
+	})
+}
+
+// readAt is m8_read of a chain or phrase named by its place in the song:
+// song_row and track, and chain_row for a phrase.
+func (s *Server) readAt(ctx context.Context, what string, in readIn) (*mcp.CallToolResult, error) {
+	switch {
+	case what != "chain" && what != "phrase":
+		return failed("song_row, track and chain_row name a chain or phrase only"), nil
+	case in.Number != nil:
+		return failed("give a number, or song_row and track: not both"), nil
+	case in.SongRow == nil || in.Track == nil:
+		return failed("song_row and track go together"), nil
+	case what == "chain" && in.ChainRow != nil:
+		return failed("chain_row names a phrase: read what=phrase"), nil
+	}
+	return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+		row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
+		return ed.ReadGridAt(row, track, phraseChainRow(what, in.ChainRow))
+	}))
+}
+
+// readSong reads song rows on screen, keyed by hex row, with the lengths
+// of their chains if asked.
+func (s *Server) readSong(ed *editor.Editor, first, n int, lengths bool) (any, error) {
+	song, err := ed.ReadSong(first, n)
+	rows := map[string]map[int]string{}
+	for r, t := range song {
+		rows[fmt.Sprintf("%02X", r)] = t
+	}
+	if err != nil || !lengths {
+		return rows, err
+	}
+	chainRows, uneven, err := s.chainLengths(ed, song)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"rows": rows, "chain_rows": chainRows, "uneven_rows": uneven}, nil
+}
+
+// seenGrid is a grid as m8_read gives it, from what omm8 has seen, when
+// it has seen all 16 rows and they are up to date.
+func (s *Server) seenGrid(kind string, n int) (map[string]map[string]string, bool) {
+	known, ok := s.model.Grid(kind, n)
+	if !ok || known.Stale || len(known.Rows) != 16 {
+		return nil, false
+	}
+	cols := s.columns(kind)
+	var rows []view.Row
+	for r := range 16 {
+		cells := map[string]string{}
+		for _, c := range cols {
+			v := known.Rows[r][c]
+			if v == "" {
+				v = "--"
+			}
+			cells[c] = v
+		}
+		rows = append(rows, view.Row{Row: r, Cells: cells})
+	}
+	return editor.GridRows(cols, rows), true
+}
+
+// chainLengths is the length of each chain in a song read, in rows up to
+// its first empty one, by chain number, and the song rows whose chains
+// differ in length: their tracks drift apart once the shorter chains
+// repeat or move on. Chains seen and up to date are not visited.
+func (s *Server) chainLengths(ed *editor.Editor, song map[int]map[int]string) (lengths map[string]int, uneven map[string]map[int]int, err error) {
+	length := func(g map[string]map[string]string) int {
+		for r := range 16 {
+			if g[fmt.Sprintf("%X", r)]["phrase"] == "" {
+				return r
+			}
+		}
+		return 16
+	}
+	lengths = map[string]int{}
+	for _, tracks := range song {
+		for _, c := range tracks {
+			if _, done := lengths[c]; done {
+				continue
+			}
+			n, err := hexArg(c, "chain")
+			if err != nil {
+				continue
+			}
+			if seen, ok := s.seenGrid("chain", n); ok {
+				lengths[c] = length(seen)
+				continue
+			}
+			g, err := ed.ReadGrid("chain", n)
+			if err != nil {
+				return nil, nil, err
+			}
+			lengths[c] = length(g.Rows)
+		}
+	}
+	uneven = map[string]map[int]int{}
+	for r, tracks := range song {
+		per := map[int]int{}
+		first := -1
+		differ := false
+		for t, c := range tracks {
+			per[t] = lengths[c]
+			if first >= 0 && lengths[c] != first {
+				differ = true
+			}
+			first = lengths[c]
+		}
+		if differ {
+			uneven[fmt.Sprintf("%02X", r)] = per
+		}
+	}
+	return lengths, uneven, nil
+}

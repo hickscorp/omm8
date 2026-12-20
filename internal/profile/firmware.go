@@ -235,23 +235,27 @@ type Safety struct {
 }
 
 // clone copies the maps and slices, so a patch can change a resolved
-// profile without touching the registry.
+// profile without touching the registry. A new map or slice field must be
+// added here: TestCloneSharesNothing checks every one.
 func (f Firmware) clone() Firmware {
-	f.Layout.Titles = maps.Clone(f.Layout.Titles)
-	f.Layout.CellFormats = maps.Clone(f.Layout.CellFormats)
-	f.Layout.Chain.Columns = slices.Clone(f.Layout.Chain.Columns)
-	f.Layout.Phrase.Columns = slices.Clone(f.Layout.Phrase.Columns)
-	f.Layout.Table.Columns = slices.Clone(f.Layout.Table.Columns)
+	l := &f.Layout
+	l.Titles = maps.Clone(l.Titles)
+	l.CellFormats = maps.Clone(l.CellFormats)
+	l.Chain.Columns = slices.Clone(l.Chain.Columns)
+	l.Phrase.Columns = slices.Clone(l.Phrase.Columns)
+	l.Table.Columns = slices.Clone(l.Table.Columns)
+	l.TextParams = slices.Clone(l.TextParams)
+	l.Project = slices.Clone(l.Project)
+	l.Mixer = slices.Clone(l.Mixer)
+	l.Blocks = slices.Clone(l.Blocks)
+	l.CharPicker.Layouts = slices.Clone(l.CharPicker.Layouts)
+	l.CharPicker.Keys = slices.Clone(l.CharPicker.Keys)
 	f.Nav.MainRow = slices.Clone(f.Nav.MainRow)
 	f.Nav.BackToMain = maps.Clone(f.Nav.BackToMain)
-	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.Nav.Reach = maps.Clone(f.Nav.Reach)
-	f.Layout.Project = slices.Clone(f.Layout.Project)
-	f.Layout.CharPicker.Layouts = slices.Clone(f.Layout.CharPicker.Layouts)
-	f.Layout.CharPicker.Keys = slices.Clone(f.Layout.CharPicker.Keys)
+	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.FX = slices.Clone(f.FX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
-	f.Layout.Blocks = slices.Clone(f.Layout.Blocks)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
 	f.Safety.KeyjazzRecords = maps.Clone(f.Safety.KeyjazzRecords)
 	return f

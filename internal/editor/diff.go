@@ -32,8 +32,11 @@ type TableRow struct {
 	FX        []*FX
 }
 
+// ptr is a pointer to a copy of v, for the optional fields of a write.
 func ptr[T any](v T) *T { return &v }
 
+// hex reads a cell's hex number; false for an empty cell ("--") or text
+// that is not hex.
 func hex(text string) (int, bool) { return view.HexValue(text) }
 
 // hexEq compares two optional hex texts: both empty, or the same number.
@@ -55,7 +58,9 @@ func normNote(note string) string {
 	return n
 }
 
-func fxHave(row map[string]string, slot int) (string, string) {
+// fxHave is the command and value in effect slot 1-3 of a row as read,
+// normalized; both "" for an empty slot.
+func fxHave(row map[string]string, slot int) (command, value string) {
 	cmd := model.Normalize(row[fmt.Sprintf("fx%d", slot)])
 	if cmd == "" {
 		return "", ""
@@ -63,9 +68,13 @@ func fxHave(row map[string]string, slot int) (string, string) {
 	return cmd, strings.TrimSpace(row[fmt.Sprintf("fx%d_value", slot)])
 }
 
-func fxDiff(row map[string]string, want []*FX, exact bool) ([]*FX, bool) {
-	out, changed := make([]*FX, 3), false
-	for slot := 1; slot <= 3; slot++ {
+// fxDiff is what must change for the effect slots of a row to be want:
+// one entry per slot, nil where the slot is already so or not given.
+// exact: a slot not given must be empty. changed tells whether any slot
+// must change.
+func fxDiff(row map[string]string, want []*FX, exact bool) (out []*FX, changed bool) {
+	out = make([]*FX, fxSlots)
+	for slot := 1; slot <= fxSlots; slot++ {
 		var w *FX
 		if slot <= len(want) {
 			w = want[slot-1]

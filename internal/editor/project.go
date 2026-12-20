@@ -10,31 +10,14 @@ import (
 
 	"omm8/internal/model"
 	"omm8/internal/view"
+	"omm8/internal/wire"
 )
 
 // GotoProject opens the project view, the way the profile says (shift+up
 // from the song view on the Model:02).
 func (e *Editor) GotoProject() (view.View, error) {
-	v := e.knownView(400 * time.Millisecond)
-	if v.Kind == "project" {
-		return v, nil
-	}
-	chord, ok := e.prof.Firmware.Nav.Reach["project"]
-	if !ok {
-		return v, errorf("this M8's profile doesn't say how to reach the project view")
-	}
-	if v, err := e.GotoView("song"); err != nil {
-		return v, err
-	}
-	e.at = nil
-	v, err := e.pressUntil(chord, func(w view.View) bool { return w.Kind == "project" }, 500*time.Millisecond)
-	if err != nil {
-		return v, err
-	}
-	if v.Kind != "project" {
-		return v, errorf("could not open the project view (%s)", v.Summary())
-	}
-	return v, nil
+	v, _, err := e.reach("project", "the project view")
+	return v, err
 }
 
 // ProjectLabel is the label of the project setting name means: the label
@@ -43,7 +26,7 @@ func (e *Editor) GotoProject() (view.View, error) {
 func (e *Editor) ProjectLabel(name string) string {
 	name = strings.ToUpper(strings.Join(strings.Fields(name), " "))
 	for _, l := range e.layout().Project {
-		if name == l || len(l) >= 6 && strings.HasPrefix(name, l) {
+		if name == l || len(l) >= minCutShort && strings.HasPrefix(name, l) {
 			return l
 		}
 	}
@@ -183,7 +166,7 @@ func (e *Editor) setTempo(value string) (view.View, error) {
 	}
 	e.placed(v)
 	big := e.prof.Firmware.Edit.TempoBigStep
-	if v, err = e.adjustAs(readDecimal, whole, big, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
+	if v, err = e.adjust(readDecimal, whole, big, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
 		return v, err
 	}
 	if v, err = e.Press("right"); err != nil {
@@ -193,7 +176,7 @@ func (e *Editor) setTempo(value string) (view.View, error) {
 	if p, ok := e.params()["TEMPO"]; !ok || row == nil || *row != p.Row || v.CursorText == nil || len(strings.TrimSpace(*v.CursorText)) != 2 {
 		return v, errorf("expected TEMPO's hundredths right of its beats per minute (%s)", v.Summary())
 	}
-	return e.adjustAs(readDecimal, hundredths, big, func(n int) string { return fmt.Sprintf(".%02d", n) })
+	return e.adjust(readDecimal, hundredths, big, func(n int) string { return fmt.Sprintf(".%02d", n) })
 }
 
 // ReadProject returns the project's settings by label.
@@ -212,4 +195,40 @@ func (e *Editor) ReadProject() (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// promptOpen tells whether a prompt is on screen.
+func (e *Editor) promptOpen() bool {
+	return view.PromptText(e.lines(), e.layout().Prompt) != nil
+}
+
+// NewProject is PROJECT > NEW, confirmed: the current song is lost unless
+// saved. Only when the user asked for it.
+func (e *Editor) NewProject() (view.View, error) {
+	if v, err := e.gotoProjectItem("PROJECT", "NEW"); err != nil {
+		return v, err
+	}
+	if err := e.pressUnchecked(wire.Edit); err != nil {
+		return view.View{}, err
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && !e.promptOpen() {
+		if err := sleep(e.ctx, 20*time.Millisecond); err != nil {
+			return view.View{}, err
+		}
+	}
+	v := e.View()
+	if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
+		return v, errorf("expected the NEW prompt with OK selected (%s)", v.Summary())
+	}
+	if err := e.pressUnchecked(wire.Edit); err != nil {
+		return v, err
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && e.promptOpen() {
+		if err := sleep(e.ctx, 50*time.Millisecond); err != nil {
+			return v, err
+		}
+	}
+	return e.GotoView("song")
 }

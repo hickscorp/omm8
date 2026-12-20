@@ -34,15 +34,8 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	shows := func(text string) func(view.View) bool {
 		return func(view.View) bool { return strings.Contains(strings.Join(e.lines(), "\n"), text) }
 	}
-	// Two EDITs in a row would be a double tap.
-	edit := func() error {
-		if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
-			return err
-		}
-		err := e.pressUnchecked(wire.Edit)
-		e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
-		return err
-	}
+	// pressUnchecked keeps two EDITs in a row out of the double-tap window.
+	edit := func() error { return e.pressUnchecked(wire.Edit) }
 	cancel := func() { _ = e.pressUnchecked(wire.Option) }
 	if err := edit(); err != nil {
 		return Saved{}, err
@@ -51,10 +44,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	if !shows(sv.Title)(v) {
 		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
 	}
-	here := ""
-	if v.CursorText != nil {
-		here = strings.TrimSpace(*v.CursorText)
-	}
+	here := cursorValue(v)
 	offered, ok := strings.CutPrefix(here, sv.Here)
 	if !ok {
 		cancel()
@@ -82,7 +72,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 			return saved, errorf("%s is on the SD card already: nothing saved. Save under another NAME, or pass "+
 				"overwrite: true if the user asked to replace it", saved.Path)
 		}
-		if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
+		if cursorValue(v) != e.layout().Prompt.OK {
 			cancel()
 			return saved, errorf("expected %s selected on %q: answered CANCEL, nothing saved", e.layout().Prompt.OK, *v.Prompt)
 		}

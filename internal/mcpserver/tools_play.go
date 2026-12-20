@@ -1,0 +1,309 @@
+package mcpserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/editor"
+	"omm8/internal/midi"
+	"omm8/internal/model"
+)
+
+// Playback, and MIDI: live moves that never need the cursor.
+
+// addPlayTools adds m8_play, m8_stop and the MIDI tools.
+func (s *Server) addPlayTools(ts toolset) {
+	type playIn struct {
+		SongRow *string `json:"song_row,omitempty" jsonschema:"Song row (hex), default 00"`
+		Force   bool    `json:"force,omitempty"`
+	}
+	tool(ts, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing, at once, out of time with the beat: "+
+		"to restart in time, cue the row with m8_midi_cue in live mode, which starts it at the next quantize point.",
+		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				_, err := ed.Play(must(hexArg(or(in.SongRow, "00"), "song_row")))
+				return nil, err
+			}))
+		})
+
+	type stopIn struct {
+		Force bool `json:"force,omitempty"`
+	}
+	tool(ts, "m8_stop", "Stop playback (does nothing if stopped).",
+		func(ctx context.Context, in stopIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				_, err := ed.Stop()
+				return nil, err
+			})
+		})
+
+	// -- MIDI ------------------------------------------------------------------------
+
+	type midiMapIn struct {
+		CC         int    `json:"cc" jsonschema:"CC 0-119"`
+		Instrument string `json:"instrument" jsonschema:"Instrument number (hex)"`
+		Parameter  string `json:"parameter" jsonschema:"On-screen label, such as CUTOFF"`
+		Force      bool   `json:"force,omitempty"`
+	}
+	tool(ts, "m8_midi_map", `Map MIDI CC `+"`cc`"+` (0-119) to an instrument parameter by its on-screen label
+(e.g. instrument '00', parameter 'CUTOFF'), so that m8_midi_cc can then set
+it without moving the cursor. Setup step: it navigates (taking turns with
+the user). The mapping is stored in the song; the M8 lists mappings in
+PROJECT > MIDI MAPPINGS. CC values 0-127 cover the parameter's 00-FF.
+Mapping again is safe: the M8 keeps one mapping per parameter, and an
+existing one is checked (the parameter moves a step and back). omm8
+forgets its mappings when it restarts: map again to tell it.`,
+		func(ctx context.Context, in midiMapIn) (*mcp.CallToolResult, error) {
+			if bad := outOfRange("cc", in.CC, 0, 119); bad != nil {
+				return bad, nil
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				n := must(instrumentArg(in.Instrument, "instrument"))
+				out, err := s.midiOut()
+				if err != nil {
+					return nil, err
+				}
+				label := strings.ToUpper(strings.TrimSpace(in.Parameter))
+				msg, err := ed.MIDIMap(out, n, label, in.CC, 1)
+				if err != nil {
+					return nil, err
+				}
+				s.mu.Lock()
+				s.midiMaps[in.CC] = model.InstrumentKey(n, label)
+				s.mu.Unlock()
+				return msg, nil
+			}))
+		})
+
+	type midiCCIn struct {
+		CC         int  `json:"cc" jsonschema:"CC 0-119"`
+		Value      int  `json:"value" jsonschema:"0-127"`
+		FromValue  *int `json:"from_value,omitempty" jsonschema:"Start of a sweep"`
+		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep"`
+		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
+	}
+	tool(ts, "m8_midi_cc", `Send MIDI CC `+"`cc` = `value`"+` (0-127) to the M8. A mapped CC sets its
+parameter instantly, whatever view the M8 shows: safe while the user edits.
+With from_value and duration_ms: a sweep from from_value to value, run in
+the background (a new sweep on the same CC replaces it).`,
+		func(ctx context.Context, in midiCCIn) (*mcp.CallToolResult, error) {
+			channel := or(in.Channel, 1)
+			bad := firstFailed(
+				// 120-127 are channel mode messages (all notes off, reset...).
+				outOfRange("cc", in.CC, 0, 119),
+				outOfRange("value", in.Value, 0, 127),
+				outOfRange("channel", channel, 1, 16),
+			)
+			if bad == nil && in.FromValue != nil {
+				bad = outOfRange("from_value", *in.FromValue, 0, 127)
+			}
+			if bad != nil {
+				return bad, nil
+			}
+			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, channel)
+		})
+
+	type midiCueIn struct {
+		SongRow string `json:"song_row" jsonschema:"Song row 00-7F (hex)"`
+		Channel *int   `json:"channel,omitempty" jsonschema:"SONGROW CUE CH, default 11"`
+	}
+	tool(ts, "m8_midi_cue", `Cue a song row by MIDI (note number = row; the M8's SONGROW CUE CH,
+11 by default). In live mode the row starts at the next quantize point
+(LIVE QUANTIZ in the project view); this also starts playback. Use in live
+mode (m8_press 'shift+left' in the song view toggles it).`,
+		func(ctx context.Context, in midiCueIn) (*mcp.CallToolResult, error) {
+			row, err := hexArg(in.SongRow, "song_row")
+			if err != nil {
+				return failed("%v", err), nil
+			}
+			if row > 127 {
+				return failed("MIDI notes reach song rows 00-7F"), nil
+			}
+			ch := or(in.Channel, 11)
+			if bad := outOfRange("channel", ch, 1, 16); bad != nil {
+				return bad, nil
+			}
+			out, err := s.midiOut()
+			if err != nil {
+				return nil, err
+			}
+			if err := out.NoteOn(ch, row, 100); err != nil {
+				return nil, err
+			}
+			select { // a short note is enough to cue
+			case <-time.After(30 * time.Millisecond):
+			case <-ctx.Done():
+			}
+			if err := out.NoteOff(ch, row); err != nil {
+				return nil, err
+			}
+			return text(fmt.Sprintf("ok: cued song row %02X", row)), nil
+		})
+
+	type midiNoteIn struct {
+		Note       int  `json:"note" jsonschema:"MIDI note 0-127"`
+		Velocity   *int `json:"velocity,omitempty" jsonschema:"default 100"`
+		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
+		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
+	}
+	tool(ts, "m8_midi_note", `Play a note through the M8's track MIDI input (MIDI settings: track N
+listens on channel N by default, with its INST#). Nothing is written.`,
+		func(ctx context.Context, in midiNoteIn) (*mcp.CallToolResult, error) {
+			ch, velocity, duration := or(in.Channel, 1), or(in.Velocity, 100), or(in.DurationMS, 300)
+			bad := firstFailed(
+				outOfRange("note", in.Note, 0, 127),
+				outOfRange("velocity", velocity, 0, 127),
+				outOfRange("channel", ch, 1, 16),
+				outOfRange("duration_ms", duration, 0, maxNoteMS),
+			)
+			if bad != nil {
+				return bad, nil
+			}
+			out, err := s.midiOut()
+			if err != nil {
+				return nil, err
+			}
+			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
+				return nil, err
+			}
+			s.noteOff(time.Duration(duration)*time.Millisecond, func() { out.NoteOff(ch, in.Note) })
+			return text("ok"), nil
+		})
+}
+
+// midiCC sends a CC, or sweeps it in the background, stopping the sweep
+// already running on that CC either way.
+func (s *Server) midiCC(cc, value int, from *int, durationMS, channel int) (*mcp.CallToolResult, error) {
+	out, err := s.midiOut()
+	if err != nil {
+		return nil, err
+	}
+	sweeping := from != nil && durationMS > 0
+	// Stop the CC's sweep, and register the new one, under one lock: two
+	// calls at once would otherwise both start a sweep, and the one left
+	// out of s.ramps would run on, out of reach of later calls.
+	var ctx context.Context
+	var stop context.CancelFunc
+	s.mu.Lock()
+	if old, ok := s.ramps[cc]; ok {
+		old()
+		delete(s.ramps, cc)
+	}
+	if sweeping {
+		ctx, stop = context.WithCancel(s.ctx)
+		s.ramps[cc] = stop
+	}
+	key, mapped := s.midiMaps[cc]
+	s.mu.Unlock()
+	target, note := "", ""
+	if mapped { // what the CC changes on screen is omm8's doing
+		s.model.ExpectFor(key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
+		target = " (" + key.Name() + ")"
+	} else {
+		// omm8 keeps its mappings in memory only: after a restart, a CC
+		// mapped in the song still works, but omm8 can't tell what it moves.
+		note = fmt.Sprintf("\nnote: omm8 did not map CC %d since it started, so what it changes on screen counts as the user's. "+
+			"If it is mapped, m8_midi_map it again (safe: an existing mapping is checked, not changed).", cc)
+	}
+	if !sweeping {
+		if err := out.CC(channel, cc, value); err != nil {
+			return nil, err
+		}
+		return text(fmt.Sprintf("ok: CC %d = %d%s", cc, value, target) + note), nil
+	}
+	go s.sweep(ctx, stop, out, channel, cc, *from, value, durationMS)
+	return text(fmt.Sprintf("ok: sweeping CC %d%s from %d to %d over %d ms", cc, target, *from, value, durationMS) + note), nil
+}
+
+// sweep sends CC values from start to end over durationMS, in steps of at
+// least 10 ms, until done or ctx ends. stop is ctx's cancel function.
+func (s *Server) sweep(ctx context.Context, stop context.CancelFunc, out midi.Out, channel, cc, start, end, durationMS int) {
+	defer func() {
+		// Forget this sweep, unless a newer one has replaced it (which
+		// cancelled ctx).
+		s.mu.Lock()
+		if ctx.Err() == nil {
+			delete(s.ramps, cc)
+		}
+		s.mu.Unlock()
+		stop()
+	}()
+	count := max(1, min(abs(end-start), durationMS/10))
+	every := time.Duration(durationMS) * time.Millisecond / time.Duration(count)
+	for i := 0; i <= count; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		fraction := float64(i) / float64(count)
+		value := int(math.RoundToEven(float64(start) + float64(end-start)*fraction))
+		if out.CC(channel, cc, value) != nil {
+			return // the port closed
+		}
+		select {
+		case <-time.After(every):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// abs is the absolute value of n.
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// midiOut opens the M8's MIDI device on first use.
+func (s *Server) midiOut() (midi.Out, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed.Load() {
+		return nil, errors.New("omm8 is shutting down")
+	}
+	if s.midi != nil {
+		return s.midi, nil
+	}
+	h := s.profile().Hardware
+	if !h.MIDI {
+		return nil, fmt.Errorf("%s has no MIDI over USB", h.Name)
+	}
+	path, err := midi.Find(h.MIDIName)
+	if err != nil {
+		return nil, err
+	}
+	out, err := midi.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	s.midi = out
+	return out, nil
+}
+
+// maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
+const maxNoteMS = 60_000
+
+// noteOff sends off after d, or when the server closes, whichever is first.
+func (s *Server) noteOff(d time.Duration, off func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noteID++
+	id := s.noteID
+	var once sync.Once
+	send := func() { once.Do(off) }
+	s.noteOffs[id] = send
+	time.AfterFunc(d, func() {
+		s.mu.Lock()
+		delete(s.noteOffs, id)
+		s.mu.Unlock()
+		send()
+	})
+}

@@ -45,6 +45,7 @@ func client(t *testing.T) (*mcp.ClientSession, *vm8.M8, *Server) {
 	return cs, m8, s
 }
 
+// call calls a tool and returns its text; a tool error fails the test.
 func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) string {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})

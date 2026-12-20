@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"omm8/internal/device"
@@ -26,9 +27,12 @@ type Bridge struct {
 	// Logf reports what happens; may be nil.
 	Logf func(format string, a ...any)
 
-	pressed bool // the other side holds buttons (serve only)
+	// pressed is set while the other side holds buttons. Atomic: when the
+	// port has no read deadlines, Run lets go while serve may still run.
+	pressed atomic.Bool
 }
 
+// logf reports through Logf, if set.
 func (b *Bridge) logf(format string, a ...any) {
 	if b.Logf != nil {
 		b.Logf(format, a...)
@@ -174,7 +178,7 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 		if err := b.Conn.SetPlayerButtons(bs); err != nil {
 			return err
 		}
-		b.pressed = bs != 0
+		b.pressed.Store(bs != 0)
 		if bs != 0 && b.Model != nil {
 			b.Model.PlayerPressed("pressed " + bs.String())
 		}
@@ -189,8 +193,7 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 
 // letGo releases the buttons the other side left held.
 func (b *Bridge) letGo() {
-	if b.pressed {
-		b.pressed = false
+	if b.pressed.Swap(false) {
 		b.Conn.SetPlayerButtons(0)
 		b.logf("bridge: let go of the buttons the other side held")
 	}

@@ -1037,3 +1037,10 @@ func TestPhraseRepeatedInOneChain(t *testing.T) {
 		t.Fatalf("want a refusal that says where, got %v", err)
 	}
 }
+
+// songPlays tells whether the song plays, read in the song view: from its
+// play markers, or from the track display on its right, which shows the
+// notes of the playing tracks wherever the cursor is. A note shown there
+// can also be a preview (keyjazz, a MIDI note): Play and Stop check what
+// PLAY did.
+func songPlays(v view.View) bool { return playing(v) || len(v.NowPlaying) > 0 }

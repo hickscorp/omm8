@@ -32,7 +32,7 @@ make md                # format the Markdown (Prettier) and check its spelling (
 ```
 
 - **Before saying a change works:** `make build lint test`, and `make race` when it touches goroutines (device, observer, turns, the UI, the bridge). `make device` when it changes how omm8 drives the M8.
-- **Tests need no M8:** a virtual M8 (`internal/vm8`) and real sessions in [testdata/recordings/](testdata/recordings/) with golden files of what omm8 reads from them. Record a new session with `--record F` (`omm8 serve`, `bridge` or `press`) and look at it with `omm8 replay F --steps` ([md/architecture.md](md/architecture.md#testing)).
+- **Tests need no M8:** a virtual M8 (`internal/vm8`) and real sessions in [testdata/recordings/](testdata/recordings/) with golden files of what omm8 reads from them. Record a new session with `--record F` (`omm8 serve`, `bridge` or `press`) and look at it with `omm8 replay --steps F` ([md/architecture.md](md/architecture.md#testing)).
 - **After editing Markdown:** `make md`. New words go in [cspell.json](cspell.json).
 - **Changelog:** a change that agents, players or scripts would notice adds a line under _Unreleased_ in [CHANGELOG.md](CHANGELOG.md), in the same commit.
 - **Commits:** at meaningful milestones, with a plain message.
@@ -64,7 +64,7 @@ Claude Code, Goose and Oh My Pi all read [AGENTS.md](AGENTS.md) at the project r
 
 ## Releases
 
-A release is a `vX.Y.Z` tag; CI builds the binaries and publishes them with that version's changelog ([md/releases.md](md/releases.md)).
+A release is a `vX.Y.Z` tag; CI builds the binaries and publishes them with that version's changelog ([md/releases.md](md/releases.md)). `make dist` builds the same files locally, in `build/dist`.
 
 ## Documentation
 
@@ -82,8 +82,8 @@ The [README](README.md) and the pages it links to are for people who use a relea
 
 ## Next
 
-- m8c tried on the device (MIDI has been, on the Model:02), writes refused on unverified profiles, and the rest of [md/architecture.md](md/architecture.md#left-to-do).
+- m8c tried on the device (MIDI has been, on the Model:02), and the rest of [md/architecture.md](md/architecture.md#left-to-do).
 - Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
-- Instrument-specific effects and modulators, cloning shared phrases, mutes and solos, live-mode control.
+- Cloning shared phrases, instrument names, effect settings (chorus, delay, reverb), mutes and solos, live-mode control.
 - Speed: fewer screen round trips for long edits.
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).
