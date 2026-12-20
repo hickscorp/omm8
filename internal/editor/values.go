@@ -229,7 +229,12 @@ func (e *Editor) setNote(note string) (view.View, error) {
 				return v, err
 			}
 		}
-		if v, err = e.editPress("edit", "inserting a note", nowFilled); err != nil {
+		// edit+right inserts without the wait around a lone EDIT.
+		insert := "edit"
+		if e.prof.Firmware.Edit.NoteInsertStep {
+			insert = "edit+right"
+		}
+		if v, err = e.editPress(insert, "inserting a note", nowFilled); err != nil {
 			return v, err
 		}
 	}

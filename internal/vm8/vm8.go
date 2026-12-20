@@ -468,17 +468,22 @@ func (m *M8) editTap() {
 		m.tapCell = ""
 	case *p == empty:
 		*p = m.last[col]
-		// A note on an empty step brings the last volume and instrument
-		// used (Model:02, firmware 6.6.5).
-		if col == "note" && m.kind == "phrase" {
-			st := &m.Phrases[m.phrase][m.phraseRow]
-			if st.Volume == empty {
-				st.Volume = m.last["volume"]
-			}
-			if st.Instrument == empty {
-				st.Instrument = m.last["instrument"]
-			}
-		}
+		m.fillStep(col)
+	}
+}
+
+// fillStep: a note inserted on an empty step brings the last volume and
+// instrument used (Model:02, firmware 6.6.5).
+func (m *M8) fillStep(col string) {
+	if col != "note" || m.kind != "phrase" {
+		return
+	}
+	st := &m.Phrases[m.phrase][m.phraseRow]
+	if st.Volume == empty {
+		st.Volume = m.last["volume"]
+	}
+	if st.Instrument == empty {
+		st.Instrument = m.last["instrument"]
 	}
 }
 
@@ -530,7 +535,17 @@ func (m *M8) clear() {
 // adjust is edit+direction: small steps for left/right, large for up/down.
 func (m *M8) adjust(dir wire.Buttons) {
 	p, col := m.at()
-	if p == nil || *p == empty {
+	if p == nil {
+		return
+	}
+	if *p == empty {
+		// edit+right on an empty note inserts the last note plus a
+		// semitone (Model:02, firmware 6.6.5).
+		if col == "note" && dir == wire.Right && m.prof.Firmware.Edit.NoteInsertStep {
+			*p = clamp(m.last[col]+1, 0, 119)
+			m.last[col] = *p
+			m.fillStep(col)
+		}
 		return
 	}
 	big := m.prof.Firmware.Edit.BigStep

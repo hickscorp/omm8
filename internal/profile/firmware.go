@@ -190,6 +190,10 @@ type Editing struct {
 	ProbeEmptyZero bool
 	// MaxVolume is the highest volume of a phrase step or a table row.
 	MaxVolume int
+	// NoteInsertStep: edit+right on an empty note inserts the last note
+	// used plus a semitone, with the step's volume and instrument, as a
+	// lone EDIT does, but without its double-tap wait.
+	NoteInsertStep bool
 }
 
 // Safety lists what EDIT must not trigger without the user's consent.
@@ -319,6 +323,7 @@ var firmware6 = Firmware{
 		TransposeStep:  12,
 		ProbeEmptyZero: true,
 		MaxVolume:      0x7F, // phrase and table volumes stop there (Model:02, firmware 6.6.5)
+		NoteInsertStep: true, // Model:02, firmware 6.6.5
 	},
 	FX: fx6,
 	Safety: Safety{
