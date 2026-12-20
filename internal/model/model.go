@@ -625,6 +625,21 @@ func (m *Model) FindChainRow(phrase int) (chain, row int, ok bool) {
 	return 0, 0, false
 }
 
+// ChainRows returns the fresh chain rows holding phrase, by chain then row.
+func (m *Model) ChainRows(phrase int) []Key {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := fmt.Sprintf("%02X", phrase)
+	var out []Key
+	for k, e := range m.cells {
+		if k.Kind == Chain && k.Column == "phrase" && e.Value == want && !e.Seen.Before(m.staleBefore) {
+			out = append(out, k)
+		}
+	}
+	slices.SortFunc(out, func(a, b Key) int { return cmp.Or(a.Number-b.Number, a.Row-b.Row) })
+	return out
+}
+
 // GridSnapshot is the known rows of a chain, phrase or table.
 type GridSnapshot struct {
 	Rows map[int]map[string]string

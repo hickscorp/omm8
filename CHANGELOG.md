@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A phrase repeated within one chain (a blues chain) is written without `allow_shared` when the chains omm8 has read explain its shared mark, with a note in the answer. A phrase used elsewhere is still refused, and the refusal lists the chain rows omm8 has seen it in.
 - The phrase step schema says that a note written on an empty step gets the last instrument and volume used, as on the M8, and that `instrument: ""` or `volume: ""` leaves them empty: "omit to keep" read as if an omitted instrument stayed empty.
 - A write whose cell doesn't change after EDIT waits for the cell to be drawn, then presses again (twice at most), before stopping with "someone else edited it": during playback a late redraw or a dropped press stopped new chains and note-offs, and `m8_state` then blamed the player (`took the cursor during a write`) although nobody touched the M8. The receipt notes the repeated press.
 

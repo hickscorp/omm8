@@ -1007,3 +1007,33 @@ func TestNewNoteWithoutInstrument(t *testing.T) {
 		t.Fatalf("phrase 00 row 1: %+v", s)
 	}
 }
+
+// A phrase repeated within one chain is not shared (bug 48); one also in
+// another chain is, and the refusal says where.
+func TestPhraseRepeatedInOneChain(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x0B
+		m.Chains[0x0B][0].Phrase, m.Chains[0x0B][2].Phrase = 6, 6
+		m.Chains[0x0B][1].Phrase = 7
+	})
+	ed := r.editor()
+	if _, err := ed.ReadGrid("chain", 0x0B); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.SetPhrase(6, map[int]Step{0: {Note: ptr("C-4")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Phrases[6][0].Note; n != 48 {
+		t.Fatalf("phrase 06 row 0 note %d", n)
+	}
+	r.m8.Do(func(m *vm8.M8) { m.Song[1][0], m.Chains[0x0C][0].Phrase = 0x0C, 6 })
+	ed = r.editor()
+	if _, err := ed.ReadGrid("chain", 0x0C); err != nil {
+		r.fail(t, ed, err)
+	}
+	_, err := ed.SetPhrase(6, map[int]Step{1: {Note: ptr("C-4")}}, false, false)
+	if err == nil || !strings.Contains(err.Error(), "in chain 0B row 0, 2; chain 0C row 0") {
+		t.Fatalf("want a refusal that says where, got %v", err)
+	}
+}

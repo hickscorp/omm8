@@ -609,8 +609,17 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 		return v, errorf("not in a phrase (%s)", v.Summary())
 	}
 	if v.Shared && !allowShared {
-		return v, errorf("phrase %02X is used elsewhere (title mark %s): editing it changes every use; clone it or allow_shared",
-			deref(v.Number), quote(v.Marks))
+		uses, oneChain := e.phraseUses(deref(v.Number))
+		if !oneChain {
+			return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
+				deref(v.Number), quote(v.Marks), uses)
+		}
+		// The mark says only "used more than once": a phrase repeated in
+		// one chain (a blues chain) is not shared with anything else that
+		// omm8 has seen (bug 48).
+		e.receipts = append(e.receipts, &Receipt{Cell: fmt.Sprintf("phrase %02X", deref(v.Number)),
+			Notes: []string{"title mark " + quote(v.Marks) + " taken as the repeats within one chain" + uses +
+				"; omm8 has not read every chain, so check with m8_read if another chain may use it"}})
 	}
 	var err error
 	for _, r := range sortedKeys(steps) {
@@ -809,4 +818,26 @@ func (e *Editor) OpenExisting(songRow, track int, chainRow *int) (view.View, err
 		return v, errorf("chain row %X is empty: no phrase to open (m8_write_phrase creates)", *chainRow)
 	}
 	return e.GotoView("phrase")
+}
+
+// phraseUses says where omm8 has seen phrase in chains ("; in chain 0B rows
+// 0, 2", or "" when nowhere), and whether those uses explain a shared mark
+// on their own: two or more, all in one chain.
+func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
+	if e.model == nil {
+		return "", false
+	}
+	keys := e.model.ChainRows(phrase)
+	if len(keys) == 0 {
+		return "", false
+	}
+	var parts []string
+	for i, k := range keys {
+		if i == 0 || keys[i-1].Number != k.Number {
+			parts = append(parts, fmt.Sprintf("chain %02X row %X", k.Number, k.Row))
+		} else {
+			parts[len(parts)-1] += fmt.Sprintf(", %X", k.Row)
+		}
+	}
+	return "; in " + strings.Join(parts, "; "), len(keys) >= 2 && len(parts) == 1
 }
