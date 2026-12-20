@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A failed action puts the user's cursor back even when they haven't used the M8 in the last two minutes (unless they took it): a failed search left the song view scrolled to row F0, with the cursor there.
 - `m8_read`, `m8_set_phrase` and the other tools that look for a phrase find one in a new project's chains FD and FE (song row 00, tracks 7 and 8): omm8 skipped those chains, so `m8_read` of phrase FD failed with `phrase FD is in none of the chains of the song`.
 - `omm8 serve --ui` tries the web UI's address again every 5 s while another program holds it, and `m8_state` says where the UI is (`ui`), or why it isn't served: it used to give up on the first try and say so only on stderr, so a second agent started a moment after another had no UI for its whole session.
 - `m8_instrument` no longer leaves an instrument half set up when a named value is not in its list: it sets the named values before the hex ones, and puts back the parameters it had set (a TYPE it changed stays). Names are matched without their spaces and punctuation, so the manual's `LOW-PASS` is the screen's `LOWPASS`.

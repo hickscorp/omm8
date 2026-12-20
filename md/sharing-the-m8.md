@@ -44,7 +44,7 @@ flowchart TD
    - Buttons that `m8_press` left held (`~`) are let go of first.
 2. **Before each edit press**, the cursor must still be where the editor put it.
 3. **After each press**, it must still be on the same cell, and the new value must be one the presses can produce. A press may be dropped or stopped at a limit, but nothing else is allowed. Any other result means the user is acting: the write stops with `STOPPED` and the receipts so far, and the cursor is left to the user.
-4. **After a write**, if the user used the M8 in the last two minutes, the cursor goes back to the view and cell where it was.
+4. **After a write**, if the user used the M8 in the last two minutes, the cursor goes back to the view and cell where it was. After a failed action it always goes back, unless the user took it: a failure changed nothing worth showing.
 
 What remains is a window of about one press, 30–60 ms. If the user changes the very cell omm8 is stepping, and their change happens to land on a value omm8's presses could also have produced, it goes unnoticed. That's rare, and the cell still ends up with the value omm8 was setting.
 

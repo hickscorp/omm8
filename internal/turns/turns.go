@@ -76,7 +76,7 @@ type Options struct {
 	// Force runs it even if the user is using the M8 (they asked for it now).
 	Force bool
 	// Restore puts the cursor back: nil decides by how recently the user
-	// used the M8.
+	// used the M8, and puts it back after a failure in any case.
 	Restore *bool
 	// ShowScreen adds the screen to the result even when all went well.
 	ShowScreen bool
@@ -183,10 +183,10 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 			return Result{Status: Failed, Reason: err.Error()}
 		}
 	}
-	restore := t.shouldRestore(opt)
+	restore, onFailure := t.shouldRestore(opt)
 	start := t.model.Seq() // report only what happens from here
 	ed := editor.New(ctx, conn, t.model, obs)
-	res := t.run(ctx, conn, ed, restore, action)
+	res := t.run(ctx, conn, ed, restore, onFailure, action)
 	if res.Status != OK {
 		res.Value = nil
 	}
@@ -235,19 +235,21 @@ func (t *Turns) inTheMiddle(conn *device.Conn, force bool) string {
 }
 
 // shouldRestore decides whether to put the user's cursor back afterwards:
-// as asked, or when they used the M8 recently enough to care.
-func (t *Turns) shouldRestore(opt Options) bool {
+// as asked, or when they used the M8 recently enough to care. Unless asked
+// not to, a failed action puts it back anyway (onFailure): it changed
+// nothing worth showing, and its search may have left the M8 anywhere.
+func (t *Turns) shouldRestore(opt Options) (restore, onFailure bool) {
 	if opt.Restore != nil {
-		return *opt.Restore
+		return *opt.Restore, *opt.Restore
 	}
 	at, _ := t.model.UserActive()
-	return t.now().Sub(at) < t.Recent
+	return t.now().Sub(at) < t.Recent, true
 }
 
 // run does the action as a marked action on the connection (so the observer
 // tells omm8's own moves from the user's), maps its error to a status, then
-// puts the cursor back and records the final screen.
-func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, restore bool,
+// puts the cursor back (see shouldRestore) and records the final screen.
+func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, restore, onFailure bool,
 	action func(*editor.Editor) (any, error)) Result {
 	end := conn.BeginAction()
 	defer func() {
@@ -255,7 +257,7 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 		end()
 	}()
 	var place *view.Position
-	if restore {
+	if restore || onFailure {
 		p := ed.Where()
 		place = &p
 	}
@@ -264,6 +266,9 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 	res.Value, err = action(ed)
 	switch {
 	case err == nil:
+		if !restore {
+			place = nil
+		}
 	case editor.IsInterference(err):
 		res.Status, res.Reason = Stopped, err.Error()
 		// The user took the cursor: a retry waits for them to leave it.

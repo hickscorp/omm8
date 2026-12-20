@@ -212,3 +212,40 @@ func TestJSONKeepsSymbols(t *testing.T) {
 		t.Fatalf("%s %v", b, err)
 	}
 }
+
+// A failed action puts the cursor back even when the user hasn't used the
+// M8 lately: its search may have left the M8 anywhere. A successful one
+// leaves it where it ended.
+func TestFailurePutsTheCursorBack(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
+	tu.Recent = 0 // the user's moves are old news
+	away := func(ed *editor.Editor) error {
+		row := 0x20
+		_, err := ed.MoveCursor(&row, "track5")
+		return err
+	}
+	cursor := func() string {
+		v := editor.New(context.Background(), r.conn, nil, nil).View()
+		return fmt.Sprintf("%d %s", *v.CursorRow, *v.CursorColumn)
+	}
+	res := tu.Do(context.Background(), Options{Force: true}, func(ed *editor.Editor) (any, error) {
+		if err := away(ed); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("found nothing")
+	})
+	if res.Status != Failed {
+		t.Fatalf("%s", res.Text())
+	}
+	if c := cursor(); c != "3 track2" {
+		t.Fatalf("after a failure, the cursor is on %s, not put back on 3 track2\n%s", c, r.m8.Text())
+	}
+	res = tu.Do(context.Background(), Options{Force: true}, func(ed *editor.Editor) (any, error) { return nil, away(ed) })
+	if res.Status != OK {
+		t.Fatalf("%s", res.Text())
+	}
+	if c := cursor(); c != "32 track5" {
+		t.Fatalf("after a success, the cursor is on %s, want 32 track5 where it ended", c)
+	}
+}
