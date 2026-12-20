@@ -5,6 +5,11 @@
   "language": "en-GB,en",
   "words": [
     "TIOCEXCL",
+    "ASDFGHJKL",
+    "BADNAME",
+    "LOFI",
+    "QWERTYUIOP",
+    "ZXCVBNM",
     "ADSR",
     "ALSA",
     "amidi",
