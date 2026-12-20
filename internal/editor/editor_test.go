@@ -952,3 +952,41 @@ func TestNoteSpellings(t *testing.T) {
 		t.Errorf("rewriting the same notes made receipts: %+v (%d presses)", got, r.m8.Presses()-before)
 	}
 }
+
+// A dropped EDIT on an empty cell is pressed again, not taken for the user
+// (bug 43: "still empty after EDIT ... someone else edited it").
+func TestDroppedInsertIsRetried(t *testing.T) {
+	t.Parallel()
+	for _, chord := range []wire.Buttons{wire.Edit, wire.Edit | wire.Option} {
+		t.Run(chord.String(), func(t *testing.T) { droppedInsert(t, chord) })
+	}
+}
+
+func droppedInsert(t *testing.T, chord wire.Buttons) {
+	{
+		r := newRig(t)
+		r.m8.Do(func(m *vm8.M8) {
+			m.Song[0][0] = 0x10
+			m.DropPresses = map[wire.Buttons]int{chord: 1}
+		})
+		ed := r.editor()
+		if chord == wire.Edit {
+			if _, err := ed.SetChain(0x10, map[int]ChainRow{0: {Phrase: ptr("03")}}, false, false); err != nil {
+				r.fail(t, ed, err)
+			}
+			if p := r.m8.Chains[0x10][0].Phrase; p != 3 {
+				t.Fatalf("chain 10 row 0 phrase %d", p)
+			}
+			return
+		}
+		if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+			r.fail(t, ed, err)
+		}
+		if _, err := ed.WritePhrase(map[int]Step{2: {Note: ptr("OFF")}}, false); err != nil {
+			r.fail(t, ed, err)
+		}
+		if n := r.m8.Phrases[0][2].Note; n != vm8.Off {
+			t.Fatalf("phrase 00 row 2 note %d", n)
+		}
+	}
+}

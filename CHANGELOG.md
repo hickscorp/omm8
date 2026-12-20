@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A write whose cell doesn't change after EDIT waits for the cell to be drawn, then presses again (twice at most), before stopping with "someone else edited it": during playback a late redraw or a dropped press stopped new chains and note-offs, and `m8_state` then blamed the player (`took the cursor during a write`) although nobody touched the M8. The receipt notes the repeated press.
+
 ## 0.3.0 - 2026-12-20
 
 - **Breaking:** On an M8 omm8 has not measured (another model, a firmware past 6.6.5, another font), EDIT is refused, so a misread screen can't write in the wrong place: reading and moving still work, and every screen says why. `--unverified` on `serve`, `bridge` and `press` allows writing anyway. Before, omm8 wrote from its guesses.

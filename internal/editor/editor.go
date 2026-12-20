@@ -364,9 +364,31 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		return w, &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
 			"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
 	}
-	after := ""
-	if w.CursorText != nil {
-		after = strings.TrimSpace(*w.CursorText)
+	after := cursorValue(w)
+	// A cell that still shows its old value may only be drawn late (the
+	// playhead redraws the screen all the time, so the press's own wait
+	// ends early), or the press was dropped: wait for the cell, then press
+	// again, before blaming anyone (bug 43).
+	retried := 0
+	for chk != nil && after == before && chk(before, after) != "" && retried < 2 {
+		w = e.waitFor(func(v view.View) bool {
+			return v.Position() != w.Position() || cursorValue(v) != before
+		}, 400*time.Millisecond)
+		if w.Position() != v.Position() {
+			break
+		}
+		if after = cursorValue(w); after != before {
+			break
+		}
+		retried++
+		if w, err = e.Press(chords); err != nil {
+			return w, err
+		}
+		if w.Position() != v.Position() {
+			return w, &Interference{fmt.Sprintf("the cursor left %s while omm8 was %s (now %s): "+
+				"the user is using the M8; stopped", key.Name(), doing, w.Summary())}
+		}
+		after = cursorValue(w)
 	}
 	if e.model != nil {
 		e.model.Wrote(key, after)
@@ -378,8 +400,11 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	}
 	if toks, err := device.ParseSequence(chords); err == nil {
 		for _, t := range toks {
-			r.presses += t.Count
+			r.presses += t.Count * (1 + retried)
 		}
+	}
+	if retried > 0 {
+		r.Notes = append(r.Notes, "a press was dropped and repeated")
 	}
 	if chk != nil {
 		switch problem := chk(before, after); problem {
@@ -470,4 +495,12 @@ func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 		}
 	}
 	return *w.Prompt, false
+}
+
+// cursorValue is the text of the cell under the cursor, trimmed.
+func cursorValue(v view.View) string {
+	if v.CursorText == nil {
+		return ""
+	}
+	return strings.TrimSpace(*v.CursorText)
 }
