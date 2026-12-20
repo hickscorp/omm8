@@ -31,3 +31,16 @@ func TestProjectTool(t *testing.T) {
 		t.Fatalf("typo: %s", out)
 	}
 }
+
+func TestSaveTool(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) { m.Songs["/SONGS/JAM.m8s"] = true })
+	if out := call(t, cs, "m8_save", map[string]any{"name": "jam", "force": true}); !strings.Contains(out, "/SONGS/JAM.m8s is on the SD card already") {
+		t.Fatalf("overwrite: %s", out)
+	}
+	out := call(t, cs, "m8_save", map[string]any{"name": "jam 2", "force": true})
+	if !strings.HasPrefix(out, "ok\n") || !strings.Contains(out, `"path": "/SONGS/JAM 2.m8s"`) || !strings.Contains(out, `"cell":"project NAME"`) {
+		t.Fatalf("save: %s", out)
+	}
+}

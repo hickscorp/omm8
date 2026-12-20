@@ -126,13 +126,18 @@ type M8 struct {
 	// Project holds the project view's settings (project.go).
 	Project          Project
 	projRow, projCol int // the project view's cursor
+	// Songs are the songs on the SD card by path ("/SONGS/8.m8s"); Saves
+	// counts the songs saved over.
+	Songs  map[string]bool
+	Saves  int
+	saving int // a save screen shows (project.go)
 }
 
 // New returns a virtual M8 with an empty project, for profile p.
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
 		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
-		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}}
+		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}, Songs: map[string]bool{}}
 	for r := range m.Song {
 		for t := range m.Song[r] {
 			m.Song[r][t] = empty
@@ -285,8 +290,20 @@ func (m *M8) setButtons(b wire.Buttons) {
 	} else if b&^wire.Edit != 0 {
 		m.editOnly = false
 	}
+	if m.saving != saveNone {
+		switch {
+		case was == wire.Edit && b == 0 && m.editOnly:
+			m.saveTap()
+		case down == wire.Option:
+			m.saving = saveNone
+		}
+		m.editOnly = b == wire.Edit && was == 0
+		return
+	}
 	if was == wire.Edit && b == 0 && m.editOnly {
-		m.editTap()
+		if !m.saveTap() {
+			m.editTap()
+		}
 		return
 	}
 	dir := down & (wire.Up | wire.Down | wire.Left | wire.Right)
@@ -647,6 +664,10 @@ func (m *M8) screen() [][]cell {
 		put(15, 9, "RANDOM      QWERTY>", white, black)
 		curRow, curCol, curW = 9+m.charR, 9+2*m.charC, 1
 	}
+	if m.saving != saveNone {
+		kind = "saving"
+		curRow, curCol, curW = m.drawSave(put)
+	}
 	switch kind {
 	case "song":
 		title = "SONG"
@@ -712,6 +733,9 @@ func (m *M8) screen() [][]cell {
 	// The track display: the note of each playing track (its chain.s first
 	// step), or a preview.
 	td := lay.TrackDisplay
+	if m.saving == saveAsking { // a prompt hides the track display
+		td.LastRow = td.FirstRow - 1
+	}
 	for t := 1; t <= td.LastRow-td.FirstRow+1; t++ {
 		note := "---"
 		if n, ok := m.Preview[t]; ok {

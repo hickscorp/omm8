@@ -76,6 +76,8 @@ type Layout struct {
 
 	// Prompt is how a confirmation prompt shows.
 	Prompt Prompt
+	// Save is how PROJECT > SAVE shows.
+	Save Save
 	// Picker is the effect command picker, shown while EDIT is held on an
 	// effect command.
 	Picker Picker
@@ -140,6 +142,14 @@ type Area struct {
 // holds CANCEL, and a question ending with '?'.
 type Prompt struct {
 	OK, Cancel string
+}
+
+// Save is PROJECT > SAVE: a directory browser titled Title, whose first
+// item is Here followed by the directory, and the question Overwrite when
+// a song of the project's name is there already. Songs are saved as the
+// name plus Ext.
+type Save struct {
+	Title, Here, Overwrite, Ext string
 }
 
 // Picker is a list of sections, each a title line starting with
@@ -308,6 +318,7 @@ var firmware6 = Firmware{
 		},
 		Blocks: []string{"inst. mods"},
 		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
+		Save:   Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
 		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		// Model:02, firmware 6.6.5 (md/protocol-notes.md).
 		// Seen on 6.6.5: a full grid (the third row ends with a space).

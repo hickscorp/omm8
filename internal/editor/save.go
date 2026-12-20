@@ -1,0 +1,99 @@
+package editor
+
+import (
+	"strings"
+	"time"
+
+	"omm8/internal/view"
+	"omm8/internal/wire"
+)
+
+// Saved is what Save did: the song's path on the SD card, and whether a
+// song was there already and saved over.
+type Saved struct {
+	Path      string `json:"path"`
+	Overwrote bool   `json:"overwrote"`
+}
+
+// Save is PROJECT > SAVE under the project's NAME, into dir ("/SONGS"),
+// the directory the M8's save browser offers first. A song of that name
+// there already is saved over only with overwrite: otherwise the M8's
+// question is cancelled and nothing is saved.
+func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
+	sv := e.layout().Save
+	if sv.Title == "" {
+		return Saved{}, errorf("this M8's profile doesn't say how saving shows")
+	}
+	if _, err := e.gotoProjectItem("PROJECT", "SAVE"); err != nil {
+		return Saved{}, err
+	}
+	name := strings.TrimSpace(nameText(e.params()["NAME"].Value))
+	if name == "" {
+		return Saved{}, errorf("the project has no NAME to save under: set one with m8_project")
+	}
+	shows := func(text string) func(view.View) bool {
+		return func(view.View) bool { return strings.Contains(strings.Join(e.lines(), "\n"), text) }
+	}
+	// Two EDITs in a row would be a double tap.
+	edit := func() error {
+		if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
+			return err
+		}
+		err := e.pressUnchecked(wire.Edit)
+		e.lastEditAny, e.lastEditTap = time.Now(), time.Now()
+		return err
+	}
+	cancel := func() { _ = e.pressUnchecked(wire.Option) }
+	if err := edit(); err != nil {
+		return Saved{}, err
+	}
+	v := e.waitFor(shows(sv.Title), 2*time.Second)
+	if !shows(sv.Title)(v) {
+		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
+	}
+	here := ""
+	if v.CursorText != nil {
+		here = strings.TrimSpace(*v.CursorText)
+	}
+	offered, ok := strings.CutPrefix(here, sv.Here)
+	if !ok {
+		cancel()
+		return Saved{}, errorf("the save browser's cursor is on %s, not on %s: nothing saved", quote(here), quote(sv.Here+dir))
+	}
+	if !strings.EqualFold(strings.TrimRight(offered, "/"), strings.TrimRight(dir, "/")) {
+		cancel()
+		return Saved{}, errorf("the M8 offers to save to %s, not %s: nothing saved (choose the directory on the M8 once, "+
+			"or save to %s)", offered, dir, offered)
+	}
+	saved := Saved{Path: strings.TrimRight(offered, "/") + "/" + name + sv.Ext}
+	if err := edit(); err != nil {
+		return saved, err
+	}
+	// The M8 asks before saving over a song, or saves and goes back to the
+	// project view.
+	v = e.waitFor(func(w view.View) bool { return w.Prompt != nil || w.Kind == "project" }, 10*time.Second)
+	if v.Prompt != nil {
+		if !strings.Contains(*v.Prompt, sv.Overwrite) {
+			cancel()
+			return saved, errorf("the M8 asked %q: answered CANCEL, nothing saved", *v.Prompt)
+		}
+		if !overwrite {
+			cancel()
+			return saved, errorf("%s is on the SD card already: nothing saved. Save under another NAME, or pass "+
+				"overwrite: true if the user asked to replace it", saved.Path)
+		}
+		if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
+			cancel()
+			return saved, errorf("expected %s selected on %q: answered CANCEL, nothing saved", e.layout().Prompt.OK, *v.Prompt)
+		}
+		if err := edit(); err != nil {
+			return saved, err
+		}
+		saved.Overwrote = true
+		v = e.waitFor(func(w view.View) bool { return w.Prompt == nil && w.Kind == "project" }, 10*time.Second)
+	}
+	if v.Kind != "project" {
+		return saved, errorf("after saving, the M8 shows %s, not the project view: check the SD card", v.Summary())
+	}
+	return saved, nil
+}

@@ -28,10 +28,55 @@ type Project struct {
 var projectCells = [][]string{
 	{"tempo", "tempo_fraction", "tap"}, {"transpose"}, {"groove"}, {"scale"}, {"quantize"},
 	{"name", "name", "name", "name", "name", "name", "name", "name", "name", "name", "name", "name"},
+	{"load", "save", "new"},
 }
 
 // projectRows are the screen rows of projectCells.
-var projectRows = []int{5, 6, 7, 8, 9, 13}
+var projectRows = []int{5, 6, 7, 8, 9, 13, 14}
+
+// The save screens: SAVE opens a directory browser on the songs'
+// directory, whose first item saves there under the project's name; a
+// song of that name already there is overwritten only after OK on a
+// prompt. OPTION leaves either (Model:02, firmware 6.6.5).
+const (
+	saveNone = iota
+	saveBrowsing
+	saveAsking
+)
+
+// songName is the project's name as a file name.
+func (m *M8) songName() string {
+	var b []byte
+	for _, c := range m.Project.Name {
+		if c != 0 {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// saveTap is a lone EDIT on the project view or its save screens. It
+// tells whether it took it.
+func (m *M8) saveTap() bool {
+	switch {
+	case m.saving == saveBrowsing:
+		path := "/SONGS/" + m.songName() + ".m8s"
+		if m.Songs[path] {
+			m.saving = saveAsking
+			return true
+		}
+		m.Songs[path], m.saving = true, saveNone
+		return true
+	case m.saving == saveAsking:
+		m.Saves++
+		m.saving = saveNone
+		return true
+	case m.kind == "project" && projectCells[m.projRow][m.projCol] == "save":
+		m.saving = saveBrowsing
+		return true
+	}
+	return false
+}
 
 // nameRow is the NAME row in projectCells.
 const nameRow = 5
@@ -175,7 +220,11 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 		label string
 		cells []string
 		after string
-	}{"NAME", strings.Split(string(name), ""), ""})
+	}{"NAME", strings.Split(string(name), ""), ""}, struct {
+		label string
+		cells []string
+		after string
+	}{"PROJECT", []string{"LOAD", " SAVE", " NEW"}, ""})
 	for i, r := range rows {
 		row := projectRows[i]
 		// The cursor's row is all in one colour, labels included; the
@@ -191,6 +240,9 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 				col++
 			}
 			text, at := c, col
+			if c[0] == ' ' && len(c) > 1 { // a button after a space
+				text, at = c[1:], col+1
+			}
 			if c[0] == '.' { // the point is not part of the cursor
 				put(row, col, ".", vc, black)
 				text, at = c[1:], col+1
@@ -206,4 +258,18 @@ func (m *M8) drawProject(put func(r, c int, s string, fg, bg wire.Color)) (curRo
 		}
 	}
 	return curRow, curCol, curW
+}
+
+// drawSave draws the save screens, and returns the cursor.
+func (m *M8) drawSave(put func(r, c int, s string, fg, bg wire.Color)) (curRow, curCol, curW int) {
+	if m.saving == saveAsking {
+		put(10, 2, "OVERWRITE EXISTING SONG?", accent, black)
+		put(12, 2, "OK CANCEL", white, black)
+		return 12, 2, 2
+	}
+	put(3, 1, "SELECT SAVE DIRECTORY", accent, black)
+	for i, l := range []string{"SAVE TO /SONGS", "/..", "/DEMOS", "(CREATE DIRECTORY)"} {
+		put(5+i, 1, l, white, black)
+	}
+	return 5, 1, len("SAVE TO /SONGS")
 }

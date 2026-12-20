@@ -508,6 +508,35 @@ them ("TEMPO": "092.50", "SCALE": "01C MAJOR", "NAME": "LOFI90------":
 			})
 		})
 
+	type saveIn struct {
+		Name      *string `json:"name,omitempty" jsonschema:"The NAME to save under (typed first, see m8_project); default the project's NAME"`
+		Directory *string `json:"directory,omitempty" jsonschema:"Default /SONGS"`
+		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it"`
+		Force     bool    `json:"force,omitempty"`
+	}
+	tool(ts, "m8_save", `Save the song to the M8's SD card (PROJECT > SAVE), under the project's
+NAME, or under `+"`name`"+`, typed into NAME first. Only when the user asked
+to save. It saves into `+"`directory`"+` (default /SONGS), which must be the
+directory the M8's save browser offers. A song of that name there already
+is not replaced unless `+"`overwrite`"+` is true: the M8's question is
+answered CANCEL and the call fails, saving nothing. Returns 'ok' and
+{"path": "/SONGS/LOFI90.m8s", "overwrote": false}, with the receipt of
+NAME when it changed.`,
+		func(ctx context.Context, in saveIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				if in.Name != nil {
+					if _, err := ed.SetProject(map[string]string{"NAME": *in.Name}); err != nil {
+						return nil, err
+					}
+				}
+				saved, err := ed.Save(or(in.Directory, "/SONGS"), in.Overwrite)
+				if err != nil {
+					return nil, err
+				}
+				return saved, nil
+			})
+		})
+
 	type setSongIn struct {
 		Cells []SongCell `json:"cells"`
 		Force bool       `json:"force,omitempty"`

@@ -106,7 +106,7 @@ Features the jams asked for:
 - **Type instrument names.** `m8_project` types the project's NAME with the character picker (`setName`); `m8_instrument` still refuses an instrument's NAME (`TextParams` in the profile).
 - **Read the MIDI mappings back** from PROJECT > MIDI MAPPINGS when omm8 connects, so it knows the song's mappings after a restart without mapping again. Record that screen first: its layout is not known.
 - **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). `m8_batch` now runs a timed series of tool calls in the background; a skill of repeatable live moves (sweeps, melody variations put back afterwards) built on it is still to write.
-- **Composite tools** that do the clicking around in one call, such as saving the song under a new name, would spare agents a batch of checked presses.
+- **Composite tools** that do the clicking around in one call, as `m8_save` does for saving under a new name, would spare agents a batch of checked presses. Loading a song and saving to another directory than the one the save browser offers are still `m8_press` work.
 
 For developing omm8:
 
