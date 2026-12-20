@@ -362,7 +362,11 @@ func (e *Editor) cycleTo(label, target string) (view.View, error) {
 	if err != nil || found {
 		return v, err
 	}
-	err = errorf("%s never showed %q; saw %s", label, target, strings.Join(seen, ", "))
+	listed := slices.Clone(seen)
+	if !slices.ContainsFunc(listed, func(s string) bool { return !numberedName.MatchString(s) }) {
+		slices.Sort(listed) // numbered names, in the order of their list
+	}
+	err = errorf("%s never showed %q; saw %s", label, target, strings.Join(listed, ", "))
 	if len(seen) > 0 {
 		was := seen[0]
 		if v, _, found, berr := e.cycle(label, "putting back "+was, func(text string) bool { return text == was }); berr != nil || !found {
@@ -375,18 +379,23 @@ func (e *Editor) cycleTo(label, target string) (view.View, error) {
 // cycle steps a named value with edit+right (to the end of the list),
 // then edit+left, until match takes what it reads. A numbered value
 // ("02STEPS") is stepped left first, all the way to 00 if need be: its
-// list's names are at its start (00CHAIN LEN, 00DEFAULT), and it can be
-// longer than the 40 steps tried otherwise. seen lists the values read, the first being the one it had. doing
-// names the step for interference messages.
+// list's names are at its start (00CHAIN LEN, 00DEFAULT), and it is then
+// stepped right up to its end, which can be far more than the 40 steps
+// tried for other values (a WAVSYNTH's SHAPE goes past 27). seen lists the
+// values read, the first being the one it had. doing names the step for
+// interference messages.
 func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.View, seen []string, found bool, err error) {
 	shown := func() string { return strings.ToUpper(e.params()[label].Value) }
 	v = e.View()
 	dirs := []string{"right", "left"}
 	steps := map[string]int{"right": 40, "left": 40}
-	if t := shown(); numberedName.MatchString(t) && !strings.HasPrefix(t, "00") {
-		dirs = []string{"left", "right"}
-		if n, ok := hex(t[:2]); ok { // all the way down to 00
-			steps["left"] = max(n+1, 40)
+	if t := shown(); numberedName.MatchString(t) {
+		steps["right"] = 256 // to the end of the list, where a step changes nothing
+		if !strings.HasPrefix(t, "00") {
+			dirs = []string{"left", "right"}
+			if n, ok := hex(t[:2]); ok { // all the way down to 00
+				steps["left"] = max(n+1, 40)
+			}
 		}
 	}
 	for _, dir := range dirs {
