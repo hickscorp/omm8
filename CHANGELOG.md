@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Looking for a phrase omm8 hasn't seen reads the chains nearest its number first: reading phrase FE of a new session took 30 s on the M8, chain FE coming last of the 24 chains on screen, and 9 s now.
 - Phrase notes are read in other spellings than the M8's: `C4`, `D#-4` and flats such as `Eb4` or `Bb-3`, in any case; receipts give them in the M8's (`D#4`). `D#-4` used to fail the write.
 - `m8_batch` with `wait_s` waits for the background batches to end, up to that many seconds, and answers how each did, with why one failed: an agent no longer has to call `m8_state` again and again to learn that a batch ended.
 - `m8_play` presses PLAY again, three times at most, when its press to restart a playing song is dropped, as presses are during playback: it failed and asked the agent to retry.

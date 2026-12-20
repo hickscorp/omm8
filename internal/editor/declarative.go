@@ -241,7 +241,7 @@ func (e *Editor) discoverPhrase(phrase int, whole bool) (chain, row int, ok bool
 			}
 		}
 	}
-	slices.Sort(chains)
+	nearFirst(chains, phrase)
 	if chain, row, ok, err = e.searchChains(chains, phrase); ok || err != nil || !whole {
 		return chain, row, ok, err
 	}
@@ -255,6 +255,7 @@ func (e *Editor) discoverPhrase(phrase int, whole bool) (chain, row int, ok bool
 				}
 			}
 		}
+		nearFirst(more, phrase)
 		chains = append(chains, more...)
 		chain, row, ok, serr = e.searchChains(more, phrase)
 		return ok || serr != nil
@@ -709,3 +710,16 @@ func (e *Editor) sendMapCC(midi CCSender, channel, cc, level int) error {
 
 // songRows is the length of an M8 song, on every model.
 const songRows = 256
+
+// nearFirst orders chains to look for phrase in: nearest its number
+// first. A chain is often made with its phrases, so their numbers are
+// close (a new project's chain FE holds phrase FE): reading the chains
+// on screen in plain order took 30 s to reach FE.
+func nearFirst(chains []int, phrase int) {
+	slices.SortFunc(chains, func(a, b int) int {
+		if d := abs(a-phrase) - abs(b-phrase); d != 0 {
+			return d
+		}
+		return a - b
+	})
+}

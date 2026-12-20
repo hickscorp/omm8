@@ -133,3 +133,15 @@ func TestParamOrder(t *testing.T) {
 		t.Errorf("paramOrder = %v, want %v", got, want)
 	}
 }
+
+func TestNearFirst(t *testing.T) {
+	chains := []int{0x01, 0x02, 0x10, 0xFE, 0x0F, 0x11}
+	nearFirst(chains, 0xFE)
+	if chains[0] != 0xFE {
+		t.Errorf("phrase FE: %X", chains)
+	}
+	nearFirst(chains, 0x10)
+	if want := []int{0x10, 0x0F, 0x11, 0x02, 0x01, 0xFE}; !slices.Equal(chains, want) {
+		t.Errorf("phrase 10: %X, want %X", chains, want)
+	}
+}
