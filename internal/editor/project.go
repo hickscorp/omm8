@@ -72,19 +72,27 @@ func parseTempo(s string) (whole, hundredths int, ok bool) {
 
 // SetProject sets project settings by their labels (TEMPO "120.50",
 // TRANSPOSE "00", GROOVE, SCALE, LIVE QUANTIZ: a hex number or a name
-// shown), each checked on screen. Labels and values are checked before the
+// shown; NAME, typed in capitals), each checked on screen. Labels and values are checked before the
 // first press, so a typo changes nothing.
-func (e *Editor) SetProject(settings map[string]string) (view.View, error) {
+func (e *Editor) SetProject(given map[string]string) (view.View, error) {
+	settings := map[string]string{}
+	for l, value := range given {
+		if slices.Contains(e.layout().TextParams, l) {
+			value = strings.ToUpper(value) // names are capitals only
+		}
+		settings[l] = value
+	}
 	labels := make([]string, 0, len(settings))
 	for l, value := range settings {
 		if !slices.Contains(e.layout().Project, l) {
 			return e.View(), errorf("the project has no setting %s; it has %s", quote(l),
 				strings.Join(e.layout().Project, ", "))
 		}
-		if slices.Contains(e.layout().TextParams, l) {
-			return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
-		}
 		switch {
+		case slices.Contains(e.layout().TextParams, l):
+			if err := e.checkName(l, value, 0); err != nil {
+				return e.View(), err
+			}
 		case l == "TEMPO":
 			if _, _, ok := parseTempo(value); !ok {
 				return e.View(), errorf("TEMPO must be beats per minute, such as \"120\" or \"92.50\"; got %s", quote(value))
@@ -110,9 +118,12 @@ func (e *Editor) SetProject(settings map[string]string) (view.View, error) {
 		}
 	}
 	for _, l := range labels {
-		if l == "TEMPO" {
+		switch {
+		case l == "TEMPO":
 			v, err = e.setTempo(settings[l])
-		} else {
+		case slices.Contains(e.layout().TextParams, l):
+			v, err = e.setName(l, settings[l])
+		default:
 			v, err = e.SetParam(l, settings[l])
 		}
 		e.wholeReceipt(l, shown[l].Value)

@@ -157,6 +157,13 @@ type Picker struct {
 type CharPicker struct {
 	Random  string
 	Layouts []string
+	// Keys are its characters, a string per row, on screen from FirstRow
+	// and FirstCol, Stride columns apart, while its bottom row shows
+	// KeysLayout. Empty: omm8 doesn't type names.
+	Keys               []string
+	KeysLayout         string
+	FirstRow, FirstCol int
+	Stride             int
 }
 
 // Navigation is how views connect.
@@ -227,6 +234,8 @@ func (f Firmware) clone() Firmware {
 	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.Nav.Reach = maps.Clone(f.Nav.Reach)
 	f.Layout.Project = slices.Clone(f.Layout.Project)
+	f.Layout.CharPicker.Layouts = slices.Clone(f.Layout.CharPicker.Layouts)
+	f.Layout.CharPicker.Keys = slices.Clone(f.Layout.CharPicker.Keys)
 	f.FX = slices.Clone(f.FX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Layout.Blocks = slices.Clone(f.Layout.Blocks)
@@ -301,7 +310,10 @@ var firmware6 = Firmware{
 		Prompt: Prompt{OK: "OK", Cancel: "CANCEL"},
 		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		// Model:02, firmware 6.6.5 (md/protocol-notes.md).
-		CharPicker: CharPicker{Random: "RANDOM", Layouts: []string{"ABC>", "QWERTY>"}},
+		// Seen on 6.6.5: a full grid (the third row ends with a space).
+		CharPicker: CharPicker{Random: "RANDOM", Layouts: []string{"ABC>", "QWERTY>"},
+			Keys:       []string{"1234567890", "QWERTYUIOP", "ASDFGHJKL ", "ZXCVBNM_-+", "!@#$%^&=()"},
+			KeysLayout: "QWERTY>", FirstRow: 9, FirstCol: 9, Stride: 2},
 		CellFormats: map[string]string{
 			"song":       `[0-9A-F]{2}|--`,
 			"phrase":     `[0-9A-F]{2}|--`,

@@ -478,11 +478,14 @@ without settings, only read them. Names:
 - TRANSPOSE: the whole song's transpose, hex 00-FF (01 is +1, FF is -1)
 - GROOVE, SCALE, LIVE QUANTIZE: a hex number ("01"), or the name the M8
   shows after it ("C MAJOR", "CHAIN LEN")
+- NAME: the song's name, which SAVE uses as its file name: up to 12
+  capitals, digits, spaces and _ - + ! @ # $ % ^ & = ( ), typed with the
+  character picker; it can't end with '-' or a space
 Each value is set exactly and checked on screen; names and values are
 checked before the first press, so a typo changes nothing. Returns 'ok',
 the receipts (cells 'project TEMPO'...) and the settings, as the M8 shows
-them ("TEMPO": "092.50", "SCALE": "01C MAJOR"). NAME is read here, and not
-set yet.`,
+them ("TEMPO": "092.50", "SCALE": "01C MAJOR", "NAME": "LOFI90------":
+'-' is an empty character).`,
 		func(ctx context.Context, in projectIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				settings := map[string]string{}

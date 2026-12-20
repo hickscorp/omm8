@@ -110,9 +110,10 @@ type M8 struct {
 	// Naming puts the cursor on a name: EDIT held shows the character
 	// picker, the arrows move in it, and letting go closes it (the name
 	// itself is not kept).
-	Naming   bool
-	charOpen bool // the character picker shows
-	charAt   int  // the character under its cursor, in charKeys
+	Naming       bool
+	charOpen     bool // the character picker shows
+	charR, charC int  // the character under its cursor, in charRows
+	lastChar     byte // the last character chosen
 
 	picking bool // the effect picker is open (EDIT held on a command)
 	pickAt  int  // the command under its cursor
@@ -270,12 +271,10 @@ func (m *M8) setButtons(b wire.Buttons) {
 			}()
 		}
 	}
-	if m.Naming {
-		m.charOpen = b&wire.Edit != 0
-		if dr, dc := step(down & (wire.Up | wire.Down | wire.Left | wire.Right)); m.charOpen {
-			m.charAt = clamp(m.charAt+dr*10+dc, 0, len(charKeys)-1)
+	if m.Naming || m.onName() {
+		if m.typeName(b, was, down) || m.Naming {
+			return
 		}
-		return
 	}
 	if m.picking {
 		m.pick(b, was, down)
@@ -328,8 +327,8 @@ func step(dir wire.Buttons) (dr, dc int) {
 	return 0, 0
 }
 
-// charKeys are the character picker's keys, ten to a row.
-const charKeys = "1234567890QWERTYUIOPASDFGHJKL-ZXCVBNM_."
+// charRows are the character picker's keys (Model:02, firmware 6.6.5).
+var charRows = []string{"1234567890", "QWERTYUIOP", "ASDFGHJKL ", "ZXCVBNM_-+", "!@#$%^&=()"}
 
 // clamp keeps n between lo and hi.
 func clamp(n, lo, hi int) int { return max(lo, min(hi, n)) }
@@ -530,6 +529,10 @@ func (m *M8) unused(col string) int {
 
 // clear is edit+option: it deletes a value (a note becomes OFF first).
 func (m *M8) clear() {
+	if m.onName() {
+		m.deleteChar()
+		return
+	}
 	p, col := m.at()
 	if p == nil {
 		return
@@ -636,11 +639,13 @@ func (m *M8) screen() [][]cell {
 	if m.charOpen {
 		// No title: the keys, and RANDOM with the layout switch below them.
 		kind = "charpicker"
-		for i := range len(charKeys) {
-			put(9+2*(i/10), 4+2*(i%10), charKeys[i:i+1], white, black)
+		for r, keys := range charRows {
+			for c := range len(keys) {
+				put(9+r, 9+2*c, keys[c:c+1], white, black)
+			}
 		}
-		put(17, 4, "RANDOM      QWERTY>", white, black)
-		curRow, curCol, curW = 9+2*(m.charAt/10), 4+2*(m.charAt%10), 1
+		put(15, 9, "RANDOM      QWERTY>", white, black)
+		curRow, curCol, curW = 9+m.charR, 9+2*m.charC, 1
 	}
 	switch kind {
 	case "song":

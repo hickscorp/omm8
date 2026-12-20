@@ -157,7 +157,14 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 			// is told by the value right after it.
 			labelGoesOn := cur != nil && cur.start < 0 && t.col-end == 1 && !hexish(t.text) &&
 				labelRe.MatchString(text) && (isLabel || closeNext && hexish(nxt.text))
+			// A name (NAME) is free text: everything after its label on its
+			// row is its value, its spaces kept ("OMM8 TEST---").
+			inText := cur != nil && cur.labelRow == rt.r && slices.Contains(lay.TextParams, cur.label)
 			switch {
+			case inText && cur.start < 0:
+				cur.start, cur.value = t.col, text
+			case inText:
+				cur.value += strings.Repeat(" ", t.col-end) + text
 			case labelGoesOn:
 				cur.label += " " + text
 			case isLabel:

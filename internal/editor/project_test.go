@@ -48,7 +48,7 @@ func TestSetProjectRefuses(t *testing.T) {
 		{map[string]string{"TEMPO": "fast"}, "TEMPO must be"},
 		{map[string]string{"SWING": "10"}, "no setting"},
 		{map[string]string{"TRANSPOSE": "-1"}, "hex 00-FF"},
-		{map[string]string{"NAME": "SONG"}, "text"},
+		{map[string]string{"NAME": "A/B"}, "can't type"},
 	} {
 		_, err := ed.SetProject(c.settings)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -91,4 +91,36 @@ func TestTempoTwice(t *testing.T) {
 			t.Errorf("tempo %d", m.Project.Tempo)
 		}
 	})
+}
+
+// NAME is typed with the character picker: the characters that differ,
+// then the old name's end is deleted.
+func TestSetProjectName(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { copy(m.Project.Name[:], "8") })
+	ed := r.editor()
+	// From "8", as on the M8: after the first letter, the cursor is on an
+	// empty character.
+	for _, name := range []string{"omm8 test-12", "lo fi-9"} {
+		if _, err := ed.SetProject(map[string]string{"NAME": name}); err != nil {
+			r.fail(t, ed, err)
+		}
+	}
+	var name string
+	r.m8.Do(func(m *vm8.M8) { name = strings.TrimRight(string(m.Project.Name[:]), "\x00") })
+	if name != "LO FI-9" {
+		t.Fatalf("name %q\n%s", name, r.m8.Text())
+	}
+	settings, err := ed.ReadProject()
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if settings["NAME"] != "LO FI-9-----" {
+		t.Fatalf("read %q", settings["NAME"])
+	}
+	for _, bad := range []string{"TOO LONG A NAME", "NAME-", "a/b"} {
+		if _, err := ed.SetProject(map[string]string{"NAME": bad}); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
 }

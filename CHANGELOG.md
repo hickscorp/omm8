@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_project` types the project's `NAME` (which SAVE uses as the file name) with the character picker, and deletes what is left of the old name. A name on a parameter view is read as free text, its spaces included: `OMM8 TEST` was read as a label `OMM8`.
 - A named value with a number (`02STEPS`, `05TRIANGLE`) is looked for down its list first, as far as 00 if need be, where such lists keep their names: `m8_project` with `"LIVE QUANTIZE": "CHAIN LEN"` from `02STEPS` used to go up 40 steps, give up, and fail.
 - `m8_project` sets the project's tempo (hundredths included), transpose, groove, scale and live quantize by name, with receipts, and reads them with the project's name. omm8 now follows the project view, so the player's tempo changes show in `m8_state`. On the project view, TEMPO's tap button is no longer read as part of its value, and a two-word label is read in full on the cursor's row too.
 - Labels of two words on the project view are read in full: `LIVE QUANTIZ`, `CLEAR UNUSED`, `INST. POOL` and `TIME STATS` were named after their last word (`QUANTIZ`...), in `m8_state`'s cursor column too.
