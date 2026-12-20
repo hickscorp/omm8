@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_clone` copies a chain (with its phrases, `deep`) or a phrase into a new number with the M8's own clone, in place: a variation of a section is a clone and the cells that differ, instead of every cell typed again. It takes 0.3 s.
 - Writes are faster, above all while the song plays: `m8_play` took 2.5 s (7 s as the first write of a session) and takes 1 s. The first write after omm8 connects watches the M8 for 1 s for the player, not 4 s, and the end of a write records the screen once, waiting at most 0.3 s for it to be still: during playback it never is, and two waits of 1 s each ended every write.
 - The blank screen the M8 shows for a moment between two views no longer makes omm8 forget what it has seen. It was taken for a view omm8 doesn't know, after which every song cell, chain and phrase it had read counted as possibly changed: a phrase repeated in one chain could be refused as shared, and omm8 read again what it had just seen.
 - `m8_set_chain` takes a range of rows (`"row": "0-B"`): every row of it gets the same phrase and transpose. A 12-bar chain of one phrase was 12 rows.

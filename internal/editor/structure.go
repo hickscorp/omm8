@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"omm8/internal/model"
+	"omm8/internal/safety"
 	"omm8/internal/view"
+	"omm8/internal/wire"
 )
 
 // isHexCell tells whether a cell text holds a hex number (not "--").
@@ -569,4 +571,63 @@ func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
 		}
 	}
 	return "; in " + strings.Join(parts, "; "), len(keys) >= 2 && len(parts) == 1
+}
+
+// Clone copies the chain or phrase in the cell under the cursor into a new
+// number, with the M8's clone, and puts the new number in the cell: a chain
+// in the song view (deep: its phrases are cloned too), a phrase in a chain.
+// It returns the new number. A press dropped (the cell unchanged) is tried
+// again, twice at most.
+func (e *Editor) Clone(deep bool) (view.View, int, error) {
+	v := e.View()
+	key, ok := cellKey(v)
+	switch {
+	case !ok || !(key.Kind == model.Song || key.Kind == model.Chain && key.Column == "phrase"):
+		return v, 0, errorf("nothing to clone under the cursor (%s): a chain in the song view or a phrase in a chain", v.Summary())
+	case deep && key.Kind != model.Song:
+		return v, 0, errorf("deep clones a chain and its phrases: only in the song view")
+	case !isHexCell(v.CursorText):
+		return v, 0, errorf("%s is empty: nothing to clone", key.Name())
+	}
+	before := cursorValue(v)
+	was, _ := hex(before)
+	edits := 1
+	if deep {
+		edits = 2
+	}
+	if err := safety.CheckConn(e.ctx, e.conn, wire.Shift|wire.Edit, 1, &e.prof.Firmware); err != nil {
+		return v, 0, &Error{err.Error()}
+	}
+	if e.model != nil {
+		e.model.Expect(key)
+	}
+	cell := v.Position()
+	e.Log = append(e.Log, fmt.Sprintf("clone (shift held: option, edit*%d)", edits))
+	w := v
+	for try := 0; try < 3; try++ {
+		if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
+			return w, 0, err
+		}
+		if err := e.conn.Clone(e.ctx, edits); err != nil {
+			return w, 0, err
+		}
+		e.lastEditAny = time.Now()
+		w = e.waitFor(func(w view.View) bool { return w.Position() != cell || cursorValue(w) != before }, e.waits().LateCell)
+		if w.Position() != cell {
+			return w, 0, leftCell(key, "cloning it", w)
+		}
+		if cursorValue(w) != before {
+			break
+		}
+	}
+	after := cursorValue(w)
+	now, ok := hex(after)
+	if !ok || now == was {
+		return w, 0, errorf("%s still shows %s after three clones: the M8 has no free number left?", key.Name(), quote(after))
+	}
+	if e.model != nil {
+		e.model.Wrote(key, after)
+	}
+	e.receiptFor(key, before).After = after
+	return w, now, nil
 }

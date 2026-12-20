@@ -92,3 +92,59 @@ func (m *M8) scroll() {
 		m.songTop = m.songRow - m.lay.GridRows + 1
 	}
 }
+
+// cloneKey handles the clone: SHIFT held, OPTION tapped, then EDIT tapped.
+// On a chain in the song view the first EDIT clones the chain into an
+// unused number, the second its phrases too (deep clone); on a phrase in a
+// chain, EDIT clones the phrase. It tells whether it took the chord.
+func (m *M8) cloneKey(b, down wire.Buttons) bool {
+	switch {
+	case b&wire.Shift == 0:
+		m.cloneArmed, m.cloneTaps = false, 0
+		return false
+	case b == wire.Shift|wire.Option && down&wire.Option != 0:
+		m.cloneArmed, m.cloneTaps = true, 0
+		return false // it starts a selection too
+	case !m.cloneArmed || b != wire.Shift|wire.Edit || down&wire.Edit == 0:
+		return false
+	}
+	m.sel = nil
+	m.cloneTaps++
+	switch {
+	case m.kind == "song" && m.cloneTaps == 1:
+		if c := m.Song[m.songRow][m.songTrack]; c != empty {
+			if n := m.unused("song"); n != empty {
+				m.Chains[n] = m.Chains[c]
+				m.Song[m.songRow][m.songTrack] = n
+			}
+		}
+	case m.kind == "song" && m.cloneTaps == 2:
+		c := m.Song[m.songRow][m.songTrack]
+		if c == empty {
+			break
+		}
+		copies := map[int]int{}
+		for r, row := range m.Chains[c] {
+			if row.Phrase == empty {
+				continue
+			}
+			n, ok := copies[row.Phrase]
+			if !ok {
+				if n = m.unused("phrase"); n == empty {
+					return true
+				}
+				m.Phrases[n] = m.Phrases[row.Phrase]
+				copies[row.Phrase] = n
+			}
+			m.Chains[c][r].Phrase = n
+		}
+	case m.kind == "chain" && m.chainCol == 0 && m.cloneTaps == 1:
+		if p := m.Chains[m.chain][m.chainRow].Phrase; p != empty {
+			if n := m.unused("phrase"); n != empty {
+				m.Phrases[n] = m.Phrases[p]
+				m.Chains[m.chain][m.chainRow].Phrase = n
+			}
+		}
+	}
+	return true
+}

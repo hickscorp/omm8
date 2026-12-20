@@ -144,6 +144,10 @@ type M8 struct {
 	// (select.go); it outlives a session, as on the M8.
 	Clip [][]int
 	sel  *selection // a song selection under way
+	// cloneArmed: SHIFT has stayed down since SHIFT+OPTION; SHIFT+EDIT then
+	// clones (cloneTaps counts the EDIT taps of the gesture).
+	cloneArmed bool
+	cloneTaps  int
 }
 
 // New returns a virtual M8 with an empty project, for profile p.
@@ -340,6 +344,9 @@ func (m *M8) setButtons(b wire.Buttons) {
 		if !m.saveTap() {
 			m.editTap()
 		}
+		return
+	}
+	if m.cloneKey(b, down) {
 		return
 	}
 	if m.selectKey(b, down) {

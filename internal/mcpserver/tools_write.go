@@ -398,6 +398,61 @@ allow_shared, since the change applies to every use.`,
 			}))
 		})
 
+	type cloneIn struct {
+		SongRow     string  `json:"song_row" jsonschema:"Song row 00-FF (hex) of the chain"`
+		Track       int     `json:"track" jsonschema:"Track 1-8"`
+		ChainRow    *string `json:"chain_row,omitempty" jsonschema:"Chain row 0-F (hex): clone the phrase on it instead of the chain"`
+		Deep        bool    `json:"deep,omitempty" jsonschema:"Clone the chain's phrases too, each into a new number"`
+		AllowShared bool    `json:"allow_shared,omitempty" jsonschema:"Clone a phrase in a chain used in several song cells (the new number shows in every use)"`
+		Force       bool    `json:"force,omitempty"`
+	}
+	tool(ts, "m8_clone", `Copy the chain in a song cell, or the phrase on a row of that chain
+(chain_row), into a new unused number, with the M8's own clone, and put
+the new number in its place: a variation then needs only the cells that
+differ (m8_set_chain, m8_set_phrase on the new number). deep=true clones
+the chain's phrases too. Answers the new number. Not idempotent: each
+call clones again. To copy into another place, put the original there
+first (m8_set_song, m8_set_chain), then clone it there.`,
+		func(ctx context.Context, in cloneIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				row, track := must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track))
+				if in.ChainRow == nil {
+					v, err := ed.OpenSongCell(row, track, false)
+					if err != nil {
+						return nil, err
+					}
+					if v.CursorText == nil || strings.Trim(*v.CursorText, "- ") == "" {
+						return nil, fmt.Errorf("song row %02X track %d is empty: nothing to clone", row, track)
+					}
+					_, n, err := ed.Clone(in.Deep)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]string{"chain": fmt.Sprintf("%02X", n)}, nil
+				}
+				if in.Deep {
+					return nil, fmt.Errorf("deep clones a chain: leave out chain_row")
+				}
+				chainRow := must(rowArg(*in.ChainRow, "chain_row"))
+				v, err := ed.OpenExisting(row, track, nil)
+				if err != nil {
+					return nil, err
+				}
+				if v.Shared && !in.AllowShared {
+					return nil, fmt.Errorf("chain %02X is used elsewhere in the song (title mark %s): the clone's number would show in every use; "+
+						"clone the chain first, or allow_shared=true", *v.Number, quote(v.Marks))
+				}
+				if _, err = ed.MoveCursor(&chainRow, "phrase"); err != nil {
+					return nil, err
+				}
+				_, n, err := ed.Clone(false)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]string{"phrase": fmt.Sprintf("%02X", n)}, nil
+			}))
+		})
+
 	type setPhraseIn struct {
 		Phrase      string       `json:"phrase" jsonschema:"Phrase number (hex)"`
 		Steps       []PhraseStep `json:"steps"`

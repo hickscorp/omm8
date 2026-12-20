@@ -76,7 +76,7 @@ func TestTools(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := "m8_batch m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
+	want := "m8_batch m8_clone m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
 		"m8_read m8_redraw m8_save m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
@@ -430,5 +430,34 @@ func TestChainRowRange(t *testing.T) {
 	out = call(t, cs, "m8_set_chain", map[string]any{"chain": "05", "rows": []map[string]any{{"row": "3-1", "phrase": "22"}}})
 	if !strings.Contains(out, "runs backwards") {
 		t.Fatalf("backwards range: %s", out)
+	}
+}
+
+// m8_clone copies a chain, deep with its phrases, or a phrase, into a new
+// number in place (bug 44).
+func TestClone(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Chains[0][1].Phrase, m.Phrases[0][0].Note = 0, 0, 0, 48
+		m.Chains[0][1].Transpose = 5
+	})
+	out := call(t, cs, "m8_clone", map[string]any{"song_row": "00", "track": 1})
+	if !strings.Contains(out, `"chain": "01"`) || m8.Song[0][0] != 1 || m8.Chains[1] != m8.Chains[0] {
+		t.Fatalf("clone chain: %s\n%s", out, m8.Text())
+	}
+	out = call(t, cs, "m8_clone", map[string]any{"song_row": "00", "track": 1, "deep": true})
+	c := m8.Song[0][0]
+	if !strings.HasPrefix(out, "ok") || c != 2 || m8.Chains[2][0].Phrase != 1 || m8.Chains[2][1].Phrase != 1 ||
+		m8.Chains[2][1].Transpose != 5 || m8.Phrases[1][0].Note != 48 {
+		t.Fatalf("deep clone: %s\nchain %X %+v", out, c, m8.Chains[c][:2])
+	}
+	out = call(t, cs, "m8_clone", map[string]any{"song_row": "00", "track": 1, "chain_row": "1"})
+	if !strings.Contains(out, `"phrase": "02"`) || m8.Chains[2][1].Phrase != 2 || m8.Chains[2][0].Phrase != 1 ||
+		m8.Phrases[2][0].Note != 48 {
+		t.Fatalf("clone phrase: %s\n%+v", out, m8.Chains[2][:2])
+	}
+	if !strings.Contains(out, `"cell":"chain 02 row 1 phrase","before":"01","after":"02"`) {
+		t.Fatalf("receipt: %s", out)
 	}
 }

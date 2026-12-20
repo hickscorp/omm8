@@ -207,3 +207,19 @@ func (c *Conn) Held() wire.Buttons {
 	defer c.mu.Unlock()
 	return c.held
 }
+
+// Clone is the M8's clone: SHIFT held, OPTION tapped and let go, then EDIT
+// tapped edits times, SHIFT let go last. On a chain in the song view, a
+// phrase in a chain or an instrument in a phrase it copies the item into a
+// new number and puts that in the cell; two EDIT taps on a chain also clone
+// its phrases ("deep clone"). The manual's "[SHIFT]+[OPTION, then EDIT]":
+// holding OPTION too while EDIT is tapped only opens a selection.
+func (c *Conn) Clone(ctx context.Context, edits int) error {
+	hold, gap := c.timing()
+	steps := []pressStep{{wire.Shift, gap}, {wire.Shift | wire.Option, hold}, {wire.Shift, gap}}
+	for range edits {
+		steps = append(steps, pressStep{wire.Shift | wire.Edit, hold}, pressStep{wire.Shift, gap})
+	}
+	steps = append(steps, pressStep{0, gap})
+	return c.run(ctx, steps, 0)
+}
