@@ -345,7 +345,7 @@ func cellKey(v view.View) (model.Key, bool) {
 		if _, err := fmt.Sscanf(col, "track%d", &t); err == nil {
 			return model.SongKey(*v.CursorRow, t), true
 		}
-	case "chain", "phrase", "table":
+	case "chain", "phrase", "table", "groove":
 		if v.Number != nil {
 			return model.GridKey(v.Kind, *v.Number, *v.CursorRow, col), true
 		}

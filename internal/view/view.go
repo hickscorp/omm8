@@ -207,6 +207,8 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Phrase)
 	case "table":
 		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Table)
+	case "groove":
+		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Groove)
 	default:
 		// A cursor on a blank (a space in a name) has no text: on a known
 		// parameter view a lone highlight is still the cursor.

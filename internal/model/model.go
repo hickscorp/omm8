@@ -41,6 +41,7 @@ const (
 	Chain      = "chain"
 	Phrase     = "phrase"
 	Table      = "table"
+	Groove     = "groove"
 	Mods       = "inst. mods"
 	Instrument = "instrument"
 	Mixer      = "mixer"
@@ -224,7 +225,7 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
 	}
 	m.columns = map[string][]string{}
-	for kind, g := range map[string]profile.Grid{Chain: lay.Chain, Phrase: lay.Phrase, Table: lay.Table} {
+	for kind, g := range map[string]profile.Grid{Chain: lay.Chain, Phrase: lay.Phrase, Table: lay.Table, Groove: lay.Groove} {
 		for _, c := range g.Columns {
 			m.columns[kind] = append(m.columns[kind], c.Name)
 		}

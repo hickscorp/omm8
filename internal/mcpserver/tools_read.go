@@ -20,8 +20,8 @@ import (
 
 // readIn is m8_read's input.
 type readIn struct {
-	What     string  `json:"what" jsonschema:"song, chain, phrase, table or instrument"`
-	Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table or instrument number (hex)"`
+	What     string  `json:"what" jsonschema:"song, chain, phrase, table, groove or instrument"`
+	Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table, groove or instrument number (hex)"`
 	FirstRow *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
 	Rows     *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
 	SongRow  *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
@@ -35,7 +35,7 @@ type readIn struct {
 // addReadTools adds m8_read, m8_state and m8_docs.
 func (s *Server) addReadTools(ts toolset) {
 	tool(ts, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
-+rows: {row: {track: chain}}), 'chain', 'phrase', 'table' (non-empty rows)
++rows: {row: {track: chain}}), 'chain', 'phrase', 'table', 'groove' (non-empty rows)
 or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). A chain or phrase
 can be named by its place instead: song_row + track (+ chain_row for a
 phrase) reads the one played there, and its number comes back in the
@@ -105,7 +105,7 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 	if in.SongRow != nil || in.Track != nil || in.ChainRow != nil {
 		return s.readAt(ctx, what, in)
 	}
-	grid := what == "chain" || what == "phrase" || what == "table"
+	grid := what == "chain" || what == "phrase" || what == "table" || what == "groove"
 	if (grid || what == "instrument") && in.Number == nil {
 		return failed("a number is needed (or, for a chain or phrase, song_row and track)"), nil
 	}

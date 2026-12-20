@@ -453,6 +453,30 @@ first (m8_set_song, m8_set_chain), then clone it there.`,
 			}))
 		})
 
+	type grooveIn struct {
+		Number string   `json:"number" jsonschema:"Groove 00-FF (hex)"`
+		Ticks  []string `json:"ticks" jsonschema:"Ticks per step (hex), 1 to 16 steps, such as [\"08\",\"04\"] for a swing; 00 skips a step"`
+		Force  bool     `json:"force,omitempty"`
+	}
+	tool(ts, "m8_groove", `Make groove `+"`number`"+` exactly `+"`ticks`"+`: ticks per step, one per
+row, and the rows after them emptied (the groove loops there). The
+default grooves are 06 06: 6 ticks a step, 24 per beat; ["08","04"] is a
+swing at the same tempo. Idempotent. The groove view opens from a phrase,
+so the song needs one. Rows are written one by one, so a groove in use
+plays the half-written groove for a moment: to change the groove of a
+playing song without a stumble, write an unused groove number, then
+switch to it with m8_project GROOVE (it applies at once).`,
+		func(ctx context.Context, in grooveIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				ticks := make([]int, len(in.Ticks))
+				for i, t := range in.Ticks {
+					ticks[i] = must(hexArg(t, fmt.Sprintf("ticks[%d]", i)))
+				}
+				_, err := ed.SetGroove(must(hexArg(in.Number, "number")), ticks)
+				return nil, err
+			}))
+		})
+
 	type setPhraseIn struct {
 		Phrase      string       `json:"phrase" jsonschema:"Phrase number (hex)"`
 		Steps       []PhraseStep `json:"steps"`

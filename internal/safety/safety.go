@@ -34,7 +34,7 @@ func (e *Error) Error() string { return e.Reason }
 
 // gridKinds are the views where edit+option deletes a value and a double
 // tap creates a chain or phrase.
-var gridKinds = []string{"song", "live", "chain", "phrase", "table"}
+var gridKinds = []string{"song", "live", "chain", "phrase", "table", "groove"}
 
 // Known tells whether omm8 knows what EDIT does on a view of this kind: a
 // view the layout has a title for, the live view, or a picker. File

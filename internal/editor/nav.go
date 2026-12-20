@@ -242,6 +242,8 @@ func (e *Editor) columns(kind string) []string {
 		return columnNames(lay.Phrase.Columns)
 	case "table":
 		return columnNames(lay.Table.Columns)
+	case "groove":
+		return columnNames(lay.Groove.Columns)
 	}
 	return nil
 }
@@ -339,6 +341,13 @@ func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
 	if v, err = e.GotoView(kind); err != nil {
 		return v, err
 	}
+	return e.stepTo(v, kind, number)
+}
+
+// stepTo steps the numbered view v shows (an instrument, a table, a groove)
+// to number, with the profile's step chords (by one, or by 16).
+func (e *Editor) stepTo(v view.View, kind string, number int) (view.View, error) {
+	var err error
 	// 140 steps reach any of the FF numbers by 16 and by 1, with room for
 	// dropped presses.
 	for range 140 {
@@ -612,6 +621,8 @@ func (e *Editor) Restore(p view.Position) {
 		_, err = e.openPhrase(p.Number, false)
 	case (p.Kind == "instrument" || p.Kind == "table") && p.Number >= 0:
 		_, err = e.GotoNumbered(p.Kind, p.Number)
+	case p.Kind == "groove" && p.Number >= 0:
+		_, err = e.OpenGroove(p.Number)
 	default:
 		_, err = e.GotoView(p.Kind)
 	}

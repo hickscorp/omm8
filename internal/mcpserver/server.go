@@ -412,7 +412,7 @@ func (s *Server) profile() profile.Profile {
 // columns is a grid's columns, in order.
 func (s *Server) columns(kind string) []string {
 	lay := s.profile().Firmware.Layout
-	g := map[string]profile.Grid{"chain": lay.Chain, "phrase": lay.Phrase, "table": lay.Table}[kind]
+	g := map[string]profile.Grid{"chain": lay.Chain, "phrase": lay.Phrase, "table": lay.Table, "groove": lay.Groove}[kind]
 	var out []string
 	for _, c := range g.Columns {
 		out = append(out, c.Name)

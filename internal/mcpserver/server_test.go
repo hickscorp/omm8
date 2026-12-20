@@ -76,7 +76,7 @@ func TestTools(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := "m8_batch m8_clone m8_docs m8_goto m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
+	want := "m8_batch m8_clone m8_docs m8_goto m8_groove m8_instrument m8_keyjazz m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
 		"m8_read m8_redraw m8_save m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
@@ -459,5 +459,27 @@ func TestClone(t *testing.T) {
 	}
 	if !strings.Contains(out, `"cell":"chain 02 row 1 phrase","before":"01","after":"02"`) {
 		t.Fatalf("receipt: %s", out)
+	}
+}
+
+// m8_groove writes a groove exactly, and m8_read reads it (bug 49).
+func TestGroove(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48 })
+	out := call(t, cs, "m8_groove", map[string]any{"number": "03", "ticks": []string{"08", "04", "08", "04"}})
+	if !strings.HasPrefix(out, "ok") {
+		t.Fatalf("groove: %s", out)
+	}
+	if g := m8.Grooves[3]; g[0] != 8 || g[1] != 4 || g[2] != 8 || g[3] != 4 || g[4] != -1 {
+		t.Fatalf("groove 03: %v", g[:5])
+	}
+	out = call(t, cs, "m8_groove", map[string]any{"number": "03", "ticks": []string{"06", "00"}})
+	if g := m8.Grooves[3]; !strings.HasPrefix(out, "ok") || g[0] != 6 || g[1] != 0 || g[2] != -1 || g[3] != -1 {
+		t.Fatalf("shorter groove: %s %v", out, g[:5])
+	}
+	out = call(t, cs, "m8_read", map[string]any{"what": "groove", "number": "03", "refresh": true})
+	if !strings.Contains(out, `"ticks": "06"`) || !strings.Contains(out, `"1": {`) || strings.Contains(out, `"2": {`) {
+		t.Fatalf("read groove: %s", out)
 	}
 }

@@ -43,6 +43,9 @@ type Layout struct {
 	Chain             Grid
 	Phrase            Grid
 	Table             Grid
+	// Groove is the groove view's grid: ticks per step (PPQ and SWING
+	// are worked out from them).
+	Groove Grid
 	// PlayMarkerCol holds '>' on the playing row of a chain, phrase or table.
 	PlayMarkerCol int
 
@@ -196,6 +199,8 @@ type Navigation struct {
 	Step map[string]string
 	// Mods is how an instrument's modulators open from its view.
 	Mods Hop
+	// Groove is how the groove view opens from the phrase view.
+	Groove Hop
 }
 
 // Hop is a view next to another, off the main row: its kind, and the
@@ -249,6 +254,7 @@ func (f Firmware) clone() Firmware {
 	l.Chain.Columns = slices.Clone(l.Chain.Columns)
 	l.Phrase.Columns = slices.Clone(l.Phrase.Columns)
 	l.Table.Columns = slices.Clone(l.Table.Columns)
+	l.Groove.Columns = slices.Clone(l.Groove.Columns)
 	l.TextParams = slices.Clone(l.TextParams)
 	l.Project = slices.Clone(l.Project)
 	l.Mixer = slices.Clone(l.Mixer)
@@ -303,6 +309,7 @@ var firmware6 = Firmware{
 			{"fx2", 15, 3}, {"fx2_value", 18, 2},
 			{"fx3", 21, 3}, {"fx3_value", 24, 2},
 		}},
+		Groove:        Grid{Columns: []Column{{"ticks", 3, 2}}},
 		PlayMarkerCol: 2,
 
 		ContentCols: 34,
@@ -361,6 +368,8 @@ var firmware6 = Firmware{
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
 		// The view map puts the modulators (M) above the instrument (I).
 		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
+		// The view map puts the groove (G) above the phrase (P).
+		Groove: Hop{Kind: "groove", There: "shift+up", Back: "shift+down"},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,

@@ -67,6 +67,9 @@ type M8 struct {
 	Song    [256][8]int
 	Chains  [256][16]ChainRow
 	Phrases [256][16]Step
+	// Grooves are ticks per step; empty ends a groove. Each is 06 06, as in
+	// a new project.
+	Grooves [256][16]int
 
 	kind               string // song, chain, phrase
 	chain, phrase      int    // shown in the chain and phrase views
@@ -74,6 +77,7 @@ type M8 struct {
 	songTop            int
 	chainRow, chainCol int
 	phraseRow, phrCol  int
+	groove, grooveRow  int            // shown in the groove view
 	last               map[string]int // last value inserted, by column
 
 	buttons  wire.Buttons
@@ -169,6 +173,12 @@ func New(p profile.Profile) *M8 {
 		for r := range m.Phrases[p] {
 			m.Phrases[p][r] = emptyStep()
 		}
+	}
+	for g := range m.Grooves {
+		for r := range m.Grooves[g] {
+			m.Grooves[g][r] = empty
+		}
+		m.Grooves[g][0], m.Grooves[g][1] = 6, 6
 	}
 	return m
 }
@@ -368,6 +378,10 @@ func (m *M8) setButtons(b wire.Buttons) {
 		if m.kind == "song" && dir&(wire.Up|wire.Down) != 0 {
 			m.move(dir, 16)
 		}
+		if m.kind == "groove" {
+			dr, dc := step(dir)
+			m.groove = clamp(m.groove+dc-dr*16, 0, 0xFF)
+		}
 	case down == wire.Play && b == wire.Play:
 		m.play()
 	case dir != 0 && b&(wire.Modifiers) == 0:
@@ -400,6 +414,8 @@ func (m *M8) columns() []string {
 		return names(m.lay.Chain.Columns)
 	case "phrase":
 		return names(m.lay.Phrase.Columns)
+	case "groove":
+		return names(m.lay.Groove.Columns)
 	}
 	var out []string
 	for t := 1; t <= m.lay.Song.Tracks; t++ {
@@ -434,6 +450,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 	case "phrase":
 		m.phraseRow = clamp(m.phraseRow+dr, 0, 15)
 		m.phrCol = clamp(m.phrCol+dc, 0, len(m.columns())-1)
+	case "groove":
+		m.grooveRow = clamp(m.grooveRow+dr, 0, 15)
 	case "mixer":
 		m.mixerMove(dir)
 	case "project":
@@ -459,6 +477,10 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind = "song"
 	case dir == wire.Left && m.kind == "phrase":
 		m.kind = "chain"
+	case dir == wire.Up && m.kind == "phrase":
+		m.kind = "groove"
+	case dir == wire.Down && m.kind == "groove":
+		m.kind = "phrase"
 	case dir == wire.Down && m.kind == "song":
 		m.openMixer()
 	case dir == wire.Up && m.kind == "mixer":
@@ -489,6 +511,8 @@ func (m *M8) at() (*int, string) {
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
+	case "groove":
+		return &m.Grooves[m.groove][m.grooveRow], "ticks"
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
@@ -523,7 +547,7 @@ func (m *M8) bringFXValue() {
 // cellID identifies the cell under the cursor, to tell a double tap from
 // two taps on different cells.
 func (m *M8) cellID() string {
-	return fmt.Sprintf("%s %d %d %d %d %d %d %d", m.kind, m.chain, m.phrase, m.songRow, m.songTrack, m.chainRow, m.chainCol, m.phraseRow*16+m.phrCol)
+	return fmt.Sprintf("%s %d %d %d %d %d %d %d %d %d", m.kind, m.chain, m.phrase, m.songRow, m.songTrack, m.chainRow, m.chainCol, m.phraseRow*16+m.phrCol, m.groove, m.grooveRow)
 }
 
 // editTap is a lone EDIT press: it inserts the last value used in an empty
@@ -737,6 +761,9 @@ func (m *M8) screen() [][]cell {
 	case "project":
 		title = "PROJECT"
 		curRow, curCol, curW = m.drawProject(put)
+	case "groove":
+		title = fmt.Sprintf("GROOVE %02X", m.groove)
+		curRow, curCol, curW = m.drawGroove(put)
 	}
 	put(m.lay.TitleRow, 1, title, white, black)
 	for i := range curW {
@@ -864,6 +891,9 @@ func (m *M8) drawViewMap(g [][]cell, put putFunc) {
 		g[vm.FirstRow+3][vm.FirstCol].fg = accent
 	case "project": // the row above
 		g[vm.FirstRow+1][vm.FirstCol].fg = accent
+	case "groove": // above the phrase
+		put(vm.FirstRow+1, vm.FirstCol+2, "G", white, black)
+		g[vm.FirstRow+1][vm.FirstCol+2].fg = accent
 	default:
 		i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
 		g[vm.FirstRow+2][vm.FirstCol+i].fg = accent
@@ -1113,3 +1143,13 @@ var (
 	ColorLabel     = labelColor
 	ColorRowAccent = rowAccent
 )
+
+// drawGroove draws the groove view's ticks, and returns its cursor.
+func (m *M8) drawGroove(put putFunc) (curRow, curCol, curW int) {
+	lay, c := m.lay, m.lay.Groove.Columns[0]
+	for r, t := range m.Grooves[m.groove] {
+		put(lay.GridTop+r, 1, fmt.Sprintf("%X", r), white, black)
+		put(lay.GridTop+r, c.Col, hex(t), white, black)
+	}
+	return lay.GridTop + m.grooveRow, c.Col, c.Width
+}

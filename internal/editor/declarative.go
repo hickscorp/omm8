@@ -565,6 +565,8 @@ func (e *Editor) ReadGrid(kind string, number int) (Grid, error) {
 		_, err = e.OpenPhraseNumber(number)
 	case "table":
 		_, err = e.OpenTable(number)
+	case "groove":
+		_, err = e.OpenGroove(number)
 	default:
 		err = errorf("no grid kind %s", quote(kind))
 	}
