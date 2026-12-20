@@ -882,3 +882,22 @@ func TestCarriedEffectValueReported(t *testing.T) {
 		t.Fatalf("the stop doesn't say what the slot may hold: %v", err)
 	}
 }
+
+// A new project's chains FD and FE (song row 00, tracks 7 and 8) are
+// chains like any other: their phrases are found through them.
+func TestPhraseInChainFD(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][6], m.Chains[0xFD][0].Phrase = 0xFD, 0xFD
+		m.Song[0][7], m.Chains[0xFE][0].Phrase, m.Phrases[0xFE][0].Note = 0xFE, 0xFE, 48
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhraseNumber(0xFD); err != nil {
+		r.fail(t, ed, err)
+	}
+	if g, err := ed.ReadGrid("phrase", 0xFE); err != nil {
+		r.fail(t, ed, err)
+	} else if len(g.Rows) == 0 {
+		t.Fatalf("phrase FE read no rows")
+	}
+}

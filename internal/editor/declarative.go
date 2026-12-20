@@ -276,9 +276,6 @@ func (e *Editor) searchChains(chains []int, phrase int) (chain, row int, ok bool
 		return 0, false
 	}
 	for _, c := range chains {
-		if c >= 0xFD { // FD/FE: special cells of new projects, not chains
-			continue
-		}
 		if e.model != nil {
 			if known, ok := e.model.Grid("chain", c); ok && !known.Stale {
 				if r, ok := holds(known.Rows); ok {
