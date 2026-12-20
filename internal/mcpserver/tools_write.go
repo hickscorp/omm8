@@ -165,9 +165,10 @@ Hex values are set exactly; named values (ON/OFF, types) are stepped until
 the screen shows them (spaces and punctuation don't count: LOW-PASS is
 01LOWPASS), and are set before the hex values. A named value that isn't in
 its list fails the call, and the parameters it had set are put back (a
-TYPE it changed stays). NAME is text, and parameters of several cells
-side by side (an FM synth's RATIO and LEV/FB, one per operator) can't be
-set by label yet: both are refused before anything is written.
+TYPE it changed stays). A parameter of several cells side by side takes
+them all, as shown: CHORD "01 00 03 07 0A 00 00", LEV/FB "80/00 60/10
+80/00 40/00". NAME is text, and an FM synth's RATIO has decimal parts:
+both are refused before anything is written.
 `+"`mods`"+` sets its modulators (the view above the instrument's), by
 modulator and label: "MOD1" (its type: AHD ENV, ADSR ENV, DRUM ENV, LFO,
 TRIG ENV, TRACKING), "MOD1 DEST", "MOD1 AMT", "MOD1 ATK"... as m8_read

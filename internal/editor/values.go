@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"omm8/internal/raster"
 	"omm8/internal/view"
 )
 
@@ -298,11 +299,8 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 	if slices.Contains(e.layout().TextParams, label) {
 		return e.View(), errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", label)
 	}
-	if view.MultiCell(value) {
-		return e.View(), multiCellErr(label, value)
-	}
-	if p, ok := e.params()[label]; ok && view.MultiCell(p.Value) {
-		return e.View(), multiCellErr(label, p.Value)
+	if p, ok := e.params()[label]; ok && (view.MultiCell(p.Value) || view.MultiCell(value)) {
+		return e.setCells(label, value, p)
 	}
 	if v, err := e.MoveToParam(label); err != nil {
 		return v, err
@@ -483,4 +481,130 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 	}
 	w, err := e.adjust(cursorHex, *n, e.prof.Firmware.Edit.BigStep, twoHex)
 	return w, carried(err)
+}
+
+// cellValues splits a value of several cells into the cells' values, as
+// the cursor visits them: "38/00 80/00" is 38 00 80 00, "01.00" is 01 00,
+// and the chord's "00> 00 04" is 00 00 04. A level and its feedback read
+// without the slash between them ("8000") are two cells too.
+func cellValues(value string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToUpper(value), func(r rune) bool {
+		return r == ' ' || r == '/' || r == '.' || r == '>'
+	}) {
+		if len(w) == 4 && hex2.MatchString(w[:2]) && hex2.MatchString(w[2:]) {
+			out = append(out, w[:2], w[2:])
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// cursorAt is where the cursor starts on screen (row and column), read
+// from the screen itself: on a parameter of several cells the view names
+// the parameter, not the cell.
+func (e *Editor) cursorAt() (row, col int, ok bool) {
+	e.conn.WithScreen(func(s *raster.Screen) {
+		for _, h := range s.Cursor() {
+			if strings.TrimSpace(h.Text) != "" {
+				row, col, ok = h.Row, h.ColStart, true
+				return
+			}
+		}
+	})
+	return row, col, ok
+}
+
+// setCells sets a parameter of several hex cells side by side (an FM
+// synth's LEV/FB, a HyperSynth's CHORD): value gives every cell, as the
+// screen shows them ("01 00 03 07 0A 00 00"). It walks the cells left to
+// right with RIGHT, setting each that differs. RATIO, with its decimal
+// fine parts, is refused.
+func (e *Editor) setCells(label, value string, shown view.Param) (view.View, error) {
+	if strings.Contains(shown.Value, ".") {
+		// FM RATIO: a coarse part and a decimal fine part, whose edit
+		// presses step differently from hex cells.
+		return e.View(), errorf("%s (%s) has decimal parts omm8 can't set yet: set it on the M8", label, quote(shown.Value))
+	}
+	want, have := cellValues(value), cellValues(shown.Value)
+	if len(want) != len(have) {
+		return e.View(), errorf("%s is %d cells (%s): give all %d, such as %s", label, len(have), quote(shown.Value),
+			len(have), quote(shown.Value))
+	}
+	for i, w := range want {
+		if !hex2.MatchString(w) {
+			return e.View(), errorf("%s cell %d: %s is not a hex value", label, i+1, quote(w))
+		}
+		if !hex2.MatchString(have[i]) {
+			return e.View(), errorf("%s shows %s: omm8 can only set cells of hex values", label, quote(shown.Value))
+		}
+	}
+	v, err := e.MoveToParam(label)
+	if err != nil {
+		return v, err
+	}
+	key, _ := cellKey(v)
+	// The cursor keeps its screen column from row to row, so it may be on
+	// any of the cells: go left to the first, where the value starts.
+	for range len(have) + 2 {
+		row, col, ok := e.cursorAt()
+		if !ok || col <= shown.Col {
+			break
+		}
+		if v, err = e.pressUntil("left", func(view.View) bool { _, c, ok := e.cursorAt(); return ok && c != col }, e.waits().Moved); err != nil {
+			return v, err
+		}
+		if r, _, _ := e.cursorAt(); r != row {
+			return v, errorf("left of %s left its row (%s)", label, v.Summary())
+		}
+	}
+	if _, col, ok := e.cursorAt(); !ok || col != shown.Col {
+		return e.View(), errorf("could not reach the first cell of %s (%s)", label, e.View().Summary())
+	}
+	for i, w := range want {
+		if i > 0 {
+			row, col, ok := e.cursorAt()
+			if !ok {
+				return e.View(), errorf("lost the cursor on %s (%s)", label, e.View().Summary())
+			}
+			moved := func(view.View) bool { r, c, ok := e.cursorAt(); return ok && (r != row || c != col) }
+			for range 2 { // presses are sometimes dropped during playback
+				if v, err = e.pressUntil("right", moved, e.waits().Moved); err != nil || moved(v) {
+					break
+				}
+			}
+			if err != nil {
+				return v, err
+			}
+			if r, _, _ := e.cursorAt(); !moved(v) || r != row {
+				return v, errorf("could not reach cell %d of %s (%s)", i+1, label, v.Summary())
+			}
+		}
+		// Compare with the cell as it is now: some cells change with
+		// another (a chord number sets the chord's notes).
+		n, _ := hex(w)
+		if cur, ok := cursorHex(e.View()); ok && cur == n {
+			continue
+		}
+		if v, err = e.adjust(cursorHex, n, e.prof.Firmware.Edit.BigStep, twoHex); err != nil {
+			return v, annotate(err, fmt.Sprintf(" (cell %d of %s)", i+1, label))
+		}
+	}
+	v, err = e.Observe()
+	if err != nil {
+		return v, err
+	}
+	after := strings.TrimSpace(v.Params[label])
+	if e.model != nil {
+		e.model.Wrote(key, after)
+	}
+	if after != strings.TrimSpace(shown.Value) {
+		r := e.receiptFor(key, strings.TrimSpace(shown.Value))
+		r.Before, r.After = strings.TrimSpace(shown.Value), after
+	}
+	if got := cellValues(after); !slices.Equal(got, want) {
+		return v, errorf("%s shows %s, not %s", label, quote(after), quote(value))
+	}
+	return v, nil
 }

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"omm8/internal/view"
 )
 
 func TestPlanNudge(t *testing.T) {
@@ -143,5 +145,24 @@ func TestNearFirst(t *testing.T) {
 	nearFirst(chains, 0x10)
 	if want := []int{0x10, 0x0F, 0x11, 0x02, 0x01, 0xFE}; !slices.Equal(chains, want) {
 		t.Errorf("phrase 10: %X, want %X", chains, want)
+	}
+}
+
+// A value of several cells splits into the cells the cursor visits: FM
+// ratios and levels are two cells each, a chord its number and six notes.
+func TestCellValues(t *testing.T) {
+	for value, want := range map[string][]string{
+		"01.00 14.00":           {"01", "00", "14", "00"},
+		"38/00 80/00":           {"38", "00", "80", "00"},
+		"8000 3810":             {"80", "00", "38", "10"},
+		"00> 00 04 07 0a 0e 00": {"00", "00", "04", "07", "0A", "0E", "00"},
+		"00 00 04 07 0A 0E 00":  {"00", "00", "04", "07", "0A", "0E", "00"},
+	} {
+		if got := cellValues(value); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", value, got, want)
+		}
+	}
+	if !view.MultiCell("00> 00 00 00 00 00 00") {
+		t.Error("a chord is not taken for several cells")
 	}
 }

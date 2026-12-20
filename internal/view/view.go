@@ -652,7 +652,7 @@ func MultiCell(value string) bool {
 
 // cellRe is one plain cell of a multi-cell value: "80", "80/00", "01.00",
 // "--". Not "00PULSE" or "12%", which are one value with its unit or name.
-var cellRe = regexp.MustCompile(`^(?:[0-9A-F]{2}(?:[/.][0-9A-F]{2})?|-+)$`)
+var cellRe = regexp.MustCompile(`^(?:[0-9A-F]{2}(?:[/.]?[0-9A-F]{2})?>?|-+)$`)
 
 // commandRe is an effect command's name.
 var commandRe = regexp.MustCompile(`^[A-Z0-9]{3}$`)
