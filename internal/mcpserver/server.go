@@ -102,6 +102,8 @@ type Options struct {
 	Record string
 	// Version is reported to clients.
 	Version string
+	// Unverified allows EDIT on an M8 whose profile was never measured.
+	Unverified bool
 	// Open connects to the M8 instead of the serial port (tests).
 	Open func(context.Context) (*device.Conn, error)
 }
@@ -160,7 +162,7 @@ func (s *Server) Conn(ctx context.Context) (*device.Conn, *observer.Observer, er
 	open := s.opts.Open
 	if open == nil {
 		open = func(ctx context.Context) (*device.Conn, error) {
-			return device.Open(ctx, device.Options{Port: s.opts.Port, Record: s.opts.Record})
+			return device.Open(ctx, device.Options{Port: s.opts.Port, Record: s.opts.Record, Unverified: s.opts.Unverified})
 		}
 	}
 	conn, err := open(ctx)
@@ -385,6 +387,9 @@ func screen(c *device.Conn) string {
 	head := fmt.Sprintf("[%s fw %s]", p.Hardware.Name, p.Version)
 	for _, n := range p.Notes {
 		head += "\nguess: " + n
+	}
+	if !p.Verified() && !c.Unverified() {
+		head += "\nomm8 has not measured this M8: EDIT is refused, so nothing is written. Ask the user to restart omm8 with --unverified to write anyway."
 	}
 	var q *string
 	c.WithScreen(func(sc *raster.Screen) { q = view.PromptText(sc.Lines(), p.Firmware.Layout.Prompt) })

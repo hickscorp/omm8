@@ -85,6 +85,7 @@ func press(ctx context.Context, args []string, out io.Writer) error {
 	port := fs.String("port", "", "serial device (default: find the M8)")
 	each := fs.Bool("each", false, "print the screen after every chord")
 	force := fs.Bool("force", false, "allow EDIT on dangerous items and prompts")
+	unverified := fs.Bool("unverified", false, "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)")
 	record := fs.String("record", "", "record the session to this file")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -101,6 +102,7 @@ func press(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer c.Close()
+	c.SetUnverified(*unverified)
 	fmt.Fprintln(out, header(c))
 	for _, t := range tokens {
 		if err := safety.Press(ctx, c, t.Text, *force); err != nil {

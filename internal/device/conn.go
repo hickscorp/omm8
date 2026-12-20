@@ -67,6 +67,8 @@ type Conn struct {
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
 	closed bool          // Close was called (c.mu)
+
+	unverified bool // EDIT is allowed on a profile that was never measured (c.mu)
 }
 
 // Options for Open.
@@ -75,6 +77,9 @@ type Options struct {
 	Port string
 	// Record writes the session to this file.
 	Record string
+	// Unverified allows EDIT on an M8 whose profile was never measured
+	// (another model, firmware or font): omm8 may then misread the screen.
+	Unverified bool
 }
 
 // Open finds the M8, connects and gets a complete screen.
@@ -111,6 +116,7 @@ func Open(ctx context.Context, opt Options) (*Conn, error) {
 	if recFile != nil {
 		c.recFile = recFile
 	}
+	c.SetUnverified(opt.Unverified)
 	if err := c.Handshake(ctx); err != nil {
 		c.Close()
 		return nil, err
@@ -545,4 +551,20 @@ func (c *Conn) Info(ctx context.Context, timeout time.Duration) (*wire.SystemInf
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.screen.Info, nil
+}
+
+// SetUnverified allows, or forbids, EDIT on a profile that was never
+// measured.
+func (c *Conn) SetUnverified(allow bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unverified = allow
+}
+
+// Unverified tells whether EDIT is allowed on a profile that was never
+// measured.
+func (c *Conn) Unverified() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.unverified
 }

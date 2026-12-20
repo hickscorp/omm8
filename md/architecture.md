@@ -61,7 +61,7 @@ A profile is **hardware × firmware × font**, resolved from the M8's SystemInfo
 - **Firmware**: a version range, the layout in character cells (titles, grids and their columns, track display, view map, message rows, prompts), cell formats, the FX list, the double-tap window, transpose step, shared marks, the dangerous project items.
 - **Patches**: small named changes for one hardware, firmware range or font, each with its evidence, so a model's quirks don't fork the shared descriptions.
 
-`Resolve` always returns a profile. When a part is unknown it picks the nearest one and lists its guesses in `Notes`; the profile is then unverified, and the commands and the UI say so. The Model:02 on firmware 6.2 to 6.6.5 with the large font is verified. The Model:01, the headless M8 and the beta are described from their specifications but unverified.
+`Resolve` always returns a profile. When a part is unknown it picks the nearest one and lists its guesses in `Notes`; the profile is then unverified, and the commands and the UI say so. `safety.CheckConn` refuses EDIT on an unverified profile unless the connection was opened with `--unverified` (`device.Options.Unverified`). The Model:02 on firmware 6.2 to 6.6.5 with the large font is verified. The Model:01, the headless M8 and the beta are described from their specifications but unverified.
 
 Code asks the profile for capabilities, never for a model.
 
@@ -116,7 +116,6 @@ From before:
 
 - **Try m8c on the device.** The pty passed with a stand-in for m8c; it has not met the real thing. (MIDI has: CCs, mappings, sweeps and cues work on the Model:02.)
 - **Click through the web UI's Tools card in a real browser.** It was checked with `curl` and screenshots only.
-- **Refuse writes on an unverified profile.** An unknown model, firmware or font is read with guesses, and a wrong layout would put presses on the wrong cell: writes should need an explicit `--unverified`. Today the guesses are only shown.
 - **Offer only the tools the device supports**, such as no MIDI tools without a MIDI port. Today they answer with an error.
 - **Take turns with observed presses.** The player's presses through the UI or m8c are recorded as theirs, but an agent's action still stops when they press. omm8 could queue its presses between theirs instead.
 - **`omm8 calibrate`**: a guided tour of the views, recorded into `testdata/recordings/<model>/`, from which a new model's description is written and tested. Until then, `--record` on any command makes the recording.
@@ -156,7 +155,6 @@ The device, the server and the UI:
 - **`transport.Find` takes the first M8** when several are plugged in.
 - **The bridge's `copyDisplay` can block forever** on a pty nobody reads.
 - **Smaller:** a failed UI session is cached by `sync.Once`; `Close` waits on the turns lock with no timeout; `Raw` ignores ctx while it waits for the lock; a partial `m8_press` with `REFUSED` is answered as text, not an error.
-- **The unverified profile is not enforced** (above): `Fallback()` says "nothing is written on its word", but presses go through.
 
 Docs and tools:
 

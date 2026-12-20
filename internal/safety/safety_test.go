@@ -189,3 +189,36 @@ func or(p *string, s string) *string {
 	}
 	return p
 }
+
+// On an M8 omm8 never measured, EDIT is refused unless --unverified allows
+// it; moving still works.
+func TestUnmeasuredRefusesEdit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p := profile.Fallback()
+	p.Firmware.Versions.To = wire.Version{Major: 9, Minor: 9, Patch: 9}
+	m := vm8.New(p)
+	c, err := device.New(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile().Verified() {
+		t.Fatal("firmware 9.9.9 gave a verified profile")
+	}
+	if err := Press(ctx, c, "down", false); err != nil {
+		t.Fatalf("moving: %v", err)
+	}
+	err = Press(ctx, c, "edit", false)
+	var refused *Error
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "--unverified") || !strings.Contains(err.Error(), "9.9.9") {
+		t.Fatalf("EDIT on an unmeasured M8: %v", err)
+	}
+	c.SetUnverified(true)
+	if err := Press(ctx, c, "edit", false); err != nil {
+		t.Fatalf("EDIT with --unverified: %v", err)
+	}
+}

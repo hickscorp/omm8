@@ -123,6 +123,9 @@ func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, f
 	if b&wire.Edit == 0 {
 		return nil
 	}
+	if err := unmeasured(c); err != nil {
+		return err
+	}
 	check := func() (err error) {
 		c.WithScreen(func(s *raster.Screen) { err = Check(view.ParseWith(s, &fw.Layout), b, count, fw) })
 		return err
@@ -202,4 +205,17 @@ func CheckKeyjazz(v view.View, fw *profile.Firmware) error {
 	}
 	return &Error{Reason: fmt.Sprintf("on the %s view the M8 writes a keyjazz note into the %s under the cursor: "+
 		"move the cursor off the %s column, or to another view, to only hear it", v.Kind, col, col)}
+}
+
+// unmeasured refuses EDIT on an M8 whose profile was never measured, unless
+// omm8 was started with --unverified: its screen may be misread, and EDIT
+// would then write where nobody meant.
+func unmeasured(c *device.Conn) error {
+	p := c.Profile()
+	if p.Verified() || c.Unverified() {
+		return nil
+	}
+	return &Error{Reason: fmt.Sprintf("refusing EDIT: omm8 has not measured this M8 (%s), so it may misread "+
+		"the screen and write in the wrong place. Reading and moving work. To write anyway, start omm8 with "+
+		"--unverified", strings.Join(p.Notes, "; "))}
 }

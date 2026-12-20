@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- On an M8 omm8 has not measured (another model, a firmware past 6.6.5, another font), EDIT is refused, so a misread screen can't write in the wrong place: reading and moving still work, and every screen says why. `--unverified` on `serve`, `bridge` and `press` allows writing anyway. Before, omm8 wrote from its guesses.
 - `m8_song_rows` inserts song rows, copies of a section or empty rows, with the M8's own selection and paste, and moves the rows below down: duplicating a section or adding an intro is one call. It is all or nothing: it refuses to push a chain past row FF, changes nothing when a press is dropped before the paste, and puts the rows back when the result isn't what the insert should give.
 - Reaching an instrument when the song view shows rows without chains reads the song from row 00 for one: `m8_instrument` and `m8_read` of an instrument failed with `the song has no chain on screen` while the song had chains further up.
 - A named value with a number (`06SINE`) is looked for up to the end of its list: the search gave up after 40 steps, so a WAVSYNTH's shapes past `27WT-HRM:HYPNOTIC` (up to `45WT-VOX:VOXSYNTH` on firmware 6.6.5) could not be chosen by name. A name not in the list is answered with the whole list, in its order.

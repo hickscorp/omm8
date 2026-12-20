@@ -261,7 +261,7 @@ SONG?` if the name exists (confirm only when overwriting is intended). A
 
 ## Firmware
 
-Since 6.6, the M8 updates itself from its SD card: copy the Model02 `.bin` from Dirtywave's firmware release to the card, then go to PROJECT > SYSTEM SETTINGS > FIRMWARE UPDATE. omm8 was measured on a Model:02 with firmware 6.2 to 6.6.5 and the large font. It checks the M8's model, firmware and font when it connects. On anything else it still reads and writes, from guesses (screen positions, timings, the names of dangerous items), and every screen it returns starts with them: watch its first writes on such an M8 ([md/architecture.md](md/architecture.md#profiles)).
+Since 6.6, the M8 updates itself from its SD card: copy the Model02 `.bin` from Dirtywave's firmware release to the card, then go to PROJECT > SYSTEM SETTINGS > FIRMWARE UPDATE. omm8 was measured on a Model:02 with firmware 6.2 to 6.6.5 and the large font. It checks the M8's model, firmware and font when it connects. On anything else it still reads, from guesses (screen positions, timings, the names of dangerous items), and every screen it returns starts with them. It writes nothing there (it refuses EDIT) unless started with `--unverified` (`omm8 serve --unverified`): then watch its first writes ([md/architecture.md](md/architecture.md#profiles)).
 
 ## Documentation
 
