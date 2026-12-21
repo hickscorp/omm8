@@ -116,3 +116,50 @@ func TestLeanTools(t *testing.T) {
 		t.Fatalf("m8_batch ran a tool the agent doesn't have: %s", text)
 	}
 }
+
+// A lean server's instructions name only the tools it offers: a bullet
+// about a tool it lacks is left out, the rest stays.
+func TestLeanInstructions(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sent := func(tools []string) string {
+		s := New(ctx, Options{Tools: tools})
+		t.Cleanup(s.Close)
+		st, ct := mcp.NewInMemoryTransports()
+		if _, err := s.MCP().Connect(ctx, st, nil); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs.InitializeResult().Instructions
+	}
+	if got := sent(nil); got != Instructions {
+		t.Errorf("every tool: the instructions differ from Instructions")
+	}
+	for _, roles := range [][]string{{"perform"}, {"conduct"}, {"perform", "conduct"}} {
+		tools, err := skills.Tools(roles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := sent(tools)
+		for _, name := range toolName.FindAllString(text, -1) {
+			if !slices.Contains(tools, name) {
+				t.Errorf("%v: the instructions name %s, which the server lacks", roles, name)
+			}
+		}
+		for _, want := range []string{"Answers start with a status", "- BUSY:", "m8_state:", "m8_docs(topic)", "m8_batch runs"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%v: the instructions lost %q", roles, want)
+			}
+		}
+		for _, section := range strings.Split(text, "\n\n")[1:] {
+			if !strings.Contains(section, "\n- ") {
+				t.Errorf("%v: a heading without its bullets: %q", roles, section)
+			}
+		}
+	}
+}

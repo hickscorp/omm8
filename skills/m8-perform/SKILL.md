@@ -26,7 +26,11 @@ plans the bars after those, not the bar playing now.
 3. Ask, in one message, with defaults: which sounds to play with, how bold
    (subtle colour, or big DJ moves), for how long, and may you cue other
    sections?
-4. **Map the parameters, once**: `m8_midi_map` CC to an instrument
+4. **Read the song's mappings**: `m8_midi_mappings` lists the CCs already
+   mapped (the user's, or yours before a restart) and tells omm8 what they
+   move. Use those; never map a CC the list already holds to something
+   else.
+5. **Map the parameters, once**: `m8_midi_map` CC to an instrument
    parameter by its label (`CUTOFF`, `RES`, `DEL`, `REV`, `AMP`...). It is
    the only write: do it now, before the user starts editing. Keep a list:
    CC, instrument, parameter, its value now (read it with `m8_read`

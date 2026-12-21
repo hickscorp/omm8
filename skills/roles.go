@@ -16,13 +16,17 @@ type Role struct {
 	Skill string
 	Does  string // what the agent does in it, after "you"
 	Live  bool   // it acts while the song plays, and needs only a few tools
+	// Extra are the tools a live role uses besides those its SKILL.md
+	// names: the shared facts it reads (m8-compose/references/m8.md) send
+	// it to them too.
+	Extra []string
 }
 
 var roles = []Role{
-	{"compose", "m8-compose", "compose a song with the musician, one change at a time", false},
-	{"autopilot", "m8-autopilot", "compose a whole song on your own while the musician plays along", false},
-	{"perform", "m8-perform", "perform live over the playing song, through MIDI", true},
-	{"conduct", "m8-conductor", "make the song direct itself as it plays", true},
+	{"compose", "m8-compose", "compose a song with the musician, one change at a time", false, nil},
+	{"autopilot", "m8-autopilot", "compose a whole song on your own while the musician plays along", false, nil},
+	{"perform", "m8-perform", "perform live over the playing song, through MIDI", true, []string{"m8_listen"}},
+	{"conduct", "m8-conductor", "make the song direct itself as it plays", true, []string{"m8_midi_cue"}},
 }
 
 // Roles returns the roles.
@@ -50,9 +54,9 @@ var core = []string{"m8_batch", "m8_claim", "m8_docs", "m8_play", "m8_read", "m8
 // toolName finds the tools a text names.
 var toolName = regexp.MustCompile(`\bm8_[a-z_]+[a-z]`)
 
-// Tools returns the tools the roles named use: the core and those their
-// SKILL.md names. nil means every tool: a role that writes the song needs
-// them all.
+// Tools returns the tools the roles named use: the core, those their
+// SKILL.md names and their Extra. nil means every tool: a role that writes
+// the song needs them all.
 func Tools(names []string) ([]string, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -71,6 +75,7 @@ func Tools(names []string) ([]string, error) {
 			return nil, err
 		}
 		tools = append(tools, toolName.FindAllString(string(md), -1)...)
+		tools = append(tools, r.Extra...)
 	}
 	tools = append(tools, core...)
 	slices.Sort(tools)
@@ -82,8 +87,8 @@ var fileRef = regexp.MustCompile("`((?:\\.\\./[a-z0-9-]+/)?(?:references/[A-Za-z
 
 // Prompt returns a system prompt for the roles named: who the agent is,
 // each role's skill, then the files they refer to, each once, in place of
-// reading them. For roles that don't need every tool, tables keep only the
-// rows of the tools they have.
+// reading them. For roles that don't need every tool, tables name only the
+// tools they have.
 func Prompt(names []string) (string, error) {
 	if len(names) == 0 {
 		return "", fmt.Errorf("no role")
@@ -159,18 +164,62 @@ func title(md string) string {
 	return ""
 }
 
-// keepRows drops the table rows that name a tool not in tools: a role
-// shouldn't be told of a tool its server doesn't have.
+// keepRows takes the tools not in tools out of the table rows, and drops a
+// row that no tool is left in: a role shouldn't be told of a tool its
+// server doesn't have, nor lose a row for one it lacks.
 func keepRows(text string, tools []string) string {
+	missing := func(s string) bool {
+		return slices.ContainsFunc(toolName.FindAllString(s, -1), func(t string) bool { return !slices.Contains(tools, t) })
+	}
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
-		if strings.HasPrefix(l, "|") {
-			named := toolName.FindAllString(l, -1)
-			if slices.ContainsFunc(named, func(t string) bool { return !slices.Contains(tools, t) }) {
+		if strings.HasPrefix(l, "|") && missing(l) {
+			cells := strings.Split(l, "|")
+			for i, c := range cells {
+				if missing(c) {
+					cells[i] = " " + keepItems(strings.TrimSpace(c), missing) + " "
+				}
+			}
+			if l = strings.Join(cells, "|"); !toolName.MatchString(l) {
 				continue
 			}
 		}
 		out = append(out, l)
 	}
 	return strings.Join(out, "\n")
+}
+
+// itemSep separates the items of a table cell: "; ", or ", " before a
+// tool. "`m8_groove`, then `m8_project` GROOVE" is one item.
+var itemSep = regexp.MustCompile("; |, `")
+
+// keepItems is a table cell without its items that name a missing tool,
+// each with its separator.
+func keepItems(cell string, missing func(string) bool) string {
+	var items, seps []string
+	sep := ""
+	for {
+		loc := itemSep.FindStringIndex(cell)
+		if loc == nil {
+			items, seps = append(items, cell), append(seps, sep)
+			break
+		}
+		end := loc[1]
+		if cell[end-1] == '`' {
+			end-- // the backtick opens the next item
+		}
+		items, seps = append(items, cell[:loc[0]]), append(seps, sep)
+		sep, cell = cell[loc[0]:end], cell[end:]
+	}
+	var b strings.Builder
+	for i, it := range items {
+		if missing(it) {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString(seps[i])
+		}
+		b.WriteString(it)
+	}
+	return b.String()
 }
