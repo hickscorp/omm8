@@ -157,7 +157,7 @@ func TestPlacedDrawn(t *testing.T) {
 	}{
 		{"scale", "KEY", "C#", true}, {"scale", "KEY", "24", false},
 		{"scale", "C# EN", "--", true}, {"scale", "C EN", "ON", true}, {"scale", "D EN", "6", false},
-		{"scale", "C OFFSET", "00", true}, {"scale", "C# CENTS", "--", true}, {"scale", "TUNE", "440.", true},
+		{"scale", "C OFFSET", "00", true}, {"scale", "C OFFSET", "-01", true}, {"scale", "C# CENTS", "--", true}, {"scale", "TUNE", "440", true}, {"scale", "TUNE", "440.", false},
 		{"scale", "TUNE CENTS", "00", true}, {"scale", "NAME", "MINOR-----------", true}, {"scale", "NAME", "", false},
 		{"effect settings", "MODFX MOD TYPE", "00CHORUS", true}, {"effect settings", "DELAY FEEDBACK", "80", true},
 		{"effect settings", "REVERB SHIMMER", "JF", false}, {"effect settings", "DELAY TIME R", "", false},
