@@ -78,6 +78,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 - `m8_conductor` puts the `HOP00` that ends a timeline shorter than its phrases on the step after the last bar. A `HOP` step takes no time on the M8, so on the last bar it cut that bar: a 20-bar timeline played 19. The last bar can now hold 3 commands.
 - `m8_table_recipe`'s gate and octave put `THO00` on a row of its own (row 2) and a `TIC` in every FX column. On the M8 they did nothing: the `THO` row took no time, and `FX2` ran at its own speed.
 - Table explanations (`m8_set_table`, `m8_table_recipe`, `m8_read` generative) count a `HOP` or `THO` row as no row and say what on it never lasts. They time each FX column by its own `TIC`, and the transpose and volume by `FX1`'s `TIC` (`FX1`'s HOPs move them too). For `RND` they name only the command above it in its column. In phrases, a `HOP` ends the phrase after the step before it.
+- Web UI: the screen no longer shows the previous view's lines and curves (the M8 wipes a view row by row), characters sit in their cells as on the M8 so the cursor no longer overlaps the row below, the conductor editor has no empty square beside Write, and its fields show their whole placeholder.
 
 ## 0.3.2 - 2026-12-21
 
