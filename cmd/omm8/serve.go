@@ -39,6 +39,9 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := noArgs(fs, "serve"); err != nil {
+		return err
+	}
 	only, err := toolSet(*tools)
 	if err != nil {
 		return err
@@ -82,11 +85,15 @@ func bridge(ctx context.Context, args []string) error {
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	audio := fs.Bool("audio", false, audioHelp)
 	clock := fs.Bool("clock", false, clockHelp)
+	manualPath := fs.String("manual", "", manualHelp)
 	files, err := parseWithSettings(fs, "bridge", args)
 	if err != nil {
 		return err
 	}
-	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files)})
+	if err := noArgs(fs, "bridge"); err != nil {
+		return err
+	}
+	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}})
 	defer s.Close()
 	s.StartBackground(ctx)
 	if _, err := s.Connect(ctx); err != nil {

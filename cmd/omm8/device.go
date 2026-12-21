@@ -22,6 +22,9 @@ func detect(ctx context.Context, args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noArgs(fs, "detect"); err != nil {
+		return err
+	}
 	ids := profile.Default.USBIDs()
 	found := ""
 	for _, c := range transport.Candidates() {
@@ -68,6 +71,9 @@ func screen(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("screen", flag.ContinueOnError)
 	port := fs.String("port", "", "serial device (default: find the M8)")
 	if _, err := parseWithSettings(fs, "screen", args); err != nil {
+		return err
+	}
+	if err := noArgs(fs, "screen"); err != nil {
 		return err
 	}
 	c, err := connect(ctx, *port, "")

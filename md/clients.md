@@ -71,11 +71,15 @@ The skills are yours to change. A new omm8 brings new versions: `omm8 skills ins
 
 ## Server options
 
-Options go after `serve` ([cli.md](cli.md)):
+Options go after `serve`; one that is true or false takes its value after `=`, as `--audio=false`. A settings file can set most of them ([cli.md](cli.md#settings-file)):
 
 - `--port /dev/ttyACM0` picks the serial port; it is found by USB ID otherwise.
 - `--ui 127.0.0.1:8008` also serves the web UI, to watch the agent work.
 - `--pty LINK` gives m8c a pseudo-terminal that behaves like the M8.
+- `--audio` records the M8's audio in the background: `m8_state` sums up the last seconds, and `m8_listen` with `recent` answers at once.
+- `--clock` reads the M8's MIDI clock in the background (SYNC OUT on): the tempo and the song position in `m8_state`. No other program can read the M8's MIDI meanwhile.
+- `--tools perform,conduct` gives the agent only the tools of these roles, or the tools named; `OMM8_TOOLS` in the agent's server config does the same ([cli.md](cli.md#roles-lean-prompts-and-tool-sets)).
+- `--manual F` reads a copy of the M8 manual for `m8_manual`, when omm8 can't download it.
 - `--record F` records the session, for bug reports and tests.
 - `--unverified` lets omm8 write on an M8 it has not been measured on (another model, a firmware past 6.6.5, another font): watch its first writes ([README](../README.md#firmware)).
 

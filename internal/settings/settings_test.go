@@ -124,7 +124,7 @@ func TestManualAtTheTop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for c, want := range map[string]string{"serve": "/m8/manual.pdf", "manual": "/m8/other.pdf"} {
+	for c, want := range map[string]string{"serve": "/m8/manual.pdf", "bridge": "/m8/manual.pdf", "manual": "/m8/other.pdf"} {
 		if got := Effective(c, files); len(got) != 1 || got[0].Value != want {
 			t.Errorf("%s: %+v, want manual %s", c, got, want)
 		}

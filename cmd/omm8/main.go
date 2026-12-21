@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -28,15 +30,19 @@ commands:
   press [--each] [--force] [--unverified] [--record F] [--port P] CHORDS...
                 press chords ('shift+right down*4 edit+up~'), with the safety
                 guard, then print the screen (after each chord with --each)
-  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--manual F] [--tools T] [--unverified]
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--audio] [--clock]
+        [--manual F] [--tools T] [--unverified]
                 the MCP server on stdin and stdout (tools: md/mcp-tools.md);
                 it connects to the M8 on the first tool call. --ui also
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
-                a pseudo-terminal that behaves like the M8, linked from LINK
+                a pseudo-terminal that behaves like the M8, linked from LINK;
+                --audio records the M8's audio and --clock reads its MIDI
+                clock in the background, for m8_state and the web UI.
                 --tools gives the agent only some tools: those of roles
                 (perform,conduct) or by name; default $OMM8_TOOLS, then the
                 settings files
-  bridge [--listen ADDR] [--pty LINK] [--port P] [--record F] [--unverified]
+  bridge [--listen ADDR] [--pty LINK] [--audio] [--clock] [--manual F]
+         [--port P] [--record F] [--unverified]
                 the player's way in without an agent: the web UI (default
                 http://127.0.0.1:8008) and, with --pty, m8c
   call TOOL JSON [TOOL JSON]... | call - | call --fifo F
@@ -50,7 +56,7 @@ commands:
                 look in the M8 manual, as m8_manual does: the sections with
                 WORDS, page N whole, or the contents. The first use
                 downloads it to the user's cache; --manual F reads a copy
-  skills [show NAME | install [--force] DIR [NAME...]]
+  skills [show NAME [FILE] | install [--force] DIR [NAME...]]
                 the agent skills omm8 comes with (m8-compose, m8-autopilot,
                 m8-perform, m8-conductor):
                 list them, print one, or write them into an agent's skill
@@ -112,7 +118,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "omm8: unknown command %q\n%s", os.Args[1], usage)
 		os.Exit(2)
 	}
-	if err != nil {
+	// -h: the flag package printed the command's flags, as asked.
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "omm8:", err)
 		stop()
 		os.Exit(1)

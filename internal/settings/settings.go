@@ -50,7 +50,7 @@ var Settable = map[string]map[string]kind{
 	"press":  {"port": text},
 	"serve":  {"port": text, "pty": text, "ui": text, "audio": boolean, "clock": boolean, "manual": text, "tools": text},
 	"manual": {"manual": text},
-	"bridge": {"port": text, "pty": text, "listen": text, "audio": boolean, "clock": boolean},
+	"bridge": {"port": text, "pty": text, "listen": text, "audio": boolean, "clock": boolean, "manual": text},
 }
 
 // File is one settings file, as read.
@@ -332,3 +332,7 @@ func Recipes(files []File) map[string]recipe.Recipe {
 	}
 	return out
 }
+
+// IsBool tells whether command's flag name is true or false: such a flag
+// is given as --name=false, since --name false turns it on.
+func IsBool(command, name string) bool { return Settable[command][name] == boolean }

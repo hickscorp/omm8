@@ -7,11 +7,11 @@ omm8 detect                        # find the M8
 omm8 screen                        # print the screen as text
 omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
 omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with statistics
-omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--tools T] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock; a role's tools
-omm8 bridge [--listen ADDR] [--pty LINK] [--audio] [--clock]   # the same without an agent (UI on 127.0.0.1:8008)
+omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--tools T] [--manual F] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock; a role's tools
+omm8 bridge [--listen ADDR] [--pty LINK] [--audio] [--clock] [--manual F]   # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
-omm8 manual [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
-omm8 skills [show NAME | install DIR]   # the agent skills omm8 comes with (below)
+omm8 manual [--manual F] [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
+omm8 skills [show NAME [FILE] | install DIR]   # the agent skills omm8 comes with (below)
 omm8 prompt ROLE...                # a system prompt for roles, from the skills (below)
 omm8 config                        # the settings files and what they set (below)
 omm8 version                       # the version, such as "omm8 0.3.0"
@@ -23,14 +23,14 @@ omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large
 
 `serve --clock` (and `bridge --clock`) reads the M8's MIDI out in the background: its clock, start, stop and song position. `m8_state` then has `clock` (the tempo in BPM, `beat_ms`, `bar_ms`, whether the song plays and where, as bar.beat.step from where playback started), and the web UI's **Live** card shows them with a light on each beat. The M8 sends them only with PROJECT > MIDI SETTINGS > SYNC OUT on `CLOCK` or more (`CLK+TRANSP+SPP` gives the position too): a setting saved in the song, which you turn on; until then `clock` says how. While omm8 reads it, no other program can read the M8's MIDI: leave `--clock` off when a DAW syncs to the M8. `bridge` takes `--audio` too.
 
-`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual` and `serve`, or `"manual"` in your settings file): a PDF, or its text with a form feed between pages.
+`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual`, `serve` and `bridge`, or `"manual"` in your settings file): a PDF, or its text with a form feed between pages.
 
 Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
 
 - `--port /dev/ttyACM0` picks the serial port; it is found by USB ID otherwise.
 - `--record F` records the session (not on `screen`), for bug reports.
 
-`press` also takes `--each` (the screen after every chord) and `--force` (EDIT on dangerous items and prompts, as `allow_dangerous` does for agents). Options go before the chords or the file: `omm8 replay --steps F`. `bridge --listen ''` serves no web UI, only `--pty`.
+`press` also takes `--each` (the screen after every chord) and `--force` (EDIT on dangerous items and prompts, as `allow_dangerous` does for agents). Options go before the chords or the file: `omm8 replay --steps F`. One that is true or false takes its value after `=` (`--audio=false`): `--audio false` would turn it on, so the commands that take no arguments (`screen`, `serve`, `bridge`, `detect`, `config`) refuse what is left after their options. `omm8 COMMAND -h` lists a command's options. `bridge --listen ''` serves no web UI, only `--pty`.
 
 ## Settings file
 
@@ -57,7 +57,7 @@ An option given on the command line wins over both. A key at the top sets an opt
 | `audio`  | `--audio`  | `serve`, `bridge` (`true` or `false`) |
 | `clock`  | `--clock`  | `serve`, `bridge` (`true` or `false`) |
 | `listen` | `--listen` | `bridge`                              |
-| `manual` | `--manual` | `serve`, `manual`                     |
+| `manual` | `--manual` | `serve`, `bridge`, `manual`           |
 | `tools`  | `--tools`  | `serve`                               |
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.

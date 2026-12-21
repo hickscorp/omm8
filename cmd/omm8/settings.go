@@ -61,6 +61,9 @@ func config(args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if err := noArgs(fs, "config"); err != nil {
+		return err
+	}
 	user, project := settingsFiles()
 	files, err := settings.Load(user, project)
 	if err != nil {
@@ -86,12 +89,26 @@ func config(args []string, out io.Writer) error {
 			if settings.Trusted(a) != nil {
 				source += ", refused: only the user's file or the command line may set it"
 			}
-			fmt.Fprintf(out, "omm8 %s --%s %s\t(%s)\n", c, a.Flag, a.Value, source)
+			arg := "--" + a.Flag + " " + a.Value
+			if settings.IsBool(c, a.Flag) {
+				arg = "--" + a.Flag + "=" + a.Value
+			}
+			fmt.Fprintf(out, "omm8 %s %s\t(%s)\n", c, arg, source)
 		}
 	}
 	recipes := settings.Recipes(files)
 	for _, name := range slices.Sorted(maps.Keys(recipes)) {
 		fmt.Fprintf(out, "recipe %s\t(%s)\n", name, recipes[name].Source)
+	}
+	return nil
+}
+
+// noArgs refuses arguments left after command's flags: Go's flag package
+// takes '--audio false' as --audio and a stray 'false', which would
+// otherwise turn the option on without a word.
+func noArgs(fs *flag.FlagSet, command string) error {
+	if fs.NArg() > 0 {
+		return fmt.Errorf("%s takes no arguments, got %q: give a flag's value as --flag=value, such as --audio=false", command, fs.Args())
 	}
 	return nil
 }

@@ -41,7 +41,7 @@ func TestSettingsFiles(t *testing.T) {
 	for _, want := range []string{
 		"user:    " + filepath.Join(home, "omm8", "config.json") + " (read)",
 		"omm8 bridge --listen 127.0.0.1:9001\t(user)",
-		"omm8 serve --audio true\t(project)",
+		"omm8 serve --audio=true\t(project)",
 		"omm8 serve --port /dev/user\t(user)",
 		"omm8 screen --port /dev/user\t(user)",
 	} {
