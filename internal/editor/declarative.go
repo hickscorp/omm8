@@ -509,11 +509,19 @@ func (e *Editor) Observe() (view.View, error) {
 func (e *Editor) ReadSong(first, count int) (map[int]map[int]string, error) {
 	out := map[int]map[int]string{}
 	end := min(first+count, songRows)
-	for row := first; row < end; {
+	for row, pass := first, 0; row < end; pass++ {
 		if _, err := e.GotoView("song"); err != nil {
 			return out, err
 		}
 		r := row
+		if pass > 0 {
+			// The last row of the next page: the screen then scrolls a whole
+			// page. Aimed at row, the cursor would scroll it one row a pass
+			// when the first page did not start on a multiple of the page.
+			// Not on the first pass: a jump of 16 rows could then page past
+			// rows not yet read.
+			r = min(row+e.layout().GridRows-1, songRows-1)
+		}
 		if _, err := e.MoveCursor(&r, ""); err != nil {
 			return out, err
 		}
@@ -593,7 +601,7 @@ func (e *Editor) ReadGrid(kind string, number int) (Grid, error) {
 	if v.Kind != kind || v.Number == nil || *v.Number != number {
 		return Grid{}, errorf("expected %s %02X on screen, got %s", kind, number, v.Summary())
 	}
-	return Grid{Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+	return Grid{Shared: e.gridShared(v), Rows: GridRows(e.columns(kind), v.Rows)}, nil
 }
 
 // ReadGridAt reads the chain in a song cell, or the phrase on a row of
@@ -613,7 +621,17 @@ func (e *Editor) ReadGridAt(songRow, track int, chainRow *int) (Grid, error) {
 	if v.Kind != kind || v.Number == nil {
 		return Grid{}, errorf("expected a %s on screen, got %s", kind, v.Summary())
 	}
-	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: e.gridShared(v), Rows: GridRows(e.columns(kind), v.Rows)}, nil
+}
+
+// gridShared tells whether the chain, phrase or table v shows is used in
+// several places: its title mark, or for a phrase a chain that holds it
+// in several song cells, which the M8 does not mark.
+func (e *Editor) gridShared(v view.View) bool {
+	if _, n := e.phraseSongCells(deref(v.Number)); v.Kind == "phrase" && n > 1 {
+		return true
+	}
+	return v.Shared
 }
 
 // songPageMissing is the first song row from..to-1 the song view v

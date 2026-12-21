@@ -266,12 +266,23 @@ func (c *Conn) Held() wire.Buttons {
 // new number and puts that in the cell; two EDIT taps on a chain also clone
 // its phrases ("deep clone"). The manual's "[SHIFT]+[OPTION, then EDIT]":
 // holding OPTION too while EDIT is tapped only opens a selection.
-func (c *Conn) Clone(ctx context.Context, edits int) error {
+//
+// armed, when not nil, is asked once OPTION is let go, SHIFT still down:
+// EDIT is tapped only when it says the M8 took OPTION. Without it SHIFT+EDIT
+// pastes the copy buffer, so when armed says no, SHIFT is let go and
+// Clone tells that it tapped no EDIT (false).
+func (c *Conn) Clone(ctx context.Context, edits int, armed func() bool) (bool, error) {
 	hold, gap := c.timing()
-	steps := []pressStep{{wire.Shift, gap}, {wire.Shift | wire.Option, hold}, {wire.Shift, gap}}
+	if err := c.run(ctx, []pressStep{{wire.Shift, gap}, {wire.Shift | wire.Option, hold}, {wire.Shift, gap}}, 0); err != nil {
+		return false, err
+	}
+	if armed != nil && !armed() {
+		return false, c.run(ctx, []pressStep{{0, gap}}, 0)
+	}
+	var steps []pressStep
 	for range edits {
 		steps = append(steps, pressStep{wire.Shift | wire.Edit, hold}, pressStep{wire.Shift, gap})
 	}
 	steps = append(steps, pressStep{0, gap})
-	return c.run(ctx, steps, 0)
+	return true, c.run(ctx, steps, 0)
 }

@@ -294,6 +294,9 @@ func (m *M8) SetLast(col string, v int) { m.last[col] = v }
 // Picking tells whether the effect picker is open.
 func (m *M8) Picking() bool { return m.picking }
 
+// Selecting tells whether a selection is open (select.go).
+func (m *M8) Selecting() bool { return m.sel != nil }
+
 // PressLocked is a user's press, made with the lock held.
 func (m *M8) PressLocked(chord wire.Buttons) {
 	held := m.buttons
@@ -944,7 +947,8 @@ func (m *M8) drawSong(put putFunc) (curRow, curCol, curW int) {
 	return curRow, curCol, curW
 }
 
-// drawChain draws the chain view's rows, and returns its cursor.
+// drawChain draws the chain view's rows, and returns its cursor, which is not
+// drawn while selecting.
 func (m *M8) drawChain(put putFunc) (curRow, curCol, curW int) {
 	lay, cs := m.lay, m.lay.Chain.Columns
 	for r, row := range m.Chains[m.chain] {
@@ -953,6 +957,9 @@ func (m *M8) drawChain(put putFunc) (curRow, curCol, curW int) {
 		put(lay.GridTop+r, cs[1].Col, fmt.Sprintf("%02X", row.Transpose), white, black)
 	}
 	c := cs[m.chainCol]
+	if m.sel != nil {
+		return lay.GridTop + m.chainRow, c.Col, 0
+	}
 	return lay.GridTop + m.chainRow, c.Col, c.Width
 }
 

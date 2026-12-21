@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -115,14 +116,17 @@ func (e *Editor) createTap(kind string) (view.View, error) {
 	}
 	back = e.placed(back)
 	for range 2 { // presses are sometimes dropped during playback
-		if back.CursorText == nil || *back.CursorText != number {
+		if back.Position() != cell || back.CursorText == nil || *back.CursorText != number {
 			break
 		}
 		if back, err = e.editPress("edit+option", "removing it again", nowEmpty); err != nil {
 			if !IsInterference(err) {
 				return back, err
 			}
-			back = e.placed(e.View())
+			// The cursor is the user's now. Never follow it: their cell may
+			// show the same number, and EDIT+OPTION there would empty it.
+			return back, &missedTap{fmt.Errorf("%w (%s %s, inserted at %s by a missed double tap, may still be there)",
+				err, kind, number, fmtPos(cell)), false}
 		}
 	}
 	cleared := back.Position() == cell && back.CursorText != nil && !isHexCell(back.CursorText)
@@ -198,6 +202,15 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	v, err := e.OpenSongCell(songRow, track, false)
 	if err != nil {
 		return v, err
+	}
+	// A phrase in a chain that plays in several song cells plays in each,
+	// and the M8 marks only the chain.
+	if chain, ok := cursorHex(v); ok && !allowShared {
+		if cells := e.chainCells(v, chain); len(cells) > 1 {
+			return v, errorf("song row %02X track %d holds chain %02X, which plays in %d song cells (chain %02X in %s): "+
+				"writing its phrase changes every one; allow_shared=true does that, or clone the chain in this cell first "+
+				"(m8_clone with deep)", songRow, track, chain, len(cells), chain, strings.Join(cells, ", "))
+		}
 	}
 	scratch := -1
 	if !isHexCell(v.CursorText) && e.songPlaying(v) {
@@ -490,12 +503,18 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 	if v.Kind != "phrase" {
 		return v, errorf("not in a phrase (%s)", v.Summary())
 	}
+	uses, oneChain := e.phraseUses(deref(v.Number))
+	if v.Shared && !allowShared && !oneChain {
+		return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
+			deref(v.Number), quote(v.Marks), uses)
+	}
+	// The M8 marks a phrase used by several chain rows, not one whose chain
+	// plays in several song cells: the model knows those cells.
+	if where, n := e.phraseSongCells(deref(v.Number)); n > 1 && !allowShared {
+		return v, errorf("phrase %02X plays in %d song cells (%s): editing it changes every one; allow_shared=true does that, "+
+			"or clone the chain in the one cell to change (m8_clone with deep) and write there", deref(v.Number), n, where)
+	}
 	if v.Shared && !allowShared {
-		uses, oneChain := e.phraseUses(deref(v.Number))
-		if !oneChain {
-			return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
-				deref(v.Number), quote(v.Marks), uses)
-		}
 		// The mark says only "used more than once": a phrase repeated in
 		// one chain (a blues chain) is not shared with anything else that
 		// omm8 has seen (bug 48).
@@ -596,11 +615,73 @@ func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
 	return "; in " + strings.Join(parts, "; "), len(keys) >= 2 && len(parts) == 1
 }
 
+// chainCells names the song cells holding chain: those on the song view v
+// and those the model knows, in song order.
+func (e *Editor) chainCells(v view.View, chain int) []string {
+	keys := map[model.Key]bool{}
+	for _, r := range v.Rows {
+		for t, c := range r.Tracks {
+			if n, ok := hex(c); ok && n == chain {
+				keys[model.SongKey(r.Row, t+1)] = true
+			}
+		}
+	}
+	if e.model != nil {
+		for _, k := range e.model.SongCells(chain) {
+			keys[k] = true
+		}
+	}
+	sorted := slices.SortedFunc(maps.Keys(keys), func(a, b model.Key) int {
+		if a.Row != b.Row {
+			return a.Row - b.Row
+		}
+		return a.Track - b.Track
+	})
+	var names []string
+	for _, k := range sorted {
+		names = append(names, k.Name())
+	}
+	return names
+}
+
+// phraseSongCells says in which song cells omm8 has seen the chains that
+// hold phrase ("chain 05 in song row 00 track 1, song row 04 track 1"), and
+// how many cells that is.
+func (e *Editor) phraseSongCells(phrase int) (string, int) {
+	if e.model == nil || phrase < 0 {
+		return "", 0
+	}
+	var parts []string
+	n, last := 0, -1
+	for _, k := range e.model.ChainRows(phrase) { // by chain, then row
+		if k.Number == last {
+			continue // a chain holding it on several rows
+		}
+		last = k.Number
+		cells := e.model.SongCells(k.Number)
+		if len(cells) == 0 {
+			continue
+		}
+		var names []string
+		for _, c := range cells {
+			names = append(names, c.Name())
+		}
+		n += len(cells)
+		parts = append(parts, fmt.Sprintf("chain %02X in %s", k.Number, strings.Join(names, ", ")))
+	}
+	return strings.Join(parts, "; "), n
+}
+
 // Clone copies the chain or phrase in the cell under the cursor into a new
 // number, with the M8's clone, and puts the new number in the cell: a chain
 // in the song view (deep: its phrases are cloned too), a phrase in a chain.
 // It returns the new number. A press dropped (the cell unchanged) is tried
 // again, twice at most.
+//
+// The clone opens a selection (SHIFT+OPTION) and EDIT clones from it. EDIT
+// is tapped only once the selection shows: without it, SHIFT+EDIT pastes
+// the M8's copy buffer. A selection left open (EDIT dropped) is closed,
+// which copies the cell; a paste found afterwards is said as such.
 func (e *Editor) Clone(deep bool) (view.View, int, error) {
 	v := e.View()
 	key, ok := cellKey(v)
@@ -625,18 +706,52 @@ func (e *Editor) Clone(deep bool) (view.View, int, error) {
 		e.model.Expect(key)
 	}
 	cell := v.Position()
-	e.Log = append(e.Log, fmt.Sprintf("clone (shift held: option, edit*%d)", edits))
+	if e.at == nil {
+		e.placed(v)
+	}
 	w := v
+	shown := 0 // clones whose selection showed, and so had EDIT tapped
 	for try := 0; try < 3; try++ {
 		if err := sleep(e.ctx, e.prof.Firmware.Edit.DoubleTap-time.Since(e.lastEditAny)); err != nil {
 			return w, 0, err
 		}
-		if err := e.conn.Clone(e.ctx, edits); err != nil {
+		// The chord lands wherever the cursor is: check it is still on the
+		// cell, as any edit does.
+		if _, err := e.conn.WaitContentQuiet(e.ctx, e.waits().EditCell.Quiet, e.waits().EditCell.Limit); err != nil {
 			return w, 0, err
 		}
+		if w = e.View(); w.Position() != cell {
+			return w, 0, leftCell(key, "cloning it", w)
+		}
+		e.Log = append(e.Log, fmt.Sprintf("clone (shift held: option, edit*%d)", edits))
+		tapped, err := e.conn.Clone(e.ctx, edits, func() bool {
+			s := e.waitFor(func(s view.View) bool { return selecting(s, v) }, e.waits().Selected)
+			return selecting(s, v)
+		})
 		e.lastEditAny = time.Now()
+		if err != nil {
+			e.closeSelection(v.Kind)
+			return e.View(), 0, err
+		}
+		if !tapped {
+			e.Log = append(e.Log, "(no selection showed: EDIT not tapped)")
+			if w, err = e.closeClone(v, cell, key, before); err != nil {
+				return w, 0, err
+			}
+			continue
+		}
+		shown++
 		w = e.waitFor(func(w view.View) bool { return w.Position() != cell || cursorValue(w) != before }, e.waits().LateCell)
+		if selecting(w, v) { // EDIT dropped: the selection is still open
+			if w, err = e.closeClone(v, cell, key, before); err != nil {
+				return w, 0, err
+			}
+			continue
+		}
 		if w.Position() != cell {
+			if err := e.pasted(v, w, key); err != nil {
+				return w, 0, err
+			}
 			return w, 0, leftCell(key, "cloning it", w)
 		}
 		if cursorValue(w) != before {
@@ -645,7 +760,11 @@ func (e *Editor) Clone(deep bool) (view.View, int, error) {
 	}
 	after := cursorValue(w)
 	now, ok := hex(after)
-	if !ok || now == was {
+	switch {
+	case shown == 0:
+		return w, 0, errorf("%s was not cloned: three times the M8 showed no selection after SHIFT+OPTION "+
+			"(presses dropped?), and omm8 tapped no EDIT, which would have pasted the copy buffer", key.Name())
+	case !ok || now == was:
 		return w, 0, errorf("%s still shows %s after three clones: the M8 has no free number left?", key.Name(), quote(after))
 	}
 	if e.model != nil {
@@ -653,6 +772,113 @@ func (e *Editor) Clone(deep bool) (view.View, int, error) {
 	}
 	e.receiptFor(key, before).After = after
 	return w, now, nil
+}
+
+// selecting tells whether w shows a selection opened on the cell of v: the
+// same view, without a cursor (the M8 draws none on a selection's moving
+// end when it holds a chain or phrase).
+func selecting(w, v view.View) bool {
+	return w.Kind == v.Kind && w.Position().Number == v.Position().Number && w.CursorRow == nil
+}
+
+// closeClone closes a selection a clone may have left open, and puts the
+// cursor back on cell. Closing one copies the cell into the M8's copy
+// buffer: the receipt says so.
+func (e *Editor) closeClone(v view.View, cell view.Position, key model.Key, before string) (view.View, error) {
+	pressed, err := e.closeSelection(v.Kind)
+	if err != nil || !pressed {
+		return e.View(), err
+	}
+	// Outside the song view OPTION is pressed only on a selection; in it,
+	// closing one moves the cursor below it.
+	w := e.View()
+	if v.Kind != "song" || w.Position() != cell {
+		e.receiptFor(key, before).note("a clone's selection stayed open (a press dropped): OPTION closed it, " +
+			"which copied this cell into the M8's copy buffer")
+	}
+	if w.Position() == cell {
+		return w, nil
+	}
+	row := cell.Row
+	return e.MoveCursor(&row, cell.Column)
+}
+
+// closeSelection presses OPTION to close a selection omm8 opened that may
+// still be open (a press dropped, the call cancelled): OPTION copies it
+// into the M8's copy buffer and leaves selection mode. In the song view
+// OPTION does nothing outside a selection; in other views (kind) it is
+// pressed only when no cursor shows. It runs even when the call was
+// cancelled, for a moment at most, and tells whether it pressed.
+func (e *Editor) closeSelection(kind string) (bool, error) {
+	ctx := e.ctx
+	defer func() { e.ctx = ctx }()
+	var cancel context.CancelFunc
+	e.ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), e.waits().Closed+e.waits().Copied)
+	defer cancel()
+	if w := e.View(); w.Kind != kind || kind != "song" && w.CursorRow != nil {
+		return false, nil
+	}
+	if _, err := e.Press("option"); err != nil {
+		return true, err
+	}
+	e.waitFor(func(w view.View) bool { return w.CursorRow != nil }, e.waits().Copied)
+	return true, nil
+}
+
+// pasted is the *Error of a clone that pasted instead: SHIFT+EDIT without
+// the OPTION tap pastes the M8's copy buffer. v is the view before, w
+// after: the same view, the cursor gone down from the cell, and cells on
+// screen changed. Each changed cell gets a receipt. It is nil when w
+// doesn't look so.
+func (e *Editor) pasted(v, w view.View, key model.Key) error {
+	if w.Kind != v.Kind || w.Position().Number != v.Position().Number || w.CursorRow == nil || *w.CursorRow <= *v.CursorRow {
+		return nil
+	}
+	now := map[model.Key]string{}
+	for _, c := range screenCells(w, e.columns(w.Kind)) {
+		now[c.key] = c.text
+	}
+	var changed []string
+	for _, c := range screenCells(v, e.columns(v.Kind)) {
+		if a, ok := now[c.key]; ok && a != c.text {
+			e.receiptFor(c.key, c.text).After = a
+			changed = append(changed, c.key.Name())
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	more := ""
+	if len(changed) > 4 {
+		more = fmt.Sprintf(" and %d more", len(changed)-4)
+	}
+	return errorf("%s was not cloned: the M8 missed the clone's OPTION, and SHIFT+EDIT pasted its copy buffer at the "+
+		"cursor instead (it went from row %02X to %02X; changed on screen: %s%s). In the song view a paste inserts: "+
+		"the rows below moved down too, and m8_set_song can put them back",
+		key.Name(), *v.CursorRow, *w.CursorRow, strings.Join(changed[:min(len(changed), 4)], ", "), more)
+}
+
+// screenCell is a grid cell on screen.
+type screenCell struct {
+	key  model.Key
+	text string
+}
+
+// screenCells lists the cells of a song or chain view on screen, row by
+// row, in the order of cols.
+func screenCells(v view.View, cols []string) []screenCell {
+	var out []screenCell
+	for _, r := range v.Rows {
+		for i, c := range cols {
+			switch {
+			case v.Kind == "song" && i < len(r.Tracks):
+				out = append(out, screenCell{model.SongKey(r.Row, i+1), strings.TrimSpace(r.Tracks[i])})
+			case v.Kind != "song" && v.Number != nil:
+				out = append(out, screenCell{model.GridKey(v.Kind, *v.Number, r.Row, c), strings.TrimSpace(r.Cells[c])})
+			}
+		}
+	}
+	return out
 }
 
 // DeepenClone makes chain clone's phrases its own, clone being a deep
