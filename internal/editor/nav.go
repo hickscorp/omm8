@@ -679,6 +679,11 @@ type trail struct {
 	instrument int
 	param      string
 	moved      bool
+	// project is the project view's cursor place as first seen (its items
+	// LOAD, SAVE, MAPPINGS... have no label), projectMoved: a project view
+	// showed it elsewhere since.
+	project      *place
+	projectMoved bool
 }
 
 // saw records what v tells about the trail, and returns v.
@@ -713,6 +718,13 @@ func (e *Editor) saw(v view.View) view.View {
 			t.chain = &p
 		}
 		t.chainMoved = t.chainMoved || t.chain != nil && (p.Number != t.chain.Number || p.Row != t.chain.Row)
+	case "project":
+		if at, ok := e.cursorPlace(); ok && v.CursorText != nil {
+			if t.project == nil {
+				t.project = &at
+			}
+			t.projectMoved = t.projectMoved || at != *t.project
+		}
 	}
 	if n, ok := e.currentInstrument(v); ok {
 		if t.instrument < 0 {
@@ -765,11 +777,11 @@ func (e *Editor) Where() view.Position {
 
 // Restore puts the cursor back where the user had it: the song cell and
 // chain row they reached their view through, the current instrument and
-// its parameter, when the action moved them, then their view and its
-// cursor. It tells whether the cursor arrived: nil, or what to note in
-// the answer. A way back that fails, or ends elsewhere, is tried once
-// more; a press of the player's (an *Interference) stops it at once, and
-// leaves the cursor to them.
+// its parameter, and the project's item, when the action moved them, then
+// their view and its cursor. It tells whether the cursor arrived: nil, or
+// what to note in the answer. A way back that fails, or ends elsewhere,
+// is tried once more; a press of the player's (an *Interference) stops it
+// at once, and leaves the cursor to them.
 func (e *Editor) Restore(p view.Position) error {
 	t := e.trail
 	e.trail.off = true
@@ -836,6 +848,18 @@ func (e *Editor) restore(p view.Position, t trail) error {
 		if t.param != "" {
 			// Best effort: another instrument type may not have it.
 			if _, err := e.MoveToParam(t.param); IsInterference(err) {
+				return err
+			}
+		}
+	}
+	// The project's item, which the way to the MIDI mappings moves: a
+	// player who opens the project view and presses EDIT finds the item
+	// they left. Best effort too; the player's own view comes next.
+	if t.project != nil && t.projectMoved && p.Kind != "project" && p.Kind != nav.Mappings.Kind {
+		if _, err := e.GotoProject(); IsInterference(err) {
+			return err
+		} else if err == nil {
+			if _, err := e.MoveToPlace("the project's item", t.project.row, t.project.col); IsInterference(err) {
 				return err
 			}
 		}

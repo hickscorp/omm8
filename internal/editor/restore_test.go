@@ -226,3 +226,39 @@ func TestRestoreTriesAgain(t *testing.T) {
 		})
 	}
 }
+
+// The way to the MIDI mappings moves the project's item to MAPPINGS:
+// Restore puts back the item the player left (LOAD), even when they were
+// on another view (dev-baseline-21).
+func TestRestoreProjectItem(t *testing.T) {
+	r := tableRig(t)
+	ed := r.editor()
+	if _, err := ed.gotoProjectItem("PROJECT", "LOAD"); err != nil {
+		r.fail(t, ed, err)
+	}
+	item, ok := ed.cursorPlace()
+	if !ok {
+		t.Fatal("no cursor on the project view")
+	}
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	p := ed.Where()
+	if _, err := ed.ReadMappings(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if err := ed.Restore(p); err != nil {
+		t.Errorf("Restore: %v", err)
+	}
+	if v := ed.View(); v.Position() != p {
+		t.Errorf("Restore left the M8 on %s, want %+v", v.Summary(), p)
+	}
+	ed = r.editor()
+	if _, err := ed.GotoProject(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if at, ok := ed.cursorPlace(); !ok || at != item {
+		t.Fatalf("the project's cursor is on %+v (%s), want %+v (LOAD)", at, cursorValue(ed.View()), item)
+	}
+}
