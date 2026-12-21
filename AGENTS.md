@@ -28,12 +28,13 @@ omm8 is a Go project ([md/architecture.md](md/architecture.md)), built with
 the [Makefile](Makefile).
 
 ```sh
-make build lint test        # bin/omm8 (static, no cgo), vet and gofmt, the tests
+make build lint test        # bin/omm8 (static, no cgo), vet, gofmt, staticcheck and shellcheck, the tests
 make race                   # the tests under the race detector (needs gcc)
 make device                 # the editor on the real M8 (writes, then empties, a free song row at the end of track 1, and table FF when empty)
 make golden                 # rewrite the golden files, after a deliberate change to the reading
 make md                     # format the Markdown (Prettier) and check its spelling (cSpell)
-make dist                   # the release binaries and SHA256SUMS, in build/dist
+make md-check               # the same checks, changing nothing
+make dist                   # the release binaries, SHA256SUMS and THIRD_PARTY_LICENSES, in build/dist
 bin/omm8 screen             # the M8's screen as text
 bin/omm8 serve              # MCP server (register it only when needed: DEVELOPMENT.md)
 bin/omm8 bridge             # web UI on http://127.0.0.1:8008
@@ -42,8 +43,9 @@ bin/omm8 manual WORDS...    # look in the M8 manual (or --page N), instead of gr
 ```
 
 Before saying a change works: `make build lint test`, and `make race` when it
-touches goroutines (device, observer, turns, the UI, the bridge). After
-editing Markdown, `make md`; new words go in [cspell.json](cspell.json).
+touches goroutines (device, observer, turns, the UI, the bridge, mcpserver,
+audio, midi). After editing Markdown, `make md`; new words go in
+[cspell.json](cspell.json).
 
 Downloads (tycmd, firmware, manual) go through `tools/fetch.sh`. Binaries are
 gitignored, and so are recordings in `captures/`. Developer helpers live in
@@ -58,9 +60,11 @@ Never leave a command waiting on stdin: a stray `cat >` once hung a run.
 
 ## Rules
 
-- **Git:** commit at meaningful milestones with a plain message. No
-  attribution lines (no co-author or "generated with" lines) in commits or
-  pull requests. Tag and push only when the user asks.
+- **Git:** one branch per change, pushed to `origin`, never committed on
+  `main`: the user merges ([memory/feature-branches.md](memory/feature-branches.md)).
+  Commit at meaningful milestones with a plain message. No attribution lines
+  (no co-author or "generated with" lines) in commits or pull requests. Tag
+  only when the user asks.
 - **Changelog:** a change that agents, players or scripts would notice adds a
   line under _Unreleased_ in [CHANGELOG.md](CHANGELOG.md), in the same commit.
   Releases are `vX.Y.Z` tags, and Forgejo CI publishes them
