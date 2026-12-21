@@ -115,10 +115,11 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 }
 
 // CheckConn checks a press against the connection's screen, counting the
-// buttons it holds. A refusal because the screen was half drawn is checked
-// again once the screen has settled.
+// buttons it holds and those the player holds, which the M8 gets with it.
+// A refusal because the screen was half drawn is checked again once the
+// screen has settled.
 func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, fw *profile.Firmware) error {
-	b |= c.Held()
+	b |= c.Held() | c.PlayerHeld()
 	if b&wire.Edit == 0 {
 		return nil
 	}

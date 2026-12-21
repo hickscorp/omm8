@@ -610,10 +610,13 @@ func (e *Editor) receiptFor(key model.Key, before string) *Receipt {
 	return r
 }
 
-// IsInterference tells whether err means the user is using the M8.
+// IsInterference tells whether err means the user is using the M8: an
+// *Interference, or a press the connection did not send because the
+// player holds a button (*device.PlayerHeldError).
 func IsInterference(err error) bool {
 	var i *Interference
-	return errors.As(err, &i)
+	var held *device.PlayerHeldError
+	return errors.As(err, &i) || errors.As(err, &held)
 }
 
 // quote shows s in quotes for messages.

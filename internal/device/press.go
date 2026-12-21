@@ -11,15 +11,34 @@ import (
 )
 
 // SetButtons sends a button state: omm8's own press. The M8 gets it with
-// the buttons the player holds.
+// the buttons the player holds, so a state that puts a button down while
+// the player holds one is not sent: it is a *PlayerHeldError. Letting go
+// always passes.
 func (c *Conn) SetButtons(b wire.Buttons) error {
+	c.buttonsMu.Lock()
+	defer c.buttonsMu.Unlock()
+	if b&^c.ownButtons != 0 && c.playerButtons != 0 {
+		return &PlayerHeldError{Held: c.playerButtons, Press: b}
+	}
 	c.mu.Lock()
 	c.state.LastPress = time.Now()
 	c.mu.Unlock()
-	c.buttonsMu.Lock()
-	defer c.buttonsMu.Unlock()
 	c.ownButtons = b
 	return c.send(wire.Controller(b | c.playerButtons))
+}
+
+// PlayerHeldError is a press omm8 did not send because the player holds
+// buttons on the M8: the M8 would have read both hands as one chord (the
+// player's EDIT and omm8's DOWN as EDIT+DOWN, which changes a value).
+type PlayerHeldError struct {
+	Held  wire.Buttons // the player's
+	Press wire.Buttons // omm8's, not sent
+}
+
+// Error says what was not pressed, and what to do.
+func (e *PlayerHeldError) Error() string {
+	return fmt.Sprintf("the user is holding %s on the M8, and omm8's %s would have combined with it: "+
+		"omm8 stopped pressing. Retry once they let go", e.Held, e.Press)
 }
 
 // SetPlayerButtons sends the player's button state, from the bridge or the
@@ -76,12 +95,18 @@ type pressStep struct {
 	hold    time.Duration
 }
 
-// run sends each step's state and waits for its time. If ctx ends, it sends
-// rest (the buttons that may stay down) before returning the error, so no
-// key is left pressed halfway through a chord.
+// run sends each step's state and waits for its time. If ctx ends, or a
+// step is refused because the player holds a button, it sends rest (the
+// buttons that may stay down) before returning the error, so no key is
+// left pressed halfway through a chord.
 func (c *Conn) run(ctx context.Context, steps []pressStep, rest wire.Buttons) error {
 	for _, s := range steps {
 		if err := c.SetButtons(s.buttons); err != nil {
+			if _, ok := err.(*PlayerHeldError); ok {
+				// rest is refused too only if it puts a button down: what
+				// is down then stays, as after a cancel.
+				_ = c.SetButtons(rest)
+			}
 			return err
 		}
 		if err := sleep(ctx, s.hold); err != nil {
