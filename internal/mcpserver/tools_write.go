@@ -112,14 +112,16 @@ phrase (unused numbers).
 - Only the given fields of the given steps change.
 - While the song plays, a new chain is built out of the way and put in
   its song cell once written, so the track never plays it empty.
-- An empty song cell above song_row on this track is a loop point:
-  playback started above it never reaches this chain.
+- An empty song cell above song_row on this track is its loop point:
+  playback started above it doesn't reach this chain unless SNG, HOPFF
+  or a cue changes that.
 - A chain shorter than the others of its song row makes its track drift:
   write its other rows before the song reaches them.
 - A phrase used in several places is refused unless allow_shared=true.
 - Answers ok and the receipts; FAILED or STOPPED with the screen
-  otherwise. A chain it created is then taken out of the song again
-  (when the user stepped in, the answer says where it was left).`,
+  otherwise. A chain built out of the way (the song playing) is then
+  taken out of the song again (when the user stepped in, the answer says
+  where it was left); one created in its song cell stays there.`,
 		func(ctx context.Context, in writePhraseIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				_, err := ed.WritePhraseAt(must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track)), must(rowArg(in.ChainRow, "chain_row")),
@@ -255,8 +257,8 @@ then answer every setting as it now is; without params, only read them.
   DECAY:SHIMMER": "E0:00".
 - Values are hex 00-FF. They are the whole song's: the returns are
   levels of m8_mixer (MX, DE, RE).
-Names and values are checked before the first press. The INPUT EQ
-buttons open EQ editors omm8 doesn't read yet.`,
+Names and values are checked before the first press. m8_eq reads and
+sets the INPUT EQs.`,
 		func(ctx context.Context, in effectsIn) (*mcp.CallToolResult, error) {
 			params := map[string]string{}
 			for l, v := range in.Params {
@@ -283,9 +285,9 @@ buttons open EQ editors omm8 doesn't read yet.`,
 	}
 	tool(ts, "m8_scale", `Set a scale's KEY and which notes are on, then answer the scale as it
 now is; without params, only read it.
-- A scale is the M8's, not the song's: changing one changes every song
-  that uses it. Prefer a scale no song of the user's uses, and pick it
-  with m8_project SCALE.
+- A scale is the project's (16 per project, manual p. 28): changing one
+  changes every part of this song that uses it. To try one out, set a
+  scale the song doesn't use and pick it with m8_project SCALE.
 - KEY: C C# D D# E F F# G G# A A# B.
 - "<NOTE> EN": ON or OFF (shown "--"), for C to B, counted from C.
 - Read only: "<NOTE> OFFSET" and "<NOTE> CENTS" (the note's tuning, in

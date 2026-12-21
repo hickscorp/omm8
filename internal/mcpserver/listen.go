@@ -75,7 +75,8 @@ nothing, so it can run while the user plays.
   "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
   position then), rms, peak, bands (in the bands order), centroid_hz,
   loudest_hz. Positions come from the screen, a tenth of a second or so
-  behind the audio.- recent=true answers at once from the last seconds omm8 recorded in
+  behind the audio.
+- recent=true answers at once from the last seconds omm8 recorded in
   the background (only with omm8 serve --audio): what just happened.
 - Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
 		func(ctx context.Context, in listenIn) (*mcp.CallToolResult, error) {
@@ -102,7 +103,7 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	opts := audio.Options{}
 	if in.SilenceDB != nil {
 		if *in.SilenceDB >= 0 || *in.SilenceDB < audio.Floor {
-			return "FAILED: silence_db must be below 0"
+			return fmt.Sprintf("FAILED: silence_db must be below 0 and at least %g (dBFS)", audio.Floor)
 		}
 		opts.SilenceDB = *in.SilenceDB
 	}

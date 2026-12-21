@@ -92,6 +92,12 @@ Writing
 - m8_write_phrase creates the chain and phrase it needs; m8_set_song,
   m8_set_chain, m8_set_phrase, m8_set_table, m8_instrument, m8_mixer,
   m8_project and m8_groove set existing ones.
+- m8_effects sets chorus, delay and reverb; m8_eq the EQs; m8_scale the
+  project's scales.
+- m8_table_recipe writes a table that varies as it plays; m8_conductor a
+  track that directs the song on a timeline (fades, transposes).
+- m8_save and m8_load: only when the user asks to save, or to load that
+  song.
 - Not idempotent: m8_song_rows (inserts song rows), m8_clone (a new number
   each call).
 - Every write answers with receipts: each cell's value before and after.

@@ -75,7 +75,11 @@ acting, and often while the user plays.
   since: "row 04 track 2: not played; played 00-01 x3 since" (rows seen
   in the song view), or "not observed" (no song view since). Gone once
   played or overwritten.
-- ui: the web UI's address (serve --ui), or why it isn't served.`,
+- ui: the web UI's address (serve --ui), or why it isn't served.
+- audio (serve --audio): the last 10 s of the M8's audio: peak and RMS
+  levels, clipping, silences, or why it isn't recording.
+- clock (serve --clock): the M8's MIDI clock: bpm, beat_ms, bar_ms,
+  running, position (bar.beat.step), or why there is none.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)

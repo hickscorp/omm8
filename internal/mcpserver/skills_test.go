@@ -190,3 +190,41 @@ func TestNoCursorPromiseForAllMIDI(t *testing.T) {
 		}
 	}
 }
+
+// Tool descriptions and the instructions follow the code: no claim the
+// code has since disproved, no bullet glued to the line before.
+func TestDescriptionsFollowTheCode(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := map[string]string{}
+	for _, tl := range res.Tools {
+		desc[tl.Name] = tl.Description
+		if i := strings.Index(tl.Description, ".- "); i >= 0 {
+			t.Errorf("%s: a bullet glued to the line before: %q", tl.Name, tl.Description[max(i-30, 0):i+10])
+		}
+	}
+	for _, c := range []struct{ tool, not, why string }{
+		{"m8_effects", "doesn't read yet", "m8_eq reads and sets the INPUT EQs"},
+		{"m8_scale", "A scale is the M8's", "16 scales per project (manual p. 28)"},
+		{"m8_write_phrase", "never reaches this chain", "SNG, HOPFF or a cue can reach it"},
+		{"m8_write_phrase", "A chain it created is then taken out", "only a chain built out of the way is"},
+	} {
+		if strings.Contains(desc[c.tool], c.not) {
+			t.Errorf("%s says %q: %s", c.tool, c.not, c.why)
+		}
+	}
+	for _, want := range []string{"audio (serve --audio)", "clock (serve --clock)"} {
+		if !strings.Contains(desc["m8_state"], want) {
+			t.Errorf("m8_state's description lacks %q, which it answers", want)
+		}
+	}
+	for _, name := range []string{"m8_effects", "m8_eq", "m8_scale", "m8_conductor", "m8_table_recipe", "m8_save", "m8_load"} {
+		if !strings.Contains(Instructions, name) {
+			t.Errorf("the instructions don't name %s", name)
+		}
+	}
+}

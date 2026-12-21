@@ -93,7 +93,7 @@ omm8 comes with skills, instructions an agent follows for a whole session, one f
 | `m8-compose`   | composes a song with you one change at a time: theme, key and mood first, then one small thing at a time, and "keep, mutate or revert?"             |
 | `m8-autopilot` | composes a whole song on its own while you play along on another instrument; a second agent, the "producer", answers its questions for you          |
 | `m8-perform`   | performs over a playing song through MIDI (filter rides, delay throws, cues to other sections), its CC moves never moving the cursor while you edit |
-| `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades, transposes and ends it on a timeline, and tables that vary by chance          |
+| `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades it in and out and transposes it on a timeline, and tables that vary by chance  |
 
 Install them into the folder your agent reads skills from, then ask for what you want ("let's compose something in A minor", "make a song on your own while I play guitar"):
 
