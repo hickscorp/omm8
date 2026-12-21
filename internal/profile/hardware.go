@@ -78,6 +78,10 @@ type Font struct {
 	Name   string
 	Cell   image.Point
 	Origin image.Point
+	// Glyph is where a character's pixels are, from the position the M8
+	// draws it at: rectangles are drawn at their position, characters
+	// lower. Empty means unknown: the web UI then fills the cell.
+	Glyph image.Rectangle
 }
 
 // CursorStyle is a way the M8 draws its cursor.
@@ -154,7 +158,11 @@ var model02 = Hardware{
 	MIDIName: "M8",
 	Audio:    m8Audio,
 	Fonts: []Font{
-		{ID: 1, Name: "large", Cell: image.Pt(12, 14)},
+		// A 10x10 glyph 4 pixels below the character's position, as m8c
+		// draws the font (text_offset_y 4); recordings agree: the cursor's
+		// brackets around a value on row y run from y+1 to y+17, one pixel
+		// clear of the glyphs above and below.
+		{ID: 1, Name: "large", Cell: image.Pt(12, 14), Glyph: image.Rect(0, 4, 10, 14)},
 	},
 	Cursor:     bracketCursor,
 	Press:      frameTiming,

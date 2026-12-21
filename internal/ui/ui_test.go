@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -105,6 +106,11 @@ func TestScreenStream(t *testing.T) {
 		}
 		if f.Size != [2]int{480, 320} || f.Cell != [2]int{12, 14} || len(f.Chars) < 100 || !strings.HasPrefix(f.Profile, "M8 Model:02") {
 			t.Fatalf("frame: size %v cell %v %d chars, %s", f.Size, f.Cell, len(f.Chars), f.Profile)
+		}
+		// The large font's glyphs are 10x10, 4 pixels below where they are
+		// drawn: the browser puts them there, clear of the cursor.
+		if !slices.Equal(f.Glyph, []int{0, 4, 10, 10}) {
+			t.Fatalf("glyph %v", f.Glyph)
 		}
 		return
 	}

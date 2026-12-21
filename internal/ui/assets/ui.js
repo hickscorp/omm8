@@ -59,18 +59,26 @@ function draw(f) {
     const x0 = w - f.wave.ys.length;
     f.wave.ys.forEach((y, i) => ctx.fillRect(x0 + i, y, 1, 1));
   }
-  // The M8's font is wide: stretch a monospace font to fill each cell.
-  ctx.font = `600 ${ch - 1}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
-  ctx.textBaseline = "top";
+  // A character's pixels are in its glyph box, which the profile knows (the
+  // M8 draws text lower than its position); unknown, a box inside the cell.
+  // Its background fills the box, as the M8's does, else the cell.
+  const [gx, gy, gw, gh] = f.glyph || [1, 2, cw - 2, ch - 4];
+  const back = f.glyph || [0, 0, cw, ch];
+  // The M8's font is wide: stretch a monospace font so a capital fills the
+  // glyph box, its baseline on the box's bottom.
+  ctx.font = `600 100px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
+  ctx.textBaseline = "alphabetic";
   ctx.textAlign = "center";
-  const sx = (cw * 0.82) / ctx.measureText("M").width;
+  const m = ctx.measureText("M");
+  const sx = (gw * 0.9) / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+  const sy = gh / m.actualBoundingBoxAscent;
   for (const [x, y, c, fg, bg] of f.chars) {
     if (bg) {
       ctx.setTransform(k, 0, 0, k, 0, 0);
       ctx.fillStyle = bg;
-      ctx.fillRect(x, y, cw, ch);
+      ctx.fillRect(x + back[0], y + back[1], back[2], back[3]);
     }
-    ctx.setTransform(k * sx, 0, 0, k, k * (x + cw / 2), k * (y + 1));
+    ctx.setTransform(k * sx, 0, 0, k * sy, k * (x + gx + gw / 2), k * (y + gy + gh));
     ctx.fillStyle = fg;
     ctx.fillText(c, 0, 0);
   }
