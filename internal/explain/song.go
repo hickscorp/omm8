@@ -179,8 +179,18 @@ func (in SongIn) Map(rules Rules) SongMap {
 					} else {
 						target = "nothing (the cell to its left is empty)"
 					}
+				default:
+					if l, ok := phraseAbove(g, f.step, f.col); ok {
+						target = fmt.Sprintf("the previous command, %s (step %X)", l, l.step)
+					}
 				}
 				out.Random = append(out.Random, fmt.Sprintf("%s: %s randomizes %s: first digit by up to %X, second by up to %X", at, f, target, v>>4, v&0xF))
+			case "REP":
+				// REP repeats the command before it, adding its value: a fade when
+				// that is VMV (m8_docs generative 2.5).
+				if l, ok := phraseAbove(g, f.step, f.col); ok && slices.Contains(rules.SongFX, l.cmd) {
+					out.Song = append(out.Song, fmt.Sprintf("%s: %s repeats %s (step %X), adding %s each time: %s moves on its own", at, f, l, l.step, f.val, help(l.cmd)))
+				}
 			case "TBX", "TBL":
 				if ok && v != 0 {
 					started[v] = append(started[v], fmt.Sprintf("%s %s", at, f))
@@ -277,4 +287,17 @@ func songLines(where string, t Table) []string {
 		out[i] = where + " " + l
 	}
 	return out
+}
+
+// phraseAbove is the nearest effect above step in column col of a phrase,
+// other than RND, RNL or REP.
+func phraseAbove(g Grid, step, col int) (fxCell, bool) {
+	cells := phraseFX(g)
+	for i := len(cells) - 1; i >= 0; i-- {
+		c := cells[i]
+		if c.col == col && c.step < step && c.cmd != "RND" && c.cmd != "RNL" && c.cmd != "REP" {
+			return c, true
+		}
+	}
+	return fxCell{}, false
 }

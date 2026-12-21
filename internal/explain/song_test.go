@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -64,5 +65,22 @@ func TestSongMap(t *testing.T) {
 		if strings.Contains(c, "track 1") || strings.Contains(c, "track 2 ") {
 			t.Errorf("a voice is no conductor: %s", c)
 		}
+	}
+}
+
+// RND re-rolls the command above it in its column, and REP after a VMV is a
+// fade of the whole song.
+func TestSongMapRepeats(t *testing.T) {
+	in := SongIn{
+		Song:    map[int]map[int]string{0: {8: "00"}},
+		Chains:  map[int]Grid{0: {"0": {"phrase": "00"}}},
+		Phrases: map[int]Grid{0: {"0": {"fx1": "VMVE0", "fx2": "PIT00"}, "4": {"fx1": "REPF0", "fx2": "RND0F"}}},
+	}
+	got := in.Map(rules)
+	if want := "phrase 00 step 4 (row 00 track 8): REPF0 repeats VMVE0 (step 0), adding F0 each time: MIX VOLUME moves on its own"; !slices.Contains(got.Song, want) {
+		t.Errorf("no %q in %q", want, got.Song)
+	}
+	if len(got.Random) != 1 || !strings.Contains(got.Random[0], "RND0F randomizes the previous command, PIT00 (step 0)") {
+		t.Errorf("random %q", got.Random)
 	}
 }

@@ -313,7 +313,9 @@ func (in TableIn) Explain(rules Rules) Table {
 					what = fmt.Sprintf("randomizes %s: %s", l, ranges)
 				}
 			default:
-				if l := lastLeft(rows[c.row], c.row, c.col); l != nil {
+				if l := above(rows, c.row, c.col); l != nil {
+					what = fmt.Sprintf("randomizes the previous command, %s (row %X): %s", l, l.row, ranges)
+				} else if l := lastLeft(rows[c.row], c.row, c.col); l != nil {
 					what = fmt.Sprintf("randomizes the previous command, %s: %s", l, ranges)
 				} else {
 					what = "randomizes the previous command: " + ranges
@@ -418,7 +420,11 @@ func (in TableIn) duration(n, tic int, ticks bool, rules Rules) string {
 		return s
 	}
 	beats := float64(t) / float64(rules.TicksPerBeat)
-	s += " (" + strconv.FormatFloat(beats, 'f', -1, 64) + " beats"
+	unit := " beats"
+	if beats == 1 {
+		unit = " beat"
+	}
+	s += " (" + strconv.FormatFloat(beats, 'f', -1, 64) + unit
 	if in.Tempo > 0 {
 		s += fmt.Sprintf(", %.2f s at %s BPM", beats*60/in.Tempo, strconv.FormatFloat(in.Tempo, 'f', -1, 64))
 	} else {
@@ -509,4 +515,15 @@ func emptyColumn(rows []map[string]string, c int) bool {
 		}
 	}
 	return true
+}
+
+// above is the nearest effect above row r in column col, other than RND
+// or RNL, or nil: what an RND there re-rolls (m8_docs generative 2.3).
+func above(rows []map[string]string, r, col int) *cell {
+	for i := r - 1; i >= 0; i-- {
+		if c := cellAt(rows[i], i, col); c != nil && c.cmd != "RND" && c.cmd != "RNL" {
+			return c
+		}
+	}
+	return nil
 }

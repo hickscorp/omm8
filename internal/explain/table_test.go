@@ -88,12 +88,12 @@ func TestDrift(t *testing.T) {
 		"2: HOP01 HOP01",
 		"F: TIC18 TIC18",
 	), Instrument: true, TIC: "06"}.Explain(rules)
-	if !strings.HasPrefix(got.Speed, "TIC18 on row F: a row every 24 ticks (1 beats; the tempo is not known yet: m8_project reads it)") {
+	if !strings.HasPrefix(got.Speed, "TIC18 on row F: a row every 24 ticks (1 beat; the tempo is not known yet: m8_project reads it)") {
 		t.Errorf("speed %q", got.Speed)
 	}
 	has(t, got, got.Loop, "FX1, FX2 play rows 0 once, then rows 1-2 again and again: 2 rows")
-	has(t, got, got.Random, "row 1 RND07: randomizes the previous command, RND01")
-	has(t, got, got.Random, "row 1 RND01: randomizes the previous command: its first digit by up to 0 and its second by up to 1")
+	has(t, got, got.Random, "row 1 RND07: randomizes the previous command, LF402 (row 0)")
+	has(t, got, got.Random, "row 1 RND01: randomizes the previous command, LF302 (row 0): its first digit by up to 0 and its second by up to 1")
 }
 
 // A conductor table: a random transpose of the whole song, most of the time.
