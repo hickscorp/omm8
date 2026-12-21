@@ -88,7 +88,7 @@ The [README](README.md) and the pages it links to are for people who use a relea
 - m8c tried on the device (MIDI has been, on the Model:02), and the rest of [md/architecture.md](md/architecture.md#left-to-do).
 - Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
 - Cloning shared phrases, instrument names, effect settings (chorus, delay, reverb), mutes and solos, live-mode control.
-- Speed: fewer screen round trips for long edits.
+- Speed: the waits after presses are already short; the M8 takes about one step per 43-50 ms, so what costs is long trips ([md/protocol-notes.md](md/protocol-notes.md)). Left to try: 25 ms holds (about a tenth faster), checked for dropped presses during playback.
 - Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings and the scale editor first, then the instrument pool, the EQ editors and the MIDI mappings list. Then tools for writing generative tables.
 - Listening, what is left ([md/listening.md](md/listening.md#status)): a rough pitch per segment, then the raw ALSA fallback if someone needs it.
 - Remote omm8: MCP over HTTP with token auth, so agents on any computer reach an M8 plugged into a Raspberry Pi on the network; named sessions, watch, play and edit roles, and a turn the agents pass between them for jams ([md/remote.md](md/remote.md)).
