@@ -132,3 +132,24 @@ func TestClockWithoutTransport(t *testing.T) {
 		t.Errorf("ticks alone: %v", clock)
 	}
 }
+
+// A clock that went quiet for seconds is off, whatever came before (a
+// stray byte at open, a song with SYNC OUT off loaded): m8_state says how
+// to turn it on, not that the M8 stopped sending it.
+func TestClockQuietIsOff(t *testing.T) {
+	t.Parallel()
+	_, _, s := client(t)
+	s.listenMIDI = func(ctx context.Context, _ string, c *midi.Clock) error {
+		c.Feed([]byte{0xFC, 0xF8}, time.Now().Add(-5*time.Second))
+		<-ctx.Done()
+		return nil
+	}
+	s.startClock(s.ctx)
+	eventually(t, "the hint", func() bool {
+		return strings.Contains(s.state("test"), `"clock": "no clock from the M8: it sends one with PROJECT > MIDI SETTINGS > SYNC OUT`)
+	})
+	s.clk.clock.Feed([]byte{0xF8}, time.Now().Add(-time.Second))
+	if st := s.state("test"); !strings.Contains(st, "the M8 stopped sending its clock") {
+		t.Errorf("a second without ticks: %s", st)
+	}
+}

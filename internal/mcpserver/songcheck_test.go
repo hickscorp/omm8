@@ -59,21 +59,21 @@ func TestPlayWarnings(t *testing.T) {
 			"track 4: no chain on row 01 or above, silent; chains from row 03 not played (song rows)",
 		}},
 		{8, []string{
-			"track 1: empty on row 08, plays rows 04 instead (song rows); flow FX not checked: chains 02 unseen",
-			"track 2: empty on row 08, plays rows 00-02 instead (song rows); flow FX not checked: chains 03 unseen",
-			"track 4: empty on row 08, plays rows 03 instead (song rows); flow FX not checked: chains 04 unseen",
+			"track 1: empty on row 08, plays rows 04 instead (song rows), which may end playback; flow FX not checked: chains 02 unseen",
+			"track 2: empty on row 08, plays rows 00-02 instead (song rows), which may end playback; flow FX not checked: chains 03 unseen",
+			"track 4: empty on row 08, plays rows 03 instead (song rows), which may end playback; flow FX not checked: chains 04 unseen",
 		}},
 		{4, []string{
-			"track 2: empty on row 04, plays rows 00-02 instead (song rows); flow FX not checked: chains 03 unseen",
-			"track 4: empty on row 04, plays rows 03 instead (song rows); flow FX not checked: chains 04 unseen",
+			"track 2: empty on row 04, plays rows 00-02 instead (song rows), which may end playback; flow FX not checked: chains 03 unseen",
+			"track 4: empty on row 04, plays rows 03 instead (song rows), which may end playback; flow FX not checked: chains 04 unseen",
 		}},
 	} {
-		if got := playWarnings(m, 8, c.start); !slices.Equal(got, c.want) {
+		if got := playWarnings(m, 8, c.start, false); !slices.Equal(got, c.want) {
 			t.Errorf("from row %02X:\n got %q\nwant %q", c.start, got, c.want)
 		}
 	}
 	// Rows never seen: nothing is claimed.
-	if got := playWarnings(m, 8, 0x20); len(got) != 0 {
+	if got := playWarnings(m, 8, 0x20, false); len(got) != 0 {
 		t.Errorf("from an unseen row: %q", got)
 	}
 }

@@ -14,8 +14,9 @@ import (
 // the empty cell above; a track empty on the start row jumps back the
 // same way, to the chains above it (protocol-notes.md). It says nothing
 // about tracks with no chain seen, or whose cells it needs were not seen:
-// no warning is not a clean bill of health.
-func playWarnings(m *model.Model, tracks, start int) []string {
+// no warning is not a clean bill of health. live tells whether the M8 is
+// in live mode, read before playback started.
+func playWarnings(m *model.Model, tracks, start int, live bool) []string {
 	var out []string
 	for t := 1; t <= tracks; t++ {
 		v, ok := songflow.Chain(m, start, t)
@@ -33,14 +34,16 @@ func playWarnings(m *model.Model, tracks, start int) []string {
 				if !ok {
 					continue
 				}
-				out = append(out, fmt.Sprintf("track %d: empty on row %02X, plays rows %s instead (song rows); %s",
-					t, start, songflow.Span(first, last), songflow.Conditions(m, t, first, last)))
+				// The M8 played nothing from a row with track 8 empty and a
+				// chain above (6.6.5): a fallback may end playback.
+				out = append(out, fmt.Sprintf("track %d: empty on row %02X, plays rows %s instead (song rows), which may end playback; %s",
+					t, start, songflow.Span(first, last), songflow.ConditionsLive(m, t, first, last, live)))
 				continue
 			}
 			if next, ok := songflow.Below(m, t, start); ok {
 				w := fmt.Sprintf("track %d: no chain on row %02X or above, silent; chains from row %02X not played (song rows)",
 					t, start, next)
-				if live := m.UI().Live; live != nil && *live {
+				if live {
 					w += "; unless cued"
 				}
 				out = append(out, w)
@@ -61,7 +64,7 @@ func playWarnings(m *model.Model, tracks, start int) []string {
 			continue
 		}
 		out = append(out, fmt.Sprintf("track %d: loops at empty row %02X back to row %02X, chains from row %02X not played (song rows); %s",
-			t, gap, first, next, songflow.Conditions(m, t, first, gap-1)))
+			t, gap, first, next, songflow.ConditionsLive(m, t, first, gap-1, live)))
 	}
 	return out
 }

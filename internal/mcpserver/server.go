@@ -254,6 +254,8 @@ type Server struct {
 	mu         sync.Mutex // MIDI
 	midi       midi.Out
 	midiMaps   map[ccOn][]learnedMap // what each CC moves, as omm8 learned it
+	mapsRead   time.Time             // when m8_midi_mappings last read the song's mappings, zero once stale
+	mappedCCs  map[int]bool          // the CCs the song mapped then, to anything
 	ramps      map[ccOn]*sweepRun    // the CC sweeps running
 	noteOffs   map[int]heldNote      // notes m8_midi_note plays, until their note-off, by id
 	noteID     int

@@ -91,6 +91,11 @@ type Waits struct {
 	// PlayStart: the play markers show within PlayStart of PLAY on a
 	// stopped song.
 	PlayStart time.Duration
+	// Note: a note played on a stopped song (keyjazz, a MIDI note) shows
+	// in the track display within Note of its start; NoteShown: a MIDI
+	// note's stays shown up to NoteShown after it ends (about 4.5 s for a
+	// 300 ms note on 6.6.5).
+	Note, NoteShown time.Duration
 	// Copied: the song view's selection shows copied (OPTION) within
 	// Copied.
 	Copied time.Duration
@@ -194,6 +199,8 @@ var frameWaits = Waits{
 	LateCell:   400 * time.Millisecond,
 	Play:       1500 * time.Millisecond,
 	PlayStart:  800 * time.Millisecond,
+	Note:       800 * time.Millisecond,
+	NoteShown:  6 * time.Second,
 	Copied:     500 * time.Millisecond,
 	Selected:   500 * time.Millisecond,
 	SaveOpen:   2 * time.Second,

@@ -99,9 +99,10 @@ nothing, so it can run while the user plays.
   high_mid, presence, brilliance, air > 12 kHz); centroid_hz: brightness.
 - timeline: one entry a second: at (the song position: "song row 04",
   "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
-  position then), rms, peak, bands (in the bands order), centroid_hz,
-  loudest_hz. Positions come from the screen, a tenth of a second or so
-  behind the audio.
+  position then, as the last one seen, up to a minute before the call;
+  notes say why none showed), rms, peak, bands (in the bands order),
+  centroid_hz, loudest_hz. Positions come from the screen, a tenth of a
+  second or so behind the audio.
 - recent=true answers at once from the last seconds omm8 recorded in
   the background (only with omm8 serve --audio): what just happened.
 - Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
@@ -206,12 +207,18 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	}
 
 	// Watch the screen's positions while listening.
+	// The last position seen before stands, with its age, until the screen
+	// shows one.
 	var mu sync.Mutex
 	var seen []position
+	if p, ok := s.lastPosition(time.Now()); ok {
+		seen = append(seen, p)
+	}
 	watch, stopWatch := context.WithCancel(ctx)
 	var watched sync.WaitGroup
 	watched.Go(func() {
 		watchPositions(watch, s.model, func(p position) {
+			s.listening.saw(p)
 			mu.Lock()
 			seen = append(seen, p)
 			mu.Unlock()
@@ -304,7 +311,7 @@ func songPosition(ui model.UI) (text, why string) {
 	switch {
 	case ui.Prompt != nil:
 		return "", "a prompt covered the screen"
-	case ui.Kind == "song" && len(ui.SongPlayRows) > 0:
+	case (ui.Kind == "song" || ui.Kind == "live") && len(ui.SongPlayRows) > 0:
 		// One row for all only when every playing track shows it: a track
 		// playing off the screen's rows shows no marker, only its note in
 		// the track display.
@@ -339,6 +346,9 @@ func songPosition(ui model.UI) (text, why string) {
 		}
 	case len(ui.Playing) == 0 && ui.PlayRow == nil && len(ui.Sounding()) == 0:
 		return "stopped", ""
+	case (ui.Kind == "song" || ui.Kind == "live") && ui.CursorRow != nil:
+		// Notes play, but no marker shows: the rows playing are scrolled off.
+		return "", fmt.Sprintf("the rows playing were off the %s view's screen (its cursor on row %02X)", ui.Kind, *ui.CursorRow)
 	}
 	if ui.Kind == "" {
 		return "", "the screen wasn't read"
@@ -486,6 +496,43 @@ type listeners struct {
 	mu   sync.Mutex
 	n    int
 	stop bool
+	last position // the last song position a call saw
+}
+
+// saw records a position a call saw, when it is one.
+func (l *listeners) saw(p position) {
+	if p.text == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if p.at.After(l.last.at) {
+		l.last = p
+	}
+}
+
+// lastPositionAge bounds how old a position seen before a recording may
+// be to stand for its first seconds.
+const lastPositionAge = time.Minute
+
+// lastPosition is the last song position seen before now, by an m8_listen
+// or the background recording, within lastPositionAge; ok is false when
+// there is none.
+func (s *Server) lastPosition(now time.Time) (p position, ok bool) {
+	s.listening.mu.Lock()
+	p = s.listening.last
+	s.listening.mu.Unlock()
+	s.hear.mu.Lock()
+	for i := len(s.hear.seen) - 1; i >= 0; i-- {
+		if h := s.hear.seen[i]; h.text != "" {
+			if h.at.After(p.at) {
+				p = h
+			}
+			break
+		}
+	}
+	s.hear.mu.Unlock()
+	return p, p.text != "" && now.Sub(p.at) < lastPositionAge
 }
 
 func (l *listeners) join() {

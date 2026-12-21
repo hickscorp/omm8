@@ -28,6 +28,18 @@ func (e *Editor) sounding(v view.View) map[int]string {
 	return ui.Sounding()
 }
 
+// toSong goes to the song view. When its track display shows notes it
+// records the screen in the model first: a note omm8 sent by MIDI is held
+// there once seen (model.ExpectNote), and the observer doesn't read the
+// screen for the track display alone.
+func (e *Editor) toSong() (view.View, error) {
+	v, err := e.GotoView("song")
+	if err != nil || e.model == nil || len(e.sounding(v)) == 0 {
+		return v, err
+	}
+	return e.Observe()
+}
+
 // songPlaying tells whether the song plays, from v (any view) and, when
 // v doesn't show it, from what the model last saw.
 func (e *Editor) songPlaying(v view.View) bool {
@@ -43,10 +55,11 @@ func (e *Editor) songPlaying(v view.View) bool {
 
 // Play plays the song from songRow (restarting if it is playing).
 func (e *Editor) Play(songRow int) (view.View, error) {
-	if _, err := e.GotoView("song"); err != nil {
+	if _, err := e.toSong(); err != nil {
 		return view.View{}, err
 	}
 	v, err := e.MoveCursor(&songRow, "")
+	at := v // the start row, as shown before PLAY
 	if err != nil {
 		return v, err
 	}
@@ -81,7 +94,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		return v, err
 	}
 	if !e.plays(v) {
-		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
+		return v, nothingPlays(at, songRow)
 	}
 	return v, nil
 }
@@ -91,10 +104,10 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 // play markers can be off screen, and a note shown there can be a preview
 // (keyjazz, a MIDI note) on a stopped song, which PLAY then starts. So
 // Stop presses PLAY until the track display is empty: twice for a
-// preview, and once more for a press dropped on the way. A keyjazz note
-// omm8 played is known not to sound: it presses nothing for that.
+// preview, and once more for a press dropped on the way. A keyjazz or MIDI
+// note omm8 played is known not to be playback: it presses nothing for that.
 func (e *Editor) Stop() (view.View, error) {
-	v, err := e.GotoView("song")
+	v, err := e.toSong()
 	if err != nil || !e.plays(v) {
 		return v, err
 	}
@@ -118,13 +131,14 @@ func (e *Editor) Stop() (view.View, error) {
 // after an error too: the song may play where the screen doesn't show it,
 // and Stop presses nothing on a stopped song.
 func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
-	v, err := e.GotoView("song")
+	v, err := e.toSong()
 	if err != nil || e.plays(v) {
 		return false, v, err
 	}
 	if v, err = e.MoveCursor(&songRow, ""); err != nil || e.plays(v) {
 		return false, v, err
 	}
+	at := v
 	before()
 	// As in Play: markers or notes, since the display was empty.
 	v, err = e.pressUntil("play", e.plays, e.waits().PlayStart)
@@ -132,7 +146,36 @@ func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 		return true, v, err
 	}
 	if !e.plays(v) {
-		return true, v, errorf("pressed PLAY but nothing plays (empty song row?)")
+		return true, v, nothingPlays(at, songRow)
 	}
 	return true, v, nil
+}
+
+// nothingPlays is the error when PLAY started nothing on song row row, as
+// v showed it before: an empty row plays nothing, but a row with chains
+// should. A track empty there plays the chains above it instead, which
+// may end playback: on the M8 a row with track 8 empty played nothing.
+func nothingPlays(v view.View, row int) error {
+	for _, r := range v.Rows {
+		if r.Row != row || r.Tracks == nil {
+			continue
+		}
+		var chains, empty int
+		for _, c := range r.Tracks {
+			if model.Normalize(c) == "" {
+				empty++
+			} else {
+				chains++
+			}
+		}
+		switch {
+		case chains == 0:
+			return errorf("pressed PLAY but nothing plays: song row %02X is empty", row)
+		case empty > 0:
+			return errorf("pressed PLAY but nothing plays, though song row %02X has chains: a track empty there plays the chains above it, "+
+				"which may end playback (the M8 played nothing from a row with track 8 empty, until it had a chain there)", row)
+		}
+		return errorf("pressed PLAY but nothing plays, though song row %02X has a chain on every track", row)
+	}
+	return errorf("pressed PLAY but nothing plays (song row %02X not seen: empty?)", row)
 }

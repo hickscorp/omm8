@@ -644,7 +644,8 @@ Idempotent; exact=true empties the rows not given. A row can be a range
 	tool(ts, "m8_clone", `Copy the chain in a song cell (or with chain_row, the phrase on that row
 of it) into a new unused number with the M8's clone, and put the copy in
 its place. Answers the new number.
-- deep=true copies the chain's phrases too, each into a new number.
+- deep=true copies the chain's phrases too, each into a new number, and
+  answers them in phrases, by the original's ({"03": "07"}).
 - For a variation: clone, then set only the cells that differ
   (m8_set_chain, m8_set_phrase on the new number).
 - Not idempotent: each call clones again. To copy to another place, put
@@ -680,6 +681,9 @@ its place. Answers the new number.
 						copies, err := ed.DeepenClone(orig, n)
 						if len(copies) > 0 {
 							out["phrases_cloned_again"] = copies
+						}
+						if ps := s.clonedPhrases(orig, n); len(ps) > 0 {
+							out["phrases"] = ps
 						}
 						if err != nil {
 							return out, fmt.Errorf("checking that chain %02X's phrases are its own, not chain %s's (a dropped press makes a deep clone shallow), failed: %w",
@@ -764,8 +768,8 @@ are pressed; exact=true clears the steps and fields not given.
 		})
 
 	tool(ts, "m8_set_table", `Set a table, by its instrument or by its number (hex): per row a
-transpose, a volume and up to 3 effects. Idempotent; exact=true empties
-the rows not given.
+transpose, a volume and up to 3 effects. Idempotent, but for table
+"auto"; exact=true empties the rows not given.
 - A table runs alongside every note of its instrument, one row per tic
   ticks (TBL.TIC, hex: 01 is fastest, 06 one 16th note at the default
   groove), and loops at its end. THO00 on a row loops back early (HOP
@@ -775,6 +779,8 @@ the rows not given.
   table sets its speed.
 - table "auto" picks an empty table of 80-FF that no TBX or TBL omm8 has
   seen plays, and answers its number: then put TBX with it in a phrase.
+  It picks a new table at each call: to write it again (a retry after a
+  timeout or STOPPED included), give the number it answered.
 - The answer says what the table does: its speed, the rows each column
   loops and for how long at the tempo omm8 last saw, the chance of each
   CHA, what each RNL and RND randomizes, and the commands that change the
@@ -788,7 +794,7 @@ the rows not given.
 // setTableIn is m8_set_table's arguments.
 type setTableIn struct {
 	Instrument string      `json:"instrument,omitempty" jsonschema:"Instrument number 00-7F (hex): its table. Give this or table"`
-	Table      string      `json:"table,omitempty" jsonschema:"Table number 00-FF (hex): 00-7F are the instruments' tables, 80-FF belong to no instrument (TBX plays them). \"auto\" picks an empty one of 80-FF that no TBX or TBL omm8 has seen plays. Give this or instrument"`
+	Table      string      `json:"table,omitempty" jsonschema:"Table number 00-FF (hex): 00-7F are the instruments' tables, 80-FF belong to no instrument (TBX plays them). \"auto\" picks an empty one of 80-FF that no TBX or TBL omm8 has seen plays, a new one at each call. Give this or instrument"`
 	Rows       []TableStep `json:"rows"`
 	Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex); tables 80-FF have none"`
 	Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`

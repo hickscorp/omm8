@@ -92,8 +92,15 @@ func Above(m *model.Model, track, r int) (int, bool) {
 // last play others: the flow effects in the seen phrases of their chains
 // ("flow FX: SNG 04: phrase 1A step 7"), the chains and phrases not seen
 // ("flow FX not checked: phrases 1A 1B unseen"), or "flow FX: none"; and
-// in live mode "unless cued".
+// in live mode (as the model last saw the song view) "unless cued".
 func Conditions(m *model.Model, track, first, last int) string {
+	live := m.UI().Live
+	return ConditionsLive(m, track, first, last, live != nil && *live)
+}
+
+// ConditionsLive is Conditions, live telling whether the M8 is in live
+// mode: for a caller that read it before an action that may leave it.
+func ConditionsLive(m *model.Model, track, first, last int, live bool) string {
 	var chains []string
 	for r := first; r <= last; r++ {
 		if c, ok := Chain(m, r, track); ok && c != "" && !slices.Contains(chains, c) {
@@ -150,7 +157,7 @@ func Conditions(m *model.Model, track, first, last int) string {
 	if len(out) == 0 {
 		out = append(out, "flow FX: none")
 	}
-	if live := m.UI().Live; live != nil && *live {
+	if live {
 		out = append(out, "unless cued")
 	}
 	return strings.Join(out, "; ")

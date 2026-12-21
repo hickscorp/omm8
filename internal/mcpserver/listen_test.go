@@ -153,7 +153,7 @@ func TestListenRefuses(t *testing.T) {
 
 func TestSongPosition(t *testing.T) {
 	t.Parallel()
-	n, step := 0x1A, 8
+	n, step, ff := 0x1A, 8, 0xFF
 	prompt := "SAVE?"
 	for _, c := range []struct {
 		ui        model.UI
@@ -166,6 +166,8 @@ func TestSongPosition(t *testing.T) {
 		{model.UI{Kind: "phrase", Number: &n, PlayRow: &step, Playing: []int{1}}, "phrase 1A step 8", ""},
 		{model.UI{Kind: "instrument", Playing: []int{1}}, "", "the instrument view shows no song position"},
 		{model.UI{Kind: "song", Prompt: &prompt}, "", "a prompt covered the screen"},
+		{model.UI{Kind: "song", CursorRow: &ff, NowPlaying: map[int]string{1: "C-4"}}, "", "the rows playing were off the song view's screen (its cursor on row FF)"},
+		{model.UI{Kind: "live", Playing: []int{1}, SongPlayRows: map[int]int{1: 4}}, "song row 04", ""},
 	} {
 		if text, why := songPosition(c.ui); text != c.text || why != c.why {
 			t.Errorf("%+v: %q, %q; want %q, %q", c.ui, text, why, c.text, c.why)

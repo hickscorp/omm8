@@ -284,6 +284,14 @@ type Model struct {
 	songView    SongView          // the last song view seen
 	unplayed    map[Key]*unplayed // chains omm8 put in the song, until played (WroteChain)
 	shared      map[Key]Entry     // a chain's or phrase's shared mark ("^" or ""), by Key{Kind, Number}, as last seen
+	noteHolds   map[int]noteHold  // MIDI notes omm8 sent, by track, until the track display shows them (ExpectNote)
+}
+
+// noteHold is a MIDI note omm8 sent to a track: the note the track display
+// shows there next, other than before, until until, is held.
+type noteHold struct {
+	before string
+	until  time.Time
 }
 
 // SongView is where the tracks played when a song view last showed.
@@ -649,6 +657,7 @@ func (m *Model) updateUI(v view.View, now time.Time) {
 				delete(ui.Held, t)
 			}
 		}
+		m.holdExpected(v, now)
 	}
 }
 
@@ -1065,6 +1074,43 @@ func (m *Model) HoldNotes(before UI) {
 				ui.Held = map[int]string{}
 			}
 			ui.Held[t] = n
+		}
+	}
+}
+
+// ExpectNote records that omm8 sends a MIDI note to track now: the note the
+// track display shows next on that track, until until, is held as
+// HoldNotes holds a keyjazz note's (it is no song playing), until the
+// track shows another note or playback starts. Nothing is held when
+// anything sounds now (the song may play out of sight), or once a play
+// marker shows.
+func (m *Model) ExpectNote(track int, until time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ui := m.ui
+	if ui.Prompt != nil || len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0 {
+		return
+	}
+	if m.noteHolds == nil {
+		m.noteHolds = map[int]noteHold{}
+	}
+	m.noteHolds[track] = noteHold{before: ui.NowPlaying[track], until: until}
+}
+
+// holdExpected holds the notes ExpectNote waits for that v shows. The
+// caller holds the lock; v has no prompt.
+func (m *Model) holdExpected(v view.View, now time.Time) {
+	for t, h := range m.noteHolds {
+		n := v.NowPlaying[t]
+		switch {
+		case now.After(h.until) || len(v.PlayingTracks) > 0 || v.PlayRow != nil:
+			delete(m.noteHolds, t)
+		case n != "" && n != h.before:
+			if m.ui.Held == nil {
+				m.ui.Held = map[int]string{}
+			}
+			m.ui.Held[t] = n
+			delete(m.noteHolds, t)
 		}
 	}
 }
