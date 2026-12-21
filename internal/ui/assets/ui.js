@@ -657,12 +657,23 @@ $("raw").addEventListener("toggle", () => {
   }
 });
 
+// savedArgs are the arguments of the tool's last run, as keptArgs left them.
 function savedArgs(name) {
   try {
-    return JSON.parse(localStorage.getItem(`omm8.args.${name}`)) || {};
+    return keptArgs(JSON.parse(localStorage.getItem(`omm8.args.${name}`)) || {});
   } catch {
     return {};
   }
+}
+
+// keptArgs is what is saved of a run's arguments: all but those that lift
+// the safety guard or the player's turn, which hold for one action only, so
+// a later run never starts with them ticked.
+function keptArgs(args) {
+  const kept = { ...args };
+  delete kept.allow_dangerous;
+  delete kept.force;
+  return kept;
 }
 
 // answerStatus is the status an answer starts with, for its chip. Reads
@@ -688,7 +699,7 @@ async function run() {
   } else {
     args = formArgs();
   }
-  localStorage.setItem(`omm8.args.${name}`, JSON.stringify(args));
+  localStorage.setItem(`omm8.args.${name}`, JSON.stringify(keptArgs(args)));
 
   setStatus("pink", "running…");
   $("run").disabled = true;
