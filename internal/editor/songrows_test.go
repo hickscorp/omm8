@@ -40,8 +40,15 @@ func songRig(t *testing.T) *rig {
 func TestInsertSongRowsCopies(t *testing.T) {
 	r := songRig(t)
 	ed := r.editor()
+	seq := r.model.Seq()
 	if _, err := ed.InsertSongRows(1, 0, 2, 1, 2); err != nil {
 		r.fail(t, ed, err)
+	}
+	// The cells the paste moves are omm8's changes, not the player's.
+	for _, c := range r.model.ChangesAfter(seq) {
+		if c.Source != "omm8" {
+			t.Errorf("%s changed by %s", c.Cell, c.Source)
+		}
 	}
 	want := " 01 02 03\n 01 02 06\n 04 05 --\n 04 05 --\n 07 08 --\n -- -- --\n -- -- --\n -- -- --\n"
 	if got := songOf(r.m8); got != want {

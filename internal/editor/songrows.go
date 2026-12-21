@@ -75,7 +75,12 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	if v, err := e.copySongRows(from, count, t0, t1); err != nil {
 		return v, err
 	}
-	// Paste, which inserts.
+	// Paste, which inserts. The cells it moves are omm8's changes.
+	if e.model != nil {
+		for k := range want {
+			e.model.Expect(k)
+		}
+	}
 	row := at
 	if _, err := e.MoveCursor(&row, fmt.Sprintf("track%d", t0)); err != nil {
 		return e.View(), err
