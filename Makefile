@@ -7,6 +7,10 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 # Static binary: no libc dependency, runs on any Linux distribution.
 export CGO_ENABLED := 0
 
+# The repository's Go: not lint/node_modules (an npm package ships Go) nor captures/ (scratch).
+PKGS := ./cmd/... ./internal/... ./tools/...
+GODIRS := cmd internal tools
+
 .PHONY: build dist test race lint md device golden clean
 
 # bin/omm8 may be running as an MCP server at this very moment: build next to it, then rename over
@@ -29,16 +33,16 @@ dist:
 
 # Offline: the virtual M8, the recordings and their golden files. No M8 needed.
 test:
-	$(GO) test ./...
+	$(GO) test $(PKGS)
 
 # The race detector needs cgo (and so a C compiler): only the test binaries are built with it,
 # never bin/omm8.
 race:
-	CGO_ENABLED=1 $(GO) test -race ./...
+	CGO_ENABLED=1 $(GO) test -race $(PKGS)
 
 lint:
-	$(GO) vet ./...
-	@test -z "$$(gofmt -l .)" || { echo "Not gofmt-ed:" >&2; gofmt -l . >&2; exit 1; }
+	$(GO) vet $(PKGS)
+	@test -z "$$(gofmt -l $(GODIRS))" || { echo "Not gofmt-ed:" >&2; gofmt -l $(GODIRS) >&2; exit 1; }
 
 # The Markdown: Prettier formats it, cSpell checks its spelling (words in cspell.json). Both are
 # pinned in lint/package-lock.json, and installed again into lint/node_modules when it changes.
