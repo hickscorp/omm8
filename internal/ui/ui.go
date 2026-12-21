@@ -276,6 +276,13 @@ func live(w http.ResponseWriter, r *http.Request, b Backend) {
 		http.Error(w, "no streaming", http.StatusInternalServerError)
 		return
 	}
+	// Neither the clock nor the audio is on, and both are chosen at start:
+	// hold no connection, as a browser has only six a host for all its
+	// tabs. 204 tells the page's EventSource not to come back.
+	if b.Live() == (Live{}) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	tick := time.NewTicker(LiveEvery)

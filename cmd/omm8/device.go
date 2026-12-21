@@ -86,7 +86,7 @@ func screen(ctx context.Context, args []string, out io.Writer) error {
 }
 
 // press presses chords with the safety guard, then prints the screen.
-func press(ctx context.Context, args []string, out io.Writer) error {
+func press(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs := flag.NewFlagSet("press", flag.ContinueOnError)
 	port := fs.String("port", "", "serial device (default: find the M8)")
 	each := fs.Bool("each", false, "print the screen after every chord")
@@ -107,7 +107,7 @@ func press(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer closeConn(c, &err)
 	c.SetUnverified(*unverified)
 	fmt.Fprintln(out, header(c))
 	for _, t := range tokens {
@@ -135,4 +135,12 @@ func press(ctx context.Context, args []string, out io.Writer) error {
 		fmt.Fprintln(out, c.Render())
 	}
 	return nil
+}
+
+// closeConn closes c, which lets go of the buttons, and keeps its error (a
+// recording that stopped early) when the command had none.
+func closeConn(c *device.Conn, err *error) {
+	if cerr := c.Close(); *err == nil {
+		*err = cerr
+	}
 }

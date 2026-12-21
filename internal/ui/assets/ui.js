@@ -737,7 +737,6 @@ document.querySelector(".tools").addEventListener("keydown", (e) => {
   }
 });
 
-// #shot: load the screen and state before the page's load event, for
 // -- the live strip: tempo and position from the M8's MIDI clock, levels ----------------
 
 // METER_FLOOR is the meters' bottom, in dBFS; HOLD_FALL how fast a peak
@@ -788,11 +787,14 @@ function showLive(l) {
   });
 }
 
+// connectLive follows the live strip; without the clock and the audio, the
+// server answers 204, which ends the EventSource for good.
 function connectLive() {
   const es = new EventSource("live");
   es.addEventListener("live", (e) => showLive(JSON.parse(e.data)));
 }
 
+// #shot: load the screen and state before the page's load event, for
 // headless screenshots (firefox --screenshot), which don't wait.
 function shot() {
   for (const [url, use] of [["frame", draw], ["state", show], ["tools", setTools]]) {

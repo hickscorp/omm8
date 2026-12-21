@@ -289,3 +289,18 @@ func TestConductorState(t *testing.T) {
 		t.Fatalf("conductor %+v", c)
 	}
 }
+
+// Without the clock and the audio, /live holds no connection: a browser
+// has six a host, and each tab already holds the screen's.
+func TestLiveOffHoldsNoConnection(t *testing.T) {
+	srv, _, _ := setup(t)
+	client := &http.Client{Timeout: 2 * time.Second}
+	res, err := client.Get(srv.URL + "/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("/live with nothing on: %s, want 204 No Content", res.Status)
+	}
+}

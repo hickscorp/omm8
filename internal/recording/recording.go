@@ -61,12 +61,17 @@ func NewReader(r io.Reader) (*Reader, error) {
 	return &Reader{r: br}, nil
 }
 
-// Next returns the next record, or io.EOF at the end.
+// ErrTruncated is what Next returns when the recording ends inside a
+// record: omm8 stopped between a record's header and its bytes, or the
+// disk filled. The records before it are whole.
+var ErrTruncated = errors.New("the recording ends in a cut record")
+
+// Next returns the next record, or io.EOF at the end, or ErrTruncated.
 func (r *Reader) Next() (Record, error) {
 	var head [headSize]byte
 	if _, err := io.ReadFull(r.r, head[:]); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return Record{}, fmt.Errorf("truncated record header: %w", err)
+			return Record{}, fmt.Errorf("%w (in a header): %w", ErrTruncated, err)
 		}
 		return Record{}, err
 	}
@@ -77,7 +82,7 @@ func (r *Reader) Next() (Record, error) {
 	}
 	data := make([]byte, n)
 	if _, err := io.ReadFull(r.r, data); err != nil {
-		return Record{}, fmt.Errorf("truncated record: %w", err)
+		return Record{}, fmt.Errorf("%w: %w", ErrTruncated, err)
 	}
 	return Record{
 		At:   time.Duration(secs * float64(time.Second)),
@@ -118,5 +123,13 @@ func (w *Writer) Write(dir Direction, data []byte) error {
 	if _, w.err = w.w.Write(head[:]); w.err == nil {
 		_, w.err = w.w.Write(data)
 	}
+	return w.err
+}
+
+// Err is the error that stopped the recording, if one did: later writes
+// were dropped, so the recording ends there.
+func (w *Writer) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	return w.err
 }

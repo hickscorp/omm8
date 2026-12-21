@@ -113,3 +113,42 @@ func TestReaderRejectsHugeRecord(t *testing.T) {
 		t.Fatal("expected an error for a 4 GiB record")
 	}
 }
+
+// A recording cut inside a record ends in ErrTruncated, after the whole
+// records before the cut; a Writer that failed says why.
+func TestTruncatedAndFailed(t *testing.T) {
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := w.Write(FromM8, []byte{1, 2, 3}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.Err() != nil {
+		t.Fatal(w.Err())
+	}
+	whole := buf.Bytes()
+	for _, cut := range []int{len(whole) - 1, len(whole) - 3 - 5} { // in the bytes, in the header
+		r, err := NewReader(bytes.NewReader(whole[:cut]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Next(); err != nil {
+			t.Fatalf("cut at %d: the first record: %v", cut, err)
+		}
+		if _, err := r.Next(); !errors.Is(err, ErrTruncated) {
+			t.Errorf("cut at %d: %v, want ErrTruncated", cut, err)
+		}
+	}
+	w = &Writer{w: failing{}}
+	if w.Write(ToM8, []byte("E")) == nil || w.Err() == nil {
+		t.Error("a failed write left no error")
+	}
+}
+
+type failing struct{}
+
+func (failing) Write([]byte) (int, error) { return 0, errors.New("disk full") }

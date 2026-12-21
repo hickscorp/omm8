@@ -2,6 +2,7 @@ package transport
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -28,7 +29,9 @@ type Replay struct {
 	once   sync.Once
 }
 
-// NewReplay reads a whole recording.
+// NewReplay reads a whole recording. A recording cut short gives the
+// replay of the records before the cut, with an error wrapping
+// recording.ErrTruncated that says so.
 func NewReplay(name string, r io.Reader) (*Replay, error) {
 	rr, err := recording.NewReader(r)
 	if err != nil {
@@ -39,6 +42,9 @@ func NewReplay(name string, r io.Reader) (*Replay, error) {
 		rec, err := rr.Next()
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		if errors.Is(err, recording.ErrTruncated) {
+			return p, fmt.Errorf("%s: %w; replaying the M8's %d records before it", name, err, len(p.records))
 		}
 		if err != nil {
 			return nil, err
