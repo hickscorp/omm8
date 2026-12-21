@@ -500,3 +500,20 @@ func TestPlayerActiveAtOnlyMovesForward(t *testing.T) {
 		t.Fatalf("a later activity was not kept: %q", what)
 	}
 }
+
+// A write to a cell a sweep moves doesn't cut the sweep's window short:
+// once the write ends, the sweep's changes are still omm8's.
+func TestWriteKeepsSweepWindow(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(0) }
+	k := Key{Kind: Instrument, Number: 0, Column: "CUTOFF"}
+	m.ExpectFor(k, 10*time.Second)
+	m.Expect(k)
+	m.EndAction(500 * time.Millisecond)
+	if src := m.source(k, at(2)); src != "omm8" {
+		t.Fatalf("2 s into a 10 s sweep: %s", src)
+	}
+	if src := m.source(k, at(11)); src != "user" {
+		t.Fatalf("after the sweep: %s", src)
+	}
+}

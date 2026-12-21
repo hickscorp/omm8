@@ -188,7 +188,8 @@ type Model struct {
 	staleBefore time.Time
 	userActive  time.Time
 	userWhat    string
-	targets     map[Key]time.Time // cells the editor is editing, until when
+	targets     map[Key]time.Time // cells the editor is editing, until when (forever while it runs)
+	windows     map[Key]time.Time // cells a sweep moves (ExpectFor), until when: apart, so no action shortens them
 	setUp       map[int]bool      // instruments omm8 set up (SetUp)
 	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
 	written     map[Key]string    // values omm8 wrote, until seen again
@@ -204,7 +205,7 @@ var forever = time.Unix(1<<40, 0)
 
 // New returns an empty model for the given layout.
 func New(lay *profile.Layout) *Model {
-	m := &Model{now: time.Now, cells: map[Key]Entry{}, targets: map[Key]time.Time{}, written: map[Key]string{}, marks: map[string]int{}}
+	m := &Model{now: time.Now, cells: map[Key]Entry{}, targets: map[Key]time.Time{}, windows: map[Key]time.Time{}, written: map[Key]string{}, marks: map[string]int{}}
 	m.SetLayout(lay)
 	return m
 }
@@ -254,20 +255,21 @@ func (m *Model) Expect(k Key) {
 	m.targets[k] = forever
 }
 
-// ExpectFor makes k omm8's for d from now (a CC sweep), without ending
-// other targets. A longer window already there is kept.
+// ExpectFor makes k omm8's for d from now (a CC sweep). A longer window
+// already there is kept, and an action that edits k too (Expect, then
+// EndAction) doesn't shorten it.
 func (m *Model) ExpectFor(k Key, d time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	until := m.now().Add(d)
-	if until.After(m.targets[k]) {
-		m.targets[k] = until
+	if until.After(m.windows[k]) {
+		m.windows[k] = until
 	}
 }
 
 // EndAction ends the editor's action: its cells (the targets Expect set)
 // stay omm8's for grace more, for the observer to see their last redraw.
-// Windows set by ExpectFor, such as a sweep still running, are left alone.
+// Windows set by ExpectFor, such as a sweep still running, are kept apart.
 func (m *Model) EndAction(grace time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -306,9 +308,11 @@ func (m *Model) source(k Key, now time.Time) string {
 		return "omm8"
 	}
 	g := k.group()
-	for t, until := range m.targets {
-		if !until.Before(now) && (t == k || t.group() == g) {
-			return "omm8"
+	for _, set := range []map[Key]time.Time{m.targets, m.windows} {
+		for t, until := range set {
+			if !until.Before(now) && (t == k || t.group() == g) {
+				return "omm8"
+			}
 		}
 	}
 	return "user"
@@ -409,9 +413,11 @@ func eqPtr[T comparable](a, b *T) bool {
 func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for k, t := range m.targets {
-		if t.Before(now) {
-			delete(m.targets, k)
+	for _, set := range []map[Key]time.Time{m.targets, m.windows} {
+		for k, t := range set {
+			if t.Before(now) {
+				delete(set, k)
+			}
 		}
 	}
 	if !omm8Moving {
