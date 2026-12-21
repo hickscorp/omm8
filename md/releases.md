@@ -29,7 +29,7 @@ A change that agents, players or scripts would notice adds a line under _Unrelea
 3. Commit and tag: `git tag -a v0.2.0 -m "omm8 0.2.0"`, then `make build`. `omm8 version` now says `omm8 0.2.0`.
 4. Push the commit and the tag: `git push origin main v0.2.0`. Name the tag: `--follow-tags` skips lightweight tags.
 
-CI ([`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)) does the rest. On every push it runs `make lint test race dist` and keeps the binaries as the run's artifacts. On a `v*` tag it also checks that they report the tag's version, then publishes a release titled `omm8 0.2.0` with `omm8-linux-amd64`, `omm8-linux-arm64` and `SHA256SUMS`, and that version's section of the changelog as its notes. The release fails if the changelog has no section for it. A tag with a pre-release version (`v1.0.0-rc.1`) makes a pre-release. Then it publishes the same release on GitHub ([below](#the-github-mirror)).
+CI ([`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)) does the rest. On every push it runs `make lint test race dist` and keeps the binaries as the run's artifacts. On a `v*` tag it also checks that they report the tag's version, then publishes a release titled `omm8 0.2.0` with `omm8-linux-amd64`, `omm8-linux-arm64`, `SHA256SUMS` and `THIRD_PARTY_LICENSES`, and that version's section of the changelog as its notes. `THIRD_PARTY_LICENSES` holds the license files of the code linked into the binaries (Go's and each module's): their BSD, MIT and Apache licenses ask for them with every binary copy, so a release never goes without it. `make dist` writes it from `go list -deps`, and stops when a linked module has no license file. The release fails if the changelog has no section for it. A tag with a pre-release version (`v1.0.0-rc.1`) makes a pre-release. Then it publishes the same release on GitHub ([below](#the-github-mirror)).
 
 CI runs in `golang` images, whose Go must match `.tool-versions`: a job step checks that they agree. To bump Go, change `.tool-versions`, `go.mod` and the image in `ci.yml` together.
 
@@ -48,7 +48,7 @@ It needs, in the Forgejo repository's Actions settings:
 
 Without them the step says so and does nothing. The push mirror should have "Sync when commits are pushed" on, or the tag can arrive after the 10 minutes.
 
-If the step fails (`did not reach GitHub`: sync the push mirror first), publish by hand from the dev container. Download the Forgejo release's three files into a directory, and its changelog section into a file (the `awk` of `ci.yml`). Then:
+If the step fails (`did not reach GitHub`: sync the push mirror first), publish by hand from the dev container. Download the Forgejo release's four files into a directory, and its changelog section into a file (the `awk` of `ci.yml`). Then:
 
 ```sh
 read -rs GH_TOKEN && export GH_TOKEN

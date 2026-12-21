@@ -11,7 +11,7 @@ export CGO_ENABLED := 0
 PKGS := ./cmd/... ./internal/... ./skills/... ./tools/...
 GODIRS := cmd internal skills tools
 
-.PHONY: build dist test race lint md device golden clean
+.PHONY: build dist notices test race lint md device golden clean
 
 # bin/omm8 may be running as an MCP server at this very moment: build next to it, then rename over
 # it, so a running server is never half-written.
@@ -20,8 +20,8 @@ build:
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/.omm8.tmp ./cmd/omm8
 	mv -f bin/.omm8.tmp bin/omm8
 
-# The release's files, in build/dist: omm8-linux-<arch> for each of DIST_ARCHS, and their
-# SHA256SUMS. CI publishes them for each v* tag.
+# The release's files, in build/dist: omm8-linux-<arch> for each of DIST_ARCHS, their SHA256SUMS,
+# and THIRD_PARTY_LICENSES. CI publishes them for each v* tag.
 DIST_ARCHS ?= amd64 arm64
 dist:
 	rm -rf build/dist
@@ -29,7 +29,33 @@ dist:
 	for arch in $(DIST_ARCHS); do \
 		GOOS=linux GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o build/dist/omm8-linux-$$arch ./cmd/omm8 || exit 1; \
 	done
+	$(MAKE) --no-print-directory notices
 	cd build/dist && sha256sum omm8-linux-* > SHA256SUMS
+
+# build/dist/THIRD_PARTY_LICENSES: the license files (and NOTICE, PATENTS) of the code linked into
+# the binaries, Go's own and each module's, whose licenses (BSD-3, MIT, Apache-2.0) ask for them
+# with every binary copy. A linked module without a license file stops it.
+NOTICE_FILES := -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'patents*'
+notices:
+	@mkdir -p build/dist
+	@set -e; out=build/dist/THIRD_PARTY_LICENSES; \
+	for arch in $(DIST_ARCHS); do \
+		GOOS=linux GOARCH=$$arch $(GO) list -deps \
+			-f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/omm8; \
+	done | sort -u > build/modules.txt; \
+	{ \
+		echo "omm8 is made with the following code. Their licenses ask for these notices with every copy of"; \
+		echo "its binaries."; \
+		echo; echo "== The Go standard library and runtime, $$($(GO) env GOVERSION)"; echo; \
+		cat "$$($(GO) env GOROOT)/LICENSE" "$$($(GO) env GOROOT)/PATENTS"; \
+		while read -r path version dir; do \
+			files=$$(find "$$dir" -maxdepth 1 -type f \( $(NOTICE_FILES) \) | sort); \
+			if [ -z "$$files" ]; then echo "$$path $$version has no license file in $$dir" >&2; exit 1; fi; \
+			echo; echo "== $$path $$version"; \
+			for f in $$files; do echo; cat "$$f"; done; \
+		done < build/modules.txt; \
+	} > $$out; \
+	echo "$$out: Go and $$(wc -l < build/modules.txt) modules"
 
 # Offline: the virtual M8, the recordings and their golden files. No M8 needed.
 test:

@@ -70,9 +70,12 @@ jobs:
       - name: Test under the race detector
         run: make race
 
+      # The release's files: the binaries, SHA256SUMS and THIRD_PARTY_LICENSES, the notices the
+      # licenses of the code linked into them ask for with every copy.
       - name: Build
         run: |
           make dist
+          test -s build/dist/THIRD_PARTY_LICENSES
           build/dist/omm8-linux-amd64 version
 
       # Forgejo's fork: upstream's v4 refuses any server but github.com (GHESNotSupportedError).

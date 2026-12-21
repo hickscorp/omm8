@@ -25,6 +25,12 @@ if [ -z "${GH_REPO:-}" ] || [ -z "${GH_TOKEN:-}" ]; then
 	exit 0
 fi
 
+# The binaries' licenses ask for the notices of the code they link with every copy (md/releases.md).
+if [ ! -s "$dir/THIRD_PARTY_LICENSES" ]; then
+	echo "$dir has no THIRD_PARTY_LICENSES, which goes with the binaries: make dist writes it." >&2
+	exit 1
+fi
+
 # GH_API and GH_UPLOADS point elsewhere for a test.
 api=${GH_API:-https://api.github.com}/repos/$GH_REPO
 uploads=${GH_UPLOADS:-https://uploads.github.com}/repos/$GH_REPO
