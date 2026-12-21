@@ -54,7 +54,7 @@ type Window struct {
 	ClipRuns [2]int
 	Clipped  [2]int
 	// Bands is the mean square of the mix (left plus right, halved) in each
-	// of Bands.
+	// of Bands; nil for a last window too short to measure (see minSpectrum).
 	Bands []float64
 	// Centroid is the spectrum's centre of mass, Loudest its loudest
 	// frequency, LoudestPower that bin's power; all zero when silent.
@@ -160,11 +160,19 @@ func (a *Analyzer) finish() {
 	for i, v := range a.mix {
 		a.spec[i] = complex(v*a.hann[i], 0)
 	}
-	fft(a.spec)
 	var h2 float64 // the window's power, for a partial window too
 	for _, h := range a.hann[:len(a.mix)] {
 		h2 += h * h
 	}
+	// A last window of a few frames has no spectrum to speak of: one frame
+	// has no power at all through the window (hann[0] is 0), and its bands
+	// would be 0/0.
+	if h2 == 0 || len(a.mix) < a.size/minSpectrum {
+		w.Bands = nil
+		a.next()
+		return
+	}
+	fft(a.spec)
 	w.Bands = make([]float64, len(Bands))
 	binHz := float64(a.rate) / float64(n)
 	// A bin's share of the mean square: one side of the spectrum, through
@@ -194,11 +202,21 @@ func (a *Analyzer) finish() {
 	} else {
 		w.Loudest = 0
 	}
+	a.next()
+}
+
+// next keeps the window measured and starts the next one.
+func (a *Analyzer) next() {
+	w := &a.cur
 	a.windows = append(a.windows, *w)
 	a.total += w.Frames
 	a.cur = Window{Start: a.duration(a.total)}
 	a.mix = a.mix[:0]
 }
+
+// minSpectrum: a window shorter than 1/minSpectrum of the full one gets no
+// spectrum.
+const minSpectrum = 4
 
 // duration is how long frames last.
 func (a *Analyzer) duration(frames int) time.Duration {

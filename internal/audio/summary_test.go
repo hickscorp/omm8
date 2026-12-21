@@ -2,6 +2,7 @@ package audio
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -211,4 +212,30 @@ func TestOffset(t *testing.T) {
 		near(t, "loudest", sg.Loudest, 220, 6)
 	}
 	near(t, "centroid", s.Centroid, 220, 60)
+}
+
+// A last window of a few frames has no spectrum: one frame used to make
+// every band NaN, and the answer invalid JSON.
+func TestShortLastWindow(t *testing.T) {
+	for _, extra := range []int{1, 2, 100} {
+		a := NewAnalyzer(rate, 2, 100*time.Millisecond)
+		for i := range 4410 + extra {
+			v := float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/rate))
+			a.Write([]float32{v, v})
+		}
+		ws := a.Windows(true)
+		if len(ws) != 2 || ws[1].Frames != extra || ws[1].Bands != nil {
+			t.Fatalf("%d frames over: %d windows, the last %+v", extra, len(ws), ws[len(ws)-1])
+		}
+		s := Summarize(ws, rate, Options{})
+		bands := append(slices.Clone(s.Bands), s.Segments[len(s.Segments)-1].Bands...)
+		for _, b := range bands {
+			if math.IsNaN(b) || math.IsInf(b, 0) {
+				t.Fatalf("%d frames over: bands %v", extra, bands)
+			}
+		}
+		// The bands are the full window's: the short one counts for none.
+		lm := band("low_mid")
+		near(t, "low_mid", s.Bands[lm], DB(ws[0].Bands[lm]), 0.01)
+	}
 }
