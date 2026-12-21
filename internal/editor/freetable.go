@@ -28,14 +28,17 @@ func (e *Editor) FreeTable() (int, string, error) {
 				continue
 			}
 		}
-		v, err := e.OpenTable(n)
+		if _, err := e.OpenTable(n); err != nil {
+			return 0, "", err
+		}
+		// Read once the screen is quiet: a table caught mid-redraw has blank
+		// cells, which read as empty.
+		v, err := e.Observe()
 		if err != nil {
 			return 0, "", err
 		}
-		if len(v.Rows) != gridLen {
-			if v, err = e.Observe(); err != nil {
-				return 0, "", err
-			}
+		if v.Kind != "table" || v.Number == nil || *v.Number != n {
+			return 0, "", errorf("expected table %02X on screen, the M8 shows %s", n, v.Summary())
 		}
 		rows := map[int]map[string]string{}
 		for _, r := range v.Rows {

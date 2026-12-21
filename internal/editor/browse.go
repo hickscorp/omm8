@@ -66,14 +66,40 @@ func (e *Editor) findEntry(want string) (v view.View, seen []string, found bool,
 // openEntry presses EDIT on the entry under the cursor, which must be
 // want, and waits for the browser to show done.
 func (e *Editor) openEntry(want string, done func(view.View) bool) (view.View, error) {
-	v := e.View()
-	if !strings.EqualFold(cursorValue(v), want) {
-		return v, errorf("the browser's cursor is on %s, not %s", quote(cursorValue(v)), quote(want))
-	}
-	if err := e.pressUnchecked(wire.Edit); err != nil {
+	v, _, err := e.editChecked(func(v view.View) error {
+		if !strings.EqualFold(cursorValue(v), want) {
+			return errorf("the browser's cursor is on %s, not %s", quote(cursorValue(v)), quote(want))
+		}
+		return nil
+	})
+	if err != nil {
 		return v, err
 	}
 	return e.waitFor(done, e.waits().SaveOpen), nil
+}
+
+// sameCursor tells whether v's cursor is where at's was, on the same
+// text, with no prompt open: still on the item an EDIT is meant for.
+func sameCursor(v, at view.View) bool {
+	return v.Kind == at.Kind && v.Prompt == nil && v.CursorRow != nil && at.CursorRow != nil &&
+		*v.CursorRow == *at.CursorRow && cursorValue(v) == cursorValue(at)
+}
+
+// editChecked presses EDIT once, without the safety guard, when check
+// passes on the screen read just before the press. The double-tap window
+// is waited out before that read, not after it: a player's move during
+// the wait would send the EDIT to another entry (another song loaded).
+// It tells whether EDIT was pressed: not when check fails, with check's
+// error.
+func (e *Editor) editChecked(check func(view.View) error) (v view.View, pressed bool, err error) {
+	if err := e.waitDoubleTap(wire.Edit); err != nil {
+		return e.View(), false, err
+	}
+	v = e.View()
+	if err := check(v); err != nil {
+		return v, false, err
+	}
+	return v, true, e.pressUnchecked(wire.Edit)
 }
 
 // dirsSeen keeps the directories among a browser's entries, without

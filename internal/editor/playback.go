@@ -74,11 +74,13 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 			return v, errorf("pressed PLAY three times to restart from row %02X but the song still plays", songRow)
 		}
 	}
-	// The song plays from the cursor row, which is on screen: its markers show.
-	if v, err = e.pressUntil("play", playing, e.waits().PlayStart); err != nil {
+	// The display was empty: the song plays once markers or notes show.
+	// Tracks empty on the cursor row play the chains above it, with their
+	// markers off screen: only the track display may show them.
+	if v, err = e.pressUntil("play", e.plays, e.waits().PlayStart); err != nil {
 		return v, err
 	}
-	if !playing(v) {
+	if !e.plays(v) {
 		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
 	}
 	return v, nil
@@ -112,8 +114,9 @@ func (e *Editor) Stop() (view.View, error) {
 
 // Start plays the song from songRow unless it plays already: it never
 // restarts the user's song. before runs just before PLAY is pressed (a
-// recording starts counting there). It answers whether it started the
-// song; after an error too, since PLAY may have been pressed.
+// recording starts counting there). It answers true once it pressed PLAY,
+// after an error too: the song may play where the screen doesn't show it,
+// and Stop presses nothing on a stopped song.
 func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 	v, err := e.GotoView("song")
 	if err != nil || e.plays(v) {
@@ -123,12 +126,13 @@ func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 		return false, v, err
 	}
 	before()
-	v, err = e.pressUntil("play", playing, e.waits().PlayStart)
+	// As in Play: markers or notes, since the display was empty.
+	v, err = e.pressUntil("play", e.plays, e.waits().PlayStart)
 	if err != nil {
-		return playing(v), v, err
+		return true, v, err
 	}
-	if !playing(v) {
-		return false, v, errorf("pressed PLAY but nothing plays (empty song row?)")
+	if !e.plays(v) {
+		return true, v, errorf("pressed PLAY but nothing plays (empty song row?)")
 	}
 	return true, v, nil
 }

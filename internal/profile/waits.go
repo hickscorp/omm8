@@ -94,9 +94,6 @@ type Waits struct {
 	SaveOpen, Saved time.Duration
 	// Loaded: loading a song ends within Loaded.
 	Loaded time.Duration
-	// NewPrompt: PROJECT > NEW opens its prompt within NewPrompt;
-	// NewDone: the new project is ready within NewDone.
-	NewPrompt, NewDone time.Duration
 	// MapMessage: the MIDIMAP message shows within MapMessage of a CC
 	// mapped; MapSettle: the screen settles before a CC is checked;
 	// MapFollow: a mapped parameter follows a CC within MapFollow.
@@ -191,8 +188,6 @@ var frameWaits = Waits{
 	SaveOpen:   2 * time.Second,
 	Saved:      10 * time.Second,
 	Loaded:     20 * time.Second,
-	NewPrompt:  time.Second,
-	NewDone:    3 * time.Second,
 	MapMessage: time.Second,
 	MapSettle:  Settle{Quiet: 50 * time.Millisecond, Limit: 500 * time.Millisecond},
 	MapFollow:  500 * time.Millisecond,

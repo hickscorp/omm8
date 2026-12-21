@@ -61,21 +61,6 @@ func (e *Editor) hopTo(chord, kind string) (view.View, error) {
 	return v, nil
 }
 
-// ReadMods reads the modulators of instrument number.
-func (e *Editor) ReadMods(number int) (map[string]string, error) {
-	if _, err := e.GotoNumbered("instrument", number); err != nil {
-		return nil, err
-	}
-	v, err := e.openMods()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := e.closeMods(); err != nil {
-		return nil, err
-	}
-	return v.Params, nil
-}
-
 // checkMods checks modulator settings against the modulators on screen:
 // every label must be there, and none may be several cells. A modulator
 // given another type has other labels (an LFO has FREQ, no DEC): those of
@@ -134,7 +119,7 @@ func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 	}
 	labels, shown := paramOrder(params), e.params()
 	for i, l := range labels {
-		if v, err = e.SetParam(l, params[l]); err != nil {
+		if _, err = e.SetParam(l, params[l]); err != nil {
 			return fail(e.putBack(labels[:i], shown, "", err))
 		}
 	}
