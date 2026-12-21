@@ -49,7 +49,9 @@ type Table struct {
 const tableRows = 16
 
 // columns are a table's play positions: the transpose and volume, then each
-// FX column, which HOP moves on its own [p. 70, 72].
+// FX column, which HOP moves on its own [p. 70, 72] and a TIC in it times.
+// The transpose and volume follow FX1: its HOPs and its TIC (seen on the
+// M8, 6.6.5).
 var columns = []string{"", "fx1", "fx2", "fx3"}
 
 // cell is one effect in a table: its row, column (1-3), command and value.
@@ -104,12 +106,14 @@ type cycle struct {
 }
 
 // play follows column col (0 transpose and volume, 1-3 an FX column) from
-// row 0: THO on any row moves every column, HOP only its own; HOP XY jumps
-// to row Y X times (X 0: always), and a HOP to its own row pauses there.
-// A HOP's count starts again once it lets the column go on. A row with a
-// HOP or a THO takes no time: the column goes on at once, and the row is
-// not one it plays (seen on the M8, 6.6.5).
+// row 0: THO on any row moves every column, HOP only its own (the
+// transpose and volume follow FX1's); HOP XY jumps to row Y X times (X 0:
+// always), and a HOP to its own row pauses there. A HOP's count starts
+// again once it lets the column go on. A row with a HOP or a THO takes no
+// time: the column goes on at once, and the row is not one it plays (seen
+// on the M8, 6.6.5).
 func play(rows []map[string]string, col int) cycle {
+	col = max(col, 1)
 	counts := make([]int, len(rows))
 	seen := map[string]int{} // state -> rows played when first seen
 	var order []int
@@ -129,20 +133,18 @@ func play(rows []map[string]string, col int) cycle {
 		next, flow := (r+1)%len(rows), false
 		if to, ok := tho(rows[r]); ok {
 			next, flow = to, true
-		} else if col > 0 {
-			if x, y, ok := hop(rows[r], col); ok {
-				flow = true
-				switch {
-				case y == r:
-					return done(cycle{first: order, loop: []int{r}, paused: true})
-				case x == 0:
-					next = y
-				case counts[r] < x:
-					counts[r]++
-					next = y
-				default:
-					counts[r] = 0
-				}
+		} else if x, y, ok := hop(rows[r], col); ok {
+			flow = true
+			switch {
+			case y == r:
+				return done(cycle{first: order, loop: []int{r}, paused: true})
+			case x == 0:
+				next = y
+			case counts[r] < x:
+				counts[r]++
+				next = y
+			default:
+				counts[r] = 0
 			}
 		}
 		if flow {
@@ -207,14 +209,6 @@ func (in TableIn) Explain(rules Rules) Table {
 	}
 	fx := fxCells(rows)
 	var out Table
-	tic, ticks := in.speed(fx, rules, &out)
-
-	// Where each column plays.
-	cycles := make([]cycle, len(columns))
-	for c := range columns {
-		cycles[c] = play(rows, c)
-	}
-	dur := func(n int) string { return in.duration(n, tic, ticks, rules) }
 	// Only the columns with something in them; all of them when none has.
 	var used []int
 	for c := range columns {
@@ -225,11 +219,16 @@ func (in TableIn) Explain(rules Rules) Table {
 	if len(used) == 0 {
 		used = []int{0, 1, 2, 3}
 	}
-	same := true
-	for _, c := range used[1:] {
-		same = same && slices.Equal(cycles[c].loop, cycles[used[0]].loop) && slices.Equal(cycles[c].first, cycles[used[0]].first)
+	paces := in.speed(fx, used, rules, &out)
+
+	// Where each column plays.
+	cycles := make([]cycle, len(columns))
+	for c := range columns {
+		cycles[c] = play(rows, c)
 	}
-	describe := func(c cycle) string {
+	dur := func(col, n int) string { return in.duration(n, paces[col].tic, rules) }
+	describe := func(col int) string {
+		c := cycles[col]
 		var s string
 		if len(c.first) > 0 {
 			s = rowsText(c.first) + " once, then "
@@ -244,21 +243,27 @@ func (in TableIn) Explain(rules Rules) Table {
 		if len(c.loop) > 1 {
 			s += "s"
 		}
-		if d := dur(len(c.loop)); d != "" {
+		if d := dur(col, len(c.loop)); d != "" {
 			s += ", " + d
 		}
 		return s
 	}
-	names := make([]string, len(used))
-	for i, c := range used {
-		names[i] = columnName(c)
-	}
-	if same {
-		out.Loop = append(out.Loop, strings.Join(names, ", ")+" play "+describe(cycles[used[0]]))
-	} else {
-		for i, c := range used {
-			out.Loop = append(out.Loop, names[i]+" plays "+describe(cycles[c]))
+	// The columns that play alike, together.
+	var loops []string
+	names := map[string][]string{}
+	for _, c := range used {
+		d := describe(c)
+		if _, ok := names[d]; !ok {
+			loops = append(loops, d)
 		}
+		names[d] = append(names[d], columnName(c))
+	}
+	for _, d := range loops {
+		verb := " plays "
+		if len(names[d]) > 1 {
+			verb = " play "
+		}
+		out.Loop = append(out.Loop, strings.Join(names[d], ", ")+verb+d)
 	}
 	var never []int
 	for r, row := range rows {
@@ -330,7 +335,7 @@ func (in TableIn) Explain(rules Rules) Table {
 		if n > 1 {
 			s = fmt.Sprintf("%d times a loop", n)
 		}
-		if d := dur(len(cy.loop)); d != "" {
+		if d := dur(c.col, len(cy.loop)); d != "" {
 			s += " of " + d
 		}
 		return s
@@ -397,76 +402,110 @@ func (in TableIn) Explain(rules Rules) Table {
 	return out
 }
 
-// speed fills in out.Speed, and returns the ticks a row lasts (0 when not
-// known or not timed) and whether the rows are timed by ticks.
-func (in TableIn) speed(fx []cell, rules Rules, out *Table) (tic int, ticks bool) {
-	var tics []cell
+// pace is how one column is timed: what to say of it, and the ticks a row
+// lasts (0 when not known or not timed by ticks).
+type pace struct {
+	text string
+	tic  int
+}
+
+// speed fills in out.Speed for the used columns, and returns each column's
+// pace. Each FX column is timed by a TIC in it [p. 24, 72], the transpose
+// and volume by FX1's; a column without one doesn't follow another's (seen
+// on the M8, 6.6.5: with TIC in FX1 only, FX2 and FX3 ran faster).
+func (in TableIn) speed(fx []cell, used []int, rules Rules, out *Table) [4]pace {
+	var tics [4][]cell
+	any := false
 	for _, c := range fx {
 		if c.cmd == "TIC" {
-			tics = append(tics, c)
+			tics[c.col] = append(tics[c.col], c)
+			any = true
 		}
 	}
+	var p [4]pace
+	for col := 1; col <= 3; col++ {
+		p[col] = in.columnPace(tics[col], any, rules)
+	}
+	p[0] = p[1]
+	// The columns timed alike, together.
+	var texts []string
+	names := map[string][]string{}
+	for _, c := range used {
+		t := p[c].text
+		if _, ok := names[t]; !ok {
+			texts = append(texts, t)
+		}
+		names[t] = append(names[t], columnName(c))
+	}
+	if len(texts) == 1 {
+		out.Speed = texts[0]
+		return p
+	}
+	s := make([]string, len(texts))
+	for i, t := range texts {
+		s[i] = strings.Join(names[t], ", ") + ": " + t
+	}
+	out.Speed = strings.Join(s, "; ")
+	return p
+}
+
+// columnPace is how a column with these TICs is timed; others is whether
+// another column has one.
+func (in TableIn) columnPace(tics []cell, others bool, rules Rules) pace {
 	values := map[string]bool{}
 	for _, c := range tics {
 		values[c.value] = true
 	}
-	var value string
+	var value, prefix string
 	switch {
+	case len(tics) == 0 && others:
+		return pace{text: "no TIC in the column: another column's TIC doesn't time it (seen on the M8), so no times are given"}
 	case len(tics) == 0 && in.Instrument && in.TIC != "":
-		value = in.TIC
-		out.Speed = "its instrument's TBL.TIC " + in.TIC + ": "
+		value, prefix = in.TIC, "its instrument's TBL.TIC "+in.TIC+": "
 	case len(tics) == 0 && in.Instrument:
-		out.Speed = "its instrument's TBL.TIC, not seen yet (m8_read the instrument)"
-		return 0, false
+		return pace{text: "its instrument's TBL.TIC, not seen yet (m8_read the instrument)"}
 	case len(tics) == 0:
-		out.Speed = "no TIC: a TIC on the phrase row of its TBX, or in the table, sets its speed"
-		return 0, false
+		return pace{text: "no TIC: a TIC on the phrase row of its TBX, or in the table, sets its speed"}
 	case len(values) > 1:
 		var s []string
 		for _, c := range tics {
 			s = append(s, fmt.Sprintf("%s on row %X", c, c.row))
 		}
-		out.Speed = strings.Join(s, ", ") + ": the FX columns run at their own speeds, so no times are given"
-		return 0, false
+		return pace{text: strings.Join(s, ", ") + ": its speed changes as it plays, so no times are given"}
 	default:
 		value = tics[0].value
 		var s []string
 		for _, c := range tics {
-			if r := fmt.Sprintf("row %X", c.row); !slices.Contains(s, r) {
-				s = append(s, r)
-			}
+			s = append(s, fmt.Sprintf("%X", c.row))
 		}
-		out.Speed = fmt.Sprintf("TIC%s on %s: ", value, strings.Join(s, ", "))
+		rows := "row " + s[0]
+		if len(s) > 1 {
+			rows = "rows " + strings.Join(s, ", ")
+		}
+		prefix = fmt.Sprintf("TIC%s on %s: ", value, rows)
 	}
 	v, ok := hexOf(value)
 	switch {
 	case !ok:
-		out.Speed += "not a hex value"
-		return 0, false
+		return pace{text: prefix + "not a hex value"}
 	case v == 0:
-		out.Speed += "a row each time a note triggers the instrument"
-		return 0, false
+		return pace{text: prefix + "a row each time a note triggers the instrument"}
 	case v == 0xFC:
-		out.Speed += "the note's octave picks the row"
-		return 0, false
+		return pace{text: prefix + "the note's octave picks the row"}
 	case v == 0xFD:
-		out.Speed += "the note's velocity picks the row"
-		return 0, false
+		return pace{text: prefix + "the note's velocity picks the row"}
 	case v == 0xFE:
-		out.Speed += "the note picks the row"
-		return 0, false
+		return pace{text: prefix + "the note picks the row"}
 	case v == 0xFF:
-		out.Speed += "a row every 5 ms (200 Hz), whatever the tempo"
-		return 0, false
+		return pace{text: prefix + "a row every 5 ms (200 Hz), whatever the tempo"}
 	}
-	out.Speed += "a row every " + in.duration(1, v, true, rules)
-	return v, true
+	return pace{text: prefix + "a row every " + in.duration(1, v, rules), tic: v}
 }
 
 // duration is how long n rows of tic ticks last: "96 ticks (4 beats, 2.00 s
-// at 120 BPM)".
-func (in TableIn) duration(n, tic int, ticks bool, rules Rules) string {
-	if !ticks || tic == 0 {
+// at 120 BPM)"; "" when tic is 0 (not timed by ticks).
+func (in TableIn) duration(n, tic int, rules Rules) string {
+	if tic == 0 {
 		return ""
 	}
 	t := n * tic

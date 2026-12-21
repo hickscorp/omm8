@@ -102,7 +102,7 @@ func TestWholeSong(t *testing.T) {
 		"0: TSPFA RNL06 CHAC0",
 		"1: --- --- ---",
 		"1: THO00",
-		"F: TIC30",
+		"F: TIC30 TIC30 TIC30",
 	), Tempo: 90}.Explain(rules)
 	has(t, got, got.Loop, "play row 0 again and again: 1 row, 48 ticks (2 beats, 1.33 s at 90 BPM)")
 	has(t, got, got.Song, "row 0 TSPFA (GLOBAL TRANSP.) changes the whole song, the player's too: once a loop")
@@ -120,7 +120,8 @@ func TestSpeed(t *testing.T) {
 		{TableIn{Instrument: true, TIC: "06", Tempo: 120}, "its instrument's TBL.TIC 06: a row every 6 ticks (0.25 beats, 0.12 s at 120 BPM)"},
 		{TableIn{Instrument: true, TIC: "00"}, "its instrument's TBL.TIC 00: a row each time a note triggers the instrument"},
 		{TableIn{Rows: table("F: TICFF")}, "TICFF on row F: a row every 5 ms (200 Hz), whatever the tempo"},
-		{TableIn{Rows: table("0: TIC06 TIC0C")}, "TIC06 on row 0, TIC0C on row 0: the FX columns run at their own speeds, so no times are given"},
+		{TableIn{Rows: table("0: TIC06 TIC0C"), Tempo: 120}, "FX1: TIC06 on row 0: a row every 6 ticks (0.25 beats, 0.12 s at 120 BPM); FX2: TIC0C on row 0: a row every 12 ticks (0.5 beats, 0.25 s at 120 BPM)"},
+		{TableIn{Rows: table("0: TIC06", "8: TIC0C")}, "TIC06 on row 0, TIC0C on row 8: its speed changes as it plays, so no times are given"},
 	} {
 		if got := c.in.Explain(rules).Speed; got != c.want {
 			t.Errorf("speed %q, want %q", got, c.want)
@@ -132,11 +133,11 @@ func TestHops(t *testing.T) {
 	// HOP 2 times back to row 0, then on: rows 0-2 three times, then 4-F
 	// (the HOP row takes no time).
 	got := TableIn{Rows: table("0: 0C 40 |", "3: HOP20"), Instrument: true, TIC: "01"}.Explain(rules)
-	has(t, got, got.Loop, "transpose and volume plays rows 0-F again and again: 16 rows")
-	has(t, got, got.Loop, "FX1 plays rows 0, 1, 2, 0, 1, 2, 0, 1, 2, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 21 rows")
+	// The transpose and volume follow FX1's HOPs (seen on the M8, 6.6.5).
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0, 1, 2, 0, 1, 2, 0, 1, 2, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 21 rows")
 
 	got = TableIn{Rows: table("0: 0C 40 |", "3: HOP03")}.Explain(rules)
-	has(t, got, got.Loop, "FX1 plays rows 0-2 once, then stops on row 3 (a HOP to its own row)")
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0-2 once, then stops on row 3 (a HOP to its own row)")
 
 	got = TableIn{Rows: table("0: 0C 40 | VMV40", "4: THO00", "8: 00 7F |")}.Explain(rules)
 	has(t, got, got.Loop, "play rows 0-3 again and again: 4 rows")
@@ -177,4 +178,35 @@ func TestHopRowsTakeNoTime(t *testing.T) {
 	if strings.Contains(show(got), "takes no time") {
 		t.Errorf("nothing is lost:\n%s", show(got))
 	}
+}
+
+// Each FX column runs at the speed of a TIC in it, the transpose and
+// volume at FX1's (seen on the M8, 6.6.5: with TIC in FX1 only, FX2 and FX3
+// ran about 8 times faster). A gate whose TIC is in FX1 only, as omm8's
+// gate recipe was, times its THO in FX2 by nothing known.
+func TestColumnsTimedApart(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: 00 7F |",
+		"1: 00 00 | CHAFF",
+		"2: --- THO00",
+		"F: TIC30",
+	), Tempo: 120}.Explain(rules)
+	want := "transpose and volume, FX1: TIC30 on row F: a row every 48 ticks (2 beats, 1.00 s at 120 BPM); " +
+		"FX2: no TIC in the column: another column's TIC doesn't time it (seen on the M8), so no times are given"
+	if got.Speed != want {
+		t.Errorf("speed %q, want %q", got.Speed, want)
+	}
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0-1 again and again: 2 rows, 96 ticks (4 beats, 2.00 s at 120 BPM)")
+	has(t, got, got.Loop, "FX2 plays rows 0-1 again and again: 2 rows")
+
+	// A HOP in FX1 moves the transpose and volume too; FX2 and FX3, in step,
+	// go on to the THO, which moves them both.
+	got = TableIn{Rows: table(
+		"0: 0C 7F |",
+		"1: HOP00",
+		"3: --- THO05",
+		"F: TIC18 TIC18 TIC18",
+	)}.Explain(rules)
+	has(t, got, got.Loop, "transpose and volume, FX1 play row 0 again and again: 1 row")
+	has(t, got, got.Loop, "FX2, FX3 play rows 0, 1, 2, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 14 rows")
 }

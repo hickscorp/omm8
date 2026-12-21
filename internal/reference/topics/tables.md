@@ -15,11 +15,11 @@ Source: Operation Manual [p. 24-25, 69-72] (printed page numbers) plus changelog
 
 ## 2. Columns
 
-| Column  | Meaning                                                                                                                                                                                                        |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `N`     | transpose in semitones, applied to the instrument for the duration of that step, relative to the phrase note [p. 24]. Hex. Negative encoding not stated (UNVERIFIED; likely 80-FF = negative like relative FX) |
-| `V`     | volume, MULTIPLIED with the phrase `V` [p. 24]. Range not stated (assume 00-7F like the phrase; UNVERIFIED)                                                                                                    |
-| `FX1-3` | same commands as in the phrase screen but "some commands have a different behavior" [p. 24] (section 5). Each FX column can run at its own speed via `TIC` in that column [p. 24, 72]                          |
+| Column  | Meaning                                                                                                                                                                                                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `N`     | transpose in semitones, applied to the instrument for the duration of that step, relative to the phrase note [p. 24]. Hex. Negative encoding not stated (UNVERIFIED; likely 80-FF = negative like relative FX)                                                                                            |
+| `V`     | volume, MULTIPLIED with the phrase `V` [p. 24]. Range not stated (assume 00-7F like the phrase; UNVERIFIED)                                                                                                                                                                                               |
+| `FX1-3` | same commands as in the phrase screen but "some commands have a different behavior" [p. 24] (section 5). Each FX column can run at its own speed via `TIC` in that column [p. 24, 72]; `N` and `V` follow FX1, and a column without a `TIC` does not follow another's (seen on fw 6.6.5): put one in each |
 
 Edit conventions (same as phrase [p. 25]): [EDIT] on an empty cell inserts the last edited/deleted value; [EDIT]+[LEFT/RIGHT] small steps, [EDIT]+[UP/DOWN] large steps (on an FX column: opens the Effect Help view); [EDIT]+[OPTION] deletes; [SHIFT]+[OPTION] selection mode, [OPTION] copy, [SHIFT]+[EDIT] paste; with one column selected, [SHIFT]+[EDIT] interpolates the range (e.g. a smooth volume ramp). Cut/copy/paste works between Phrase and Table (6.2.0 changelog).
 
