@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- When the user pastes or cuts song rows on the song screen's first or last row, omm8 forgets the song cells it saw beyond that edge, which a selection taller than the screen changes unseen: `m8_play`'s warnings, and the writes that find a chain in the song, used the old cells.
 - After the M8 is unplugged and plugged back in, the MIDI tools (`m8_midi_cc`, `m8_midi_note`, `m8_midi_cue`, `m8_midi_map`) work again: a send that fails reopens the MIDI port once, where every send failed until omm8 restarted. A reconnect also forgets the screen omm8 saw before it, live mode included, and lets the old observer end before closing the connection.
 - omm8's presses and the player's (web UI, m8c) no longer let go of each other's buttons: the M8 gets both hands' buttons together. While the player holds a button, writes answer BUSY even with `force`, since their presses would combine. A redraw m8c asks for waits for omm8's write under way to end, instead of redrawing, or handshaking and letting go of its buttons, in the middle of it.
 - The tool descriptions are shorter and structured: what the tool does, then a bullet per rule, without the steps omm8 takes to do it.

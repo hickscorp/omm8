@@ -534,3 +534,38 @@ func TestReconnectForgetsTheScreen(t *testing.T) {
 		t.Fatalf("the old screen survived a reconnect: %+v", ui)
 	}
 }
+
+// TestUserPastePastTheScreen checks that the user's change on the song
+// screen's last row forgets the song cells below it, which a paste taller
+// than the screen changes unseen, and that a change inside the screen
+// keeps them.
+func TestUserPastePastTheScreen(t *testing.T) {
+	m := newModel()
+	cells := map[[2]int]string{{0x10, 1}: "01", {0x11, 1}: "02"}
+	m.Observe(songView(cells, 0x10, 0x10, "track1"), at(1), true)
+	m.Observe(songView(cells, 0, 0, "track1"), at(2), true)
+	cells[[2]int{5, 2}] = "03"
+	m.Observe(songView(cells, 0, 5, "track2"), at(3), false)
+	if v, ok := m.Fresh(SongKey(0x10, 1)); !ok || v != "01" {
+		t.Fatal("a change inside the screen forgot the rows below it")
+	}
+	cells[[2]int{0x0F, 1}] = "04"
+	m.Observe(songView(cells, 0, 0x0F, "track1"), at(4), false)
+	if _, ok := m.Fresh(SongKey(0x10, 1)); ok {
+		t.Fatal("the rows below a change on the screen's last row are still known")
+	}
+	if v, ok := m.Fresh(SongKey(0x0F, 1)); !ok || v != "04" {
+		t.Fatal("the screen's own rows were forgotten")
+	}
+	// Seen again, the forgotten rows are known again, with no change made up.
+	cells[[2]int{0x10, 1}] = "05"
+	m.Observe(songView(cells, 0x10, 0x10, "track1"), at(5), false)
+	if v, ok := m.Fresh(SongKey(0x10, 1)); !ok || v != "05" {
+		t.Fatal("row 10 not known again")
+	}
+	for _, c := range m.ChangesAfter(0) {
+		if c.Cell == SongKey(0x10, 1).Name() {
+			t.Fatalf("a change made up from a forgotten value: %+v", c)
+		}
+	}
+}

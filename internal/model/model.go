@@ -351,9 +351,9 @@ func (m *Model) OwnInstrument(n int) bool {
 // -- observations ----------------------------------------------------------------
 
 // put records one observation of cell k. When the value differs from the
-// last one seen (and that one was not stale), it adds a Change. The caller
-// holds the lock.
-func (m *Model) put(k Key, value string, now time.Time) {
+// last one seen (and that one was not stale), it adds a Change, and
+// returns its source ("" without one). The caller holds the lock.
+func (m *Model) put(k Key, value string, now time.Time) (source string) {
 	old, had := m.cells[k]
 	m.cells[k] = Entry{value, now}
 	if had && old.Seen.Before(m.staleBefore) {
@@ -377,6 +377,19 @@ func (m *Model) put(k Key, value string, now time.Time) {
 			if k.Kind == Instrument || k.Kind == Mods {
 				delete(m.setUp, k.Number) // no longer only omm8's work
 			}
+		}
+		return src
+	}
+	return ""
+}
+
+// staleSong marks the song cells of the rows off tells as stale, as if
+// seen before the last stale mark: they may have changed unseen. The
+// caller holds the lock.
+func (m *Model) staleSong(off func(row int) bool) {
+	for k, e := range m.cells {
+		if k.Kind == Song && off(k.Row) {
+			m.cells[k] = Entry{e.Value, m.staleBefore.Add(-time.Nanosecond)}
 		}
 	}
 }
@@ -506,6 +519,8 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		if len(v.Rows) != m.gridRows {
 			return
 		}
+		first, last := v.Rows[0].Row, v.Rows[len(v.Rows)-1].Row
+		userAt := map[int]bool{} // rows with a cell the user changed
 		for _, r := range v.Rows {
 			ok := true
 			for _, t := range r.Tracks {
@@ -515,8 +530,19 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 				continue
 			}
 			for i, t := range r.Tracks {
-				m.put(SongKey(r.Row, i+1), Normalize(t), now)
+				if m.put(SongKey(r.Row, i+1), Normalize(t), now) == "user" {
+					userAt[r.Row] = true
+				}
 			}
+		}
+		// The user's paste or cut of a selection taller than the screen
+		// changes rows off it too: a change on the screen's edge may go on
+		// past it, so the cells seen beyond it are no longer known.
+		if userAt[last] {
+			m.staleSong(func(row int) bool { return row > last })
+		}
+		if userAt[first] {
+			m.staleSong(func(row int) bool { return row < first })
 		}
 	case m.columns[v.Kind] != nil && v.Number != nil:
 		if len(v.Rows) != m.gridRows {
