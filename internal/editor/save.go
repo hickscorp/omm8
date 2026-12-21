@@ -35,24 +35,31 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	shows := func(text string) func(view.View) bool {
 		return func(view.View) bool { return strings.Contains(strings.Join(e.lines(), "\n"), text) }
 	}
-	// pressUnchecked keeps two EDITs in a row out of the double-tap window.
-	edit := func() error { return e.pressUnchecked(wire.Edit) }
+	// The EDITs are pressed with editChecked, which keeps two EDITs in a row
+	// out of the double-tap window and reads the cursor after that wait.
 	cancel := func() { _ = e.pressUnchecked(wire.Option) }
 	// During playback the M8 drops presses, the EDIT on SAVE among them:
 	// press again while the cursor is still on SAVE, twice at most. Not
 	// once the screen has changed, where a late EDIT would save unchecked;
 	// and only after waiting for the browser twice as long as it takes to
 	// show, so that a slow one (a full SD card) isn't taken for a drop.
-	stillOnSave := func(v view.View) bool {
-		return v.Kind == "project" && v.Prompt == nil && v.CursorRow != nil && onSave.CursorRow != nil &&
-			*v.CursorRow == *onSave.CursorRow && cursorValue(v) == cursorValue(onSave)
+	stillOnSave := func(v view.View) error {
+		if !sameCursor(v, onSave) {
+			return errorf("the cursor left PROJECT > SAVE (%s): nothing saved", v.Summary())
+		}
+		return nil
 	}
 	var v view.View
 	for try := 0; try < 3; try++ {
-		if err := edit(); err != nil {
+		w, pressed, err := e.editChecked(stillOnSave)
+		if !pressed && try > 0 && e.ctx.Err() == nil {
+			v = w // the screen changed since the last wait: judged below
+			break
+		}
+		if err != nil {
 			return Saved{}, err
 		}
-		opened := func(w view.View) bool { return shows(sv.Title)(w) || !stillOnSave(w) }
+		opened := func(w view.View) bool { return shows(sv.Title)(w) || stillOnSave(w) != nil }
 		if v = e.waitFor(opened, 2*e.waits().SaveOpen); opened(v) {
 			break
 		}
@@ -64,18 +71,23 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 		cancel()
 		return Saved{}, annotate(err, ": nothing saved")
 	}
-	here := cursorValue(v)
-	offered, ok := strings.CutPrefix(here, sv.Here)
-	if !ok {
-		cancel()
-		return Saved{}, errorf("the save browser's cursor is on %s, not on %s: nothing saved", quote(here), quote(sv.Here+dir))
-	}
-	if !samePath(offered, dir) {
-		cancel()
-		return Saved{}, errorf("the save browser is on %s, not %s: nothing saved", offered, dir)
-	}
-	saved := Saved{Path: strings.TrimRight(offered, "/") + "/" + name + sv.Ext}
-	if err := edit(); err != nil {
+	var saved Saved
+	_, pressed, err := e.editChecked(func(v view.View) error {
+		here := cursorValue(v)
+		offered, ok := strings.CutPrefix(here, sv.Here)
+		if !ok {
+			return errorf("the save browser's cursor is on %s, not on %s: nothing saved", quote(here), quote(sv.Here+dir))
+		}
+		if !samePath(offered, dir) {
+			return errorf("the save browser is on %s, not %s: nothing saved", offered, dir)
+		}
+		saved = Saved{Path: strings.TrimRight(offered, "/") + "/" + name + sv.Ext}
+		return nil
+	})
+	if err != nil {
+		if !pressed {
+			cancel()
+		}
 		return saved, err
 	}
 	// The M8 asks before saving over a song, or saves and goes back to the
@@ -91,11 +103,19 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 			return saved, errorf("%s is on the SD card already: nothing saved. Save under another NAME, or pass "+
 				"overwrite: true if the user asked to replace it", saved.Path)
 		}
-		if cursorValue(v) != e.layout().Prompt.OK {
-			cancel()
-			return saved, errorf("expected %s selected on %q: answered CANCEL, nothing saved", e.layout().Prompt.OK, *v.Prompt)
-		}
-		if err := edit(); err != nil {
+		w, pressed, err := e.editChecked(func(w view.View) error {
+			if w.Prompt == nil || !strings.Contains(*w.Prompt, sv.Overwrite) {
+				return errorf("%q went away before omm8 answered it (%s): nothing saved", sv.Overwrite, w.Summary())
+			}
+			if cursorValue(w) != e.layout().Prompt.OK {
+				return errorf("expected %s selected on %q: answered CANCEL, nothing saved", e.layout().Prompt.OK, *w.Prompt)
+			}
+			return nil
+		})
+		if err != nil {
+			if !pressed && w.Prompt != nil {
+				cancel()
+			}
 			return saved, err
 		}
 		saved.Overwrote = true

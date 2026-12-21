@@ -257,3 +257,20 @@ func (m *M8) drawFiles(put putFunc) (curRow, curCol, curW int) {
 		return list(m.lay.Load.Title, m.loadEntries(), m.loadAt)
 	}
 }
+
+// BrowserEntry is the entry under the cursor of the file browser shown,
+// "" when none shows. For hooks (AfterPress), which hold the lock.
+func (m *M8) BrowserEntry() string {
+	var entries []string
+	at := 0
+	switch {
+	case m.saving == saveBrowsing:
+		entries, at = m.saveEntries(), m.saveAt
+	case m.loading == saveBrowsing:
+		entries, at = m.loadEntries(), m.loadAt
+	}
+	if at < 0 || at >= len(entries) {
+		return ""
+	}
+	return entries[at]
+}

@@ -473,7 +473,8 @@ lost.
   isn't there (the error lists what is).
 - Everything omm8 had read of the old song is forgotten: read again.
 - Answers ok and {"path": "/SONGS/JAM.M8S", "name": "JAM"}: the path as
-  the M8 spells it, and the project's NAME.`,
+  the M8 spells it, and the project's NAME; with a note when that NAME
+  isn't the file's (check it is the song asked for).`,
 		func(ctx context.Context, in loadIn) (*mcp.CallToolResult, error) {
 			if !in.AllowDangerous {
 				return text("FAILED: loading replaces the song on the M8, saved or not: pass allow_dangerous=true " +

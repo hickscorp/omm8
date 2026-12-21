@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
@@ -108,5 +109,37 @@ func TestSaveDirectories(t *testing.T) {
 	}
 	if _, err := ed.Save("/SONGS/NEW", false); err == nil || !strings.Contains(err.Error(), "no directory NEW in /SONGS (it has: OLD)") {
 		t.Fatalf("want a refusal, got %v", err)
+	}
+}
+
+// A player's move in the save browser while omm8 waits out the double-tap
+// window, before its EDIT on SAVE TO: the cursor is read again after the
+// wait, and nothing is saved.
+func TestSaveCursorMovedBeforeEdit(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		copy(m.Project.Name[:], "8")
+		fired := false
+		m.AfterPress = func(m *vm8.M8) {
+			// The browser opens on SAVE TO /SONGS: the player's DOWN lands
+			// within the double-tap window of the EDIT that opened it.
+			if !fired && m.BrowserEntry() == "SAVE TO /SONGS" {
+				fired = true
+				go func() { time.Sleep(200 * time.Millisecond); m.UserPress(wire.Down) }()
+			}
+		}
+	})
+	ed := r.editor()
+	ed.prof.Hardware.Waits.Saved = time.Second
+	if saved, err := ed.Save("/SONGS", false); err == nil || !strings.Contains(err.Error(), "nothing saved") {
+		t.Fatalf("want a refusal, got %+v, %v", saved, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if len(m.Songs) != 0 {
+			t.Errorf("saved %v", m.Songs)
+		}
+	})
+	if v := ed.View(); v.Kind != "project" || v.Prompt != nil {
+		t.Fatalf("left on %s", v.Summary())
 	}
 }

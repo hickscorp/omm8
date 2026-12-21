@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"path"
 	"strings"
 
@@ -9,10 +10,12 @@ import (
 )
 
 // Loaded is what Load did: the song's path on the SD card, as the M8
-// spells it, and the project's NAME afterwards.
+// spells it, the project's NAME afterwards, and a note when that NAME
+// isn't the file's.
 type Loaded struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
+	Note string `json:"note,omitempty"`
 }
 
 // browserDepth bounds the directories Load climbs to reach the root.
@@ -40,21 +43,34 @@ func (e *Editor) Load(file string) (Loaded, error) {
 	}
 	dirs := names[:len(names)-1]
 
-	if _, err := e.gotoProjectItem("PROJECT", "LOAD"); err != nil {
+	onLoad, err := e.gotoProjectItem("PROJECT", "LOAD")
+	if err != nil {
 		return Loaded{}, err
 	}
 	shows := func(text string) bool { return strings.Contains(strings.Join(e.lines(), "\n"), text) }
 	cancel := func() { _ = e.pressUnchecked(wire.Option) }
-	if err := e.pressUnchecked(wire.Edit); err != nil {
+	if _, _, err := e.editChecked(func(v view.View) error {
+		if !sameCursor(v, onLoad) {
+			return errorf("the cursor left PROJECT > LOAD (%s): nothing loaded", v.Summary())
+		}
+		return nil
+	}); err != nil {
 		return Loaded{}, err
 	}
 	v := e.waitFor(func(view.View) bool { return shows(ld.Ask) || shows(ld.Title) }, e.waits().SaveOpen)
 	if shows(ld.Ask) {
-		if cursorValue(v) != prompt.OK {
-			cancel()
-			return Loaded{}, errorf("expected %s selected on %q: answered CANCEL, nothing loaded", prompt.OK, ld.Ask)
-		}
-		if err := e.pressUnchecked(wire.Edit); err != nil {
+		if _, pressed, err := e.editChecked(func(v view.View) error {
+			if !shows(ld.Ask) {
+				return errorf("%q went away before omm8 answered it (%s): nothing loaded", ld.Ask, v.Summary())
+			}
+			if cursorValue(v) != prompt.OK {
+				return errorf("expected %s selected on %q: answered CANCEL, nothing loaded", prompt.OK, ld.Ask)
+			}
+			return nil
+		}); err != nil {
+			if !pressed && shows(ld.Ask) {
+				cancel()
+			}
 			return Loaded{}, err
 		}
 		// The browser reads the SD card first.
@@ -113,9 +129,19 @@ func (e *Editor) Load(file string) (Loaded, error) {
 	if !found {
 		return fail(errorf("no song %s in %s (it has: %s)", song, joinPath(at), songsSeen(seen, b.DirPrefix)))
 	}
+	// The one press that loads: the cursor is on the song's own entry,
+	// read again right before the press.
+	v, pressed, err := e.editChecked(func(v view.View) error {
+		if !strings.EqualFold(cursorValue(v), song) {
+			return errorf("the browser's cursor moved to %s, off %s (the M8 is in use?)", quote(cursorValue(v)), quote(song))
+		}
+		return nil
+	})
 	loaded := Loaded{Path: joinPath(append(at, cursorValue(v)))}
-	// The one press that loads: the cursor is on the song's own entry.
-	if _, err := e.openEntry(song, func(view.View) bool { return !shows(ld.Title) && !e.promptOpen() }); err != nil {
+	if err != nil {
+		if !pressed {
+			return fail(err)
+		}
 		return loaded, err
 	}
 	if e.model != nil {
@@ -129,6 +155,13 @@ func (e *Editor) Load(file string) (Loaded, error) {
 		return loaded, err
 	}
 	loaded.Name = strings.TrimSpace(nameText(e.params()["NAME"].Value))
+	// The NAME is saved in the song, and is the file's name unless the file
+	// was renamed or saved under another NAME: a note, not an error, as
+	// the song is loaded either way.
+	if stem := strings.TrimSuffix(song, path.Ext(song)); !strings.EqualFold(loaded.Name, stem) {
+		loaded.Note = fmt.Sprintf("the project's NAME is %s, not %s: check with m8_project that this is the song "+
+			"asked for (another one loads when the player moves the browser's cursor)", quote(loaded.Name), quote(strings.ToUpper(stem)))
+	}
 	return loaded, nil
 }
 
