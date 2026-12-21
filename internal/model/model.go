@@ -763,6 +763,15 @@ func (m *Model) observeInstrument(v view.View, now time.Time) {
 	if _, ok := v.Params[m.first]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
 		return
 	}
+	// Under a title drawn already, the grid the view replaces can still
+	// show: its rows read as parameters (dev-write-4).
+	if row := m.formats["grid row"]; row != nil {
+		for l, value := range v.Params {
+			if row.MatchString(l + " " + strings.TrimSpace(value)) {
+				return
+			}
+		}
+	}
 	// In order, so changes are recorded the same way every time.
 	for _, l := range slices.Sorted(maps.Keys(v.Params)) {
 		k := Key{Kind: v.Kind, Number: *v.Number, Column: l}

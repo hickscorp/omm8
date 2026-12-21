@@ -570,6 +570,11 @@ var firmware6 = Firmware{
 			"fx":         `[A-Z0-9]{3}|---`,
 			"fx_value":   `[0-9A-F]{2}`,
 			"mixer":      `[0-9A-F]{2}`,
+			// A row of a phrase or table, its number then its cells ("8 --- --
+			// -- ---00", "F 00 -- ---00"): an instrument view whose title is
+			// drawn over the grid it replaces shows such rows as parameters
+			// (6.6.5), which are no instrument's.
+			"grid row": `[0-9A-F] (?:---|OFF|[A-G][-#][0-9A-F]|[0-9A-F]{2})(?: \S+)+`,
 
 			// A groove's ticks, seen on 6.6.5: 06, or -- past its last step.
 			"ticks": `[0-9A-F]{2}|--`,

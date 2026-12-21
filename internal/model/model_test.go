@@ -727,3 +727,27 @@ func TestKeyIsTheProjects(t *testing.T) {
 		t.Fatalf("the player's KEY change: %+v", cs)
 	}
 }
+
+// An instrument's title over the table it replaces, whose rows read as
+// parameters ("F": "00 -- ---00 ---00 ---00"), is no change (dev-write-4).
+// A grid's rows caught this way are left out with the whole frame.
+func TestInstrumentOverAGrid(t *testing.T) {
+	m := newModel()
+	inst := view.View{Kind: Instrument, Number: ptr(0x70), Params: map[string]string{"TYPE": "MACROSYN", "AMP": "00", "LIM": "01SIN"}}
+	m.Observe(inst, at(1), false)
+	half := view.View{Kind: Instrument, Number: ptr(0x70), Params: map[string]string{"TYPE": "MACROSYN", "AMP": "00",
+		"E": "00 -- ---00 ---00 ---00", "F": "00 -- ---00 ---00 ---00"}}
+	m.Observe(half, at(2), false)
+	phrase := view.View{Kind: Instrument, Number: ptr(0x70), Params: map[string]string{"TYPE": "MACROSYN", "AMP": "00",
+		"LIM": "01SIN", "8": "--- -- -- ---00 ---00 ---00", "9": "C-4 40 00 ---00 ---00 ---00"}}
+	m.Observe(phrase, at(3), false)
+	if cs := m.ChangesSince("test"); len(cs) != 0 {
+		t.Fatalf("changes from a half-drawn instrument: %+v", cs)
+	}
+	if cells := m.Instrument(0x70); len(cells) != 3 {
+		t.Fatalf("instrument 70: %v", cells)
+	}
+	if at, _ := m.UserActive(); !at.IsZero() {
+		t.Fatalf("player active at %v", at)
+	}
+}
