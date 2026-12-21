@@ -517,3 +517,20 @@ func TestWriteKeepsSweepWindow(t *testing.T) {
 		t.Fatalf("after the sweep: %s", src)
 	}
 }
+
+// TestReconnectForgetsTheScreen checks that MarkStale (a new connection)
+// forgets live mode and the cursor: the M8 may have left live mode, or
+// restarted, meanwhile.
+func TestReconnectForgetsTheScreen(t *testing.T) {
+	m := newModel()
+	live := songView(nil, 0, 0, "track1")
+	live.Kind = "live"
+	m.Observe(live, at(1), false)
+	if ui := m.UI(); ui.Live == nil || !*ui.Live {
+		t.Fatal("live mode not seen")
+	}
+	m.MarkStale()
+	if ui := m.UI(); ui.Live != nil || ui.Kind != "" || ui.CursorRow != nil {
+		t.Fatalf("the old screen survived a reconnect: %+v", ui)
+	}
+}

@@ -156,7 +156,8 @@ type Server struct {
 	ramps    map[int]context.CancelFunc // CC -> its running sweep
 	noteOffs map[int]func()             // pending note-offs of m8_midi_note, by id
 	noteID   int
-	closed   atomic.Bool // Close has run: never open the M8 or MIDI again
+	openMIDI func(card string) (midi.Out, error) // openMIDIDevice; a variable for tests
+	closed   atomic.Bool                         // Close has run: never open the M8 or MIDI again
 
 	ui       uiClient               // the web UI's MCP session (uiclient.go)
 	uiStatus atomic.Pointer[string] // m8_state's "ui": nil without --ui
@@ -167,7 +168,7 @@ type Server struct {
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}}
+		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice}
 	s.turns = turns.New(s, s.model)
 	return s
 }
@@ -214,6 +215,7 @@ func (s *Server) dropConn() {
 		return
 	}
 	s.stopObs()
+	<-s.obs.Done() // it reads the connection: let it end first
 	s.conn.Close()
 	s.conn, s.obs = nil, nil
 	s.cur.Store(nil)

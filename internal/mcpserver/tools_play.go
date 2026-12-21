@@ -306,8 +306,18 @@ func abs(n int) int {
 	return n
 }
 
-// midiOut opens the M8's MIDI device on first use.
+// midiOut is the M8's MIDI input, opened on first use. A send that fails
+// (the M8 was unplugged and came back) closes the port and tries once
+// more on a fresh one, so MIDI works again after a reconnect.
 func (s *Server) midiOut() (midi.Out, error) {
+	if _, err := s.midiPort(); err != nil {
+		return nil, err
+	}
+	return reopening{s}, nil
+}
+
+// midiPort is the open MIDI port, opening it if there is none.
+func (s *Server) midiPort() (midi.Out, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed.Load() {
@@ -320,17 +330,66 @@ func (s *Server) midiOut() (midi.Out, error) {
 	if !h.MIDI {
 		return nil, fmt.Errorf("%s has no MIDI over USB", h.Name)
 	}
-	path, err := midi.Find(h.MIDIName)
-	if err != nil {
-		return nil, err
-	}
-	out, err := midi.Open(path)
+	out, err := s.openMIDI(h.MIDIName)
 	if err != nil {
 		return nil, err
 	}
 	s.midi = out
 	return out, nil
 }
+
+// openMIDIDevice opens the MIDI device of the sound card named card.
+func openMIDIDevice(card string) (midi.Out, error) {
+	path, err := midi.Find(card)
+	if err != nil {
+		return nil, err
+	}
+	return midi.Open(path)
+}
+
+// dropMIDI closes out after a failed send, unless it was already replaced.
+func (s *Server) dropMIDI(out midi.Out) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.midi == out {
+		out.Close()
+		s.midi = nil
+	}
+}
+
+// reopening sends through the server's current MIDI port, reopening it
+// once when a send fails. Close does nothing: the server owns the port.
+type reopening struct{ s *Server }
+
+func (r reopening) do(send func(midi.Out) error) error {
+	out, err := r.s.midiPort()
+	if err != nil {
+		return err
+	}
+	if err = send(out); err == nil {
+		return nil
+	}
+	r.s.dropMIDI(out)
+	again, rerr := r.s.midiPort()
+	if rerr != nil {
+		return err // the first error says what went wrong
+	}
+	return send(again)
+}
+
+func (r reopening) CC(channel, cc, value int) error {
+	return r.do(func(o midi.Out) error { return o.CC(channel, cc, value) })
+}
+
+func (r reopening) NoteOn(channel, note, velocity int) error {
+	return r.do(func(o midi.Out) error { return o.NoteOn(channel, note, velocity) })
+}
+
+func (r reopening) NoteOff(channel, note int) error {
+	return r.do(func(o midi.Out) error { return o.NoteOff(channel, note) })
+}
+
+func (r reopening) Close() error { return nil }
 
 // maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
 const maxNoteMS = 60_000

@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- After the M8 is unplugged and plugged back in, the MIDI tools (`m8_midi_cc`, `m8_midi_note`, `m8_midi_cue`, `m8_midi_map`) work again: a send that fails reopens the MIDI port once, where every send failed until omm8 restarted. A reconnect also forgets the screen omm8 saw before it, live mode included, and lets the old observer end before closing the connection.
 - omm8's presses and the player's (web UI, m8c) no longer let go of each other's buttons: the M8 gets both hands' buttons together. While the player holds a button, writes answer BUSY even with `force`, since their presses would combine. A redraw m8c asks for waits for omm8's write under way to end, instead of redrawing, or handshaking and letting go of its buttons, in the middle of it.
 - The tool descriptions are shorter and structured: what the tool does, then a bullet per rule, without the steps omm8 takes to do it.
 - The instructions agents get when they connect are rewritten as short sections of rules: how to make music with the user (key and scale, one audible idea at a time, in time, say what changed), the M8's structure, how the song plays, reading, writing, the statuses answers start with, sharing the M8, batches and the low-level tools.

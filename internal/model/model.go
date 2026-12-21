@@ -319,12 +319,13 @@ func (m *Model) source(k Key, now time.Time) string {
 }
 
 // MarkStale says everything seen until now may have changed off screen
-// (a new connection, a prompt).
+// (a new connection): what the screen showed is forgotten too.
 func (m *Model) MarkStale() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.staleBefore = m.now()
 	m.setUp = nil // the user may have changed them meanwhile
+	m.ui = UI{}   // the screen, and whether live mode is on, are read again
 }
 
 // SetUp records that omm8 gave instrument n its type, from NONE: the
