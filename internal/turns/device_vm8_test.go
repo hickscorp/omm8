@@ -54,6 +54,8 @@ func runOnVM8(t *testing.T, hook func(r *rig, tu *Turns, step string)) (ft *fail
 		m.Song[0][1] = 0x10
 		m.Chains[0x10][0].Phrase = 0x10
 		m.Phrases[0x10][0].Note = 48
+		m.Pool[0].Name, m.Pool[0].Dry = "SYNTH", 0xC0
+		m.Instruments[0].Type = 1
 	})
 	time.Sleep(2 * tu.Idle) // not the player's doing
 	before = songLeft(r.m8)
