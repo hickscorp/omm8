@@ -11,7 +11,7 @@ export CGO_ENABLED := 0
 PKGS := ./cmd/... ./internal/... ./skills/... ./tools/...
 GODIRS := cmd internal skills tools
 
-.PHONY: build dist notices test race lint md device golden clean
+.PHONY: build dist notices test race lint md md-check device golden clean
 
 # bin/omm8 may be running as an MCP server at this very moment: build next to it, then rename over
 # it, so a running server is never half-written.
@@ -67,15 +67,23 @@ test:
 race:
 	OMM8_DEVICE= CGO_ENABLED=1 $(GO) test -race $(PKGS)
 
+# The shell scripts: the repository's *.sh and the dev container's hooks.
+SCRIPTS = $(shell git ls-files '*.sh') .devcontainer/post-create .devcontainer/post-start
 lint:
 	$(GO) vet $(PKGS)
 	@test -z "$$(gofmt -l $(GODIRS))" || { echo "Not gofmt-ed:" >&2; gofmt -l $(GODIRS) >&2; exit 1; }
+	shellcheck $(SCRIPTS)
 
 # The Markdown: Prettier formats it, cSpell checks its spelling (words in cspell.json). Both are
 # pinned in lint/package-lock.json, and installed again into lint/node_modules when it changes.
+# md-check changes nothing: it fails on Markdown that make md would format, or a word it doesn't know.
 MD = git ls-files -z '*.md' | xargs -0
 md: lint/node_modules/.package-lock.json
 	$(MD) lint/node_modules/.bin/prettier --write --log-level warn --
+	$(MD) lint/node_modules/.bin/cspell lint --no-progress --no-summary --show-suggestions --
+
+md-check: lint/node_modules/.package-lock.json
+	$(MD) lint/node_modules/.bin/prettier --check --log-level warn --
 	$(MD) lint/node_modules/.bin/cspell lint --no-progress --no-summary --show-suggestions --
 
 lint/node_modules/.package-lock.json: lint/package.json lint/package-lock.json

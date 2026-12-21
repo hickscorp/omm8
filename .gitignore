@@ -13,6 +13,8 @@ tools/firmware/
 # Agents' own folders stay out of the repository: AGENTS.md is the project's instructions
 /.claude/
 /.omp/
+# omm8's settings for a run from the checkout (.omm8/config.json) are per developer: a port, a path
+/.omm8/
 # The MCP server is registered per developer, not for every agent started here (DEVELOPMENT.md)
 /.mcp.json
 # Secrets

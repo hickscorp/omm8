@@ -18,13 +18,13 @@ jobs:
       image: docker.io/library/golang:1.27.5-trixie
     steps:
       # actions/checkout and upload-artifact run on Node, which the Go image lacks: Debian's
-      # is Node 20, hence their v4 releases. The release step needs jq. A runner whose forge uses
-      # a private certificate authority can name its root certificate in NODE_EXTRA_CA_CERTS: it
-      # goes into the system store too, for git, curl and Go.
+      # is Node 20, hence their v4 releases. The release step needs jq; make lint needs shellcheck. A
+      # runner whose forge uses a private certificate authority can name its root certificate in
+      # NODE_EXTRA_CA_CERTS: it goes into the system store too, for git, curl and Go.
       - name: Prepare the container
         run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends nodejs jq
+          apt-get install -y -qq --no-install-recommends nodejs jq shellcheck
           if [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
             cp "$NODE_EXTRA_CA_CERTS" /usr/local/share/ca-certificates/forge-root.crt
             update-ca-certificates
@@ -63,6 +63,19 @@ jobs:
 
       - name: Lint
         run: make lint
+
+      # The Markdown's format and spelling, as make md leaves them. cSpell 10.4 needs Node 22.18 or
+      # later (and npm, to install it into lint/), and Debian's is Node 20: until the job has a newer
+      # one, this step says so and checks nothing.
+      - name: Check the Markdown
+        run: |
+          if command -v npm >/dev/null && node -e '
+            const [major, minor] = process.versions.node.split(".").map(Number);
+            process.exit(major > 22 || (major === 22 && minor >= 18) ? 0 : 1);'; then
+            make md-check
+          else
+            echo "::warning::Node $(node --version) or no npm: the Markdown is not checked (make md-check needs Node 22.18 and npm)."
+          fi
 
       - name: Test
         run: make test
