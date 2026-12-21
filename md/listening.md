@@ -125,6 +125,10 @@ stamps and `start_playback`.
   at 15 s (the bass band up 13 dB, the loudest frequency 65 Hz, the centroid
   from 1300 to 840 Hz). `m8_state` under `serve --audio` summed up the last
   10 s alike.
+- **Overlapping listens:** each `m8_listen` opens its own stream, so several
+  can record at once. With `start_playback`, a song already playing is never
+  restarted, and the playback a listen started stops only when the last
+  overlapping listen ends (`listeners` in `listen.go`).
 - **Choices:** a clip is a run of 3 samples at -0.01 dBFS or above on one
   rail. With `start_playback`, the seconds count from just before PLAY. In a
   view that shows no position, a window gets the last position seen and its
