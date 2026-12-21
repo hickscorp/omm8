@@ -103,11 +103,15 @@ type Editor struct {
 	lastEditTap time.Time // last lone EDIT
 	lastEditAny time.Time // last chord with EDIT
 	started     time.Time // when the action began
+	// playerPresses is the connection's count of the player's button
+	// states (State.PlayerPresses) when the action began.
+	playerPresses int
 }
 
 // New returns an editor for one action. model and obs may be nil.
 func New(ctx context.Context, conn *device.Conn, m *model.Model, obs *observer.Observer) *Editor {
-	return &Editor{ctx: ctx, conn: conn, model: m, obs: obs, prof: conn.Profile(), receiptIdx: map[model.Key]int{}, started: time.Now()}
+	return &Editor{ctx: ctx, conn: conn, model: m, obs: obs, prof: conn.Profile(), receiptIdx: map[model.Key]int{},
+		started: time.Now(), playerPresses: conn.State().PlayerPresses}
 }
 
 // layout is the firmware's screen layout (coordinates, columns, prompts).
@@ -253,6 +257,9 @@ func (e *Editor) Press(chords string) (view.View, error) {
 		if refused := safety.CheckConn(e.ctx, e.conn, tok.Chord, tok.Count, &e.prof.Firmware); refused != nil {
 			return view.View{}, &Error{refused.Error()}
 		}
+		if err := e.playerPressed(tok.Chord); err != nil {
+			return view.View{}, err
+		}
 		since := e.conn.State().Chars
 		if err := e.conn.Tap(e.ctx, tok.Chord, tok.Count, t.Hold, t.Gap); err != nil {
 			return view.View{}, err
@@ -293,6 +300,24 @@ func (e *Editor) pressedEdit(chord wire.Buttons) {
 	}
 }
 
+// playerPressed is an *Interference once the player has sent a button
+// state through omm8 (the web UI, m8c through the bridge) since the action
+// began. The screen alone misses a press half the time: it may not show
+// yet, or look like one of omm8's own moves, and a write that went on, or
+// a cursor put back, would undo the player's move. next is omm8's chord
+// about to be pressed. A button the player still holds says so, as the
+// connection would (*device.PlayerHeldError).
+func (e *Editor) playerPressed(next wire.Buttons) error {
+	if e.conn.State().PlayerPresses == e.playerPresses {
+		return nil
+	}
+	if held := e.conn.PlayerHeld(); held != 0 {
+		return &device.PlayerHeldError{Held: held, Press: next}
+	}
+	return &Interference{fmt.Sprintf("the user pressed a button on the M8 before omm8's %s: "+
+		"the user is using the M8; stopped", next)}
+}
+
 // pressUnchecked presses chord once without the safety guard, for actions
 // the user asked for (a new project, a save) or prompts omm8 answers
 // itself, and waits for the screen to settle. It still keeps out of the
@@ -304,6 +329,9 @@ func (e *Editor) pressUnchecked(chord wire.Buttons) error {
 		}
 	}
 	if err := e.waitDoubleTap(chord); err != nil {
+		return err
+	}
+	if err := e.playerPressed(chord); err != nil {
 		return err
 	}
 	t := e.prof.Hardware.Press
@@ -337,6 +365,9 @@ func (e *Editor) holdEdit(what string) error {
 		return err
 	}
 	if err := e.waitDoubleTap(wire.Edit); err != nil {
+		return err
+	}
+	if err := e.playerPressed(wire.Edit); err != nil {
 		return err
 	}
 	e.Log = append(e.Log, "edit~ ("+what+")")

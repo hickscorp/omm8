@@ -153,6 +153,34 @@ func TestUserStepsIn(t *testing.T) {
 	}
 }
 
+// One press of the player's through the web UI or m8c stops a write at
+// omm8's next press, even one the screen doesn't show (a lone SHIFT):
+// nothing more is written, and the cursor is left to the player, not put
+// back over their move.
+func TestPlayerPressStopsWrite(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
+	time.Sleep(tu.Idle)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		if _, err := ed.SetSong(map[editor.SongCell]*int{{Row: 0x10, Track: 3}: ptrInt(2)}); err != nil {
+			return nil, err
+		}
+		r.conn.SetPlayerButtons(wire.Shift)
+		r.conn.SetPlayerButtons(0)
+		return ed.SetSong(map[editor.SongCell]*int{{Row: 0x20, Track: 5}: ptrInt(1)})
+	})
+	if res.Status != Stopped || !strings.Contains(res.Reason, "the user pressed a button") {
+		t.Fatalf("%s", res.Text())
+	}
+	if r.m8.Song[0x10][2] != 2 || r.m8.Song[0x20][4] >= 0 {
+		t.Fatalf("song 10 track 3: %d, song 20 track 5: %d", r.m8.Song[0x10][2], r.m8.Song[0x20][4])
+	}
+	v := editor.New(context.Background(), r.conn, nil, nil).View()
+	if v.CursorRow == nil || *v.CursorRow != 0x10 || *v.CursorColumn != "track3" {
+		t.Fatalf("the cursor moved after the player's press: %s\n%s", v.Summary(), r.m8.Text())
+	}
+}
+
 // ptrInt and ptrStr return pointers to a copy of their argument.
 func ptrInt(n int) *int       { return &n }
 func ptrStr(s string) *string { return &s }
