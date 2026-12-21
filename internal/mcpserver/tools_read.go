@@ -71,8 +71,9 @@ acting, and often while the user plays.
 - user_active_s_ago, user_last_action: whether the user is using the M8.
 - changes: the cells the user changed since your last m8_state, one per
   cell from its first value to its last (the latest 40; older_changes
-  counts the rest). omm8_changes: how many cells omm8 changed (its
-  answers listed them).
+  counts the rest). omm8_changes: how many cells omm8 was seen
+  changing on screen (one written and left at once may not be: the
+  receipts of its answers list every cell it wrote).
 - known: the numbers omm8 has seen, by kind. midi_maps: the CCs omm8 mapped.
 - batches: m8_batch's background batches running, and those that ended
   since your last m8_state or wait_s (one that failed, with why).
@@ -167,8 +168,17 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 	}
 	if !in.Refresh && grid {
 		if seen, ok := s.seenGrid(what, n); ok {
-			b, _ := turns.JSON(map[string]any{"source": "seen", "rows": seen}, " ")
-			return text(string(b)), nil
+			out := map[string]any{"source": "seen", "rows": seen}
+			known, _ := s.model.Grid(what, n)
+			if known.Shared != nil {
+				out["shared"] = *known.Shared
+			}
+			// A chain or phrase whose shared mark omm8 hasn't seen is read
+			// on screen: agents check it before editing.
+			if what != "chain" && what != "phrase" || known.Shared != nil {
+				b, _ := turns.JSON(out, " ")
+				return text("ok\n" + string(b)), nil
+			}
 		}
 	}
 	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
@@ -178,7 +188,11 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 		case "instrument":
 			return ed.ReadInstrument(n)
 		}
-		return ed.ReadGrid(what, n)
+		g, err := ed.ReadGrid(what, n)
+		if err != nil {
+			return nil, err
+		}
+		return gridAnswer(what, g), nil
 	})
 }
 
@@ -197,7 +211,11 @@ func (s *Server) readAt(ctx context.Context, what string, in readIn) (*mcp.CallT
 	}
 	return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 		row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
-		return ed.ReadGridAt(row, track, phraseChainRow(what, in.ChainRow))
+		g, err := ed.ReadGridAt(row, track, phraseChainRow(what, in.ChainRow))
+		if err != nil {
+			return nil, err
+		}
+		return gridAnswer(what, g), nil
 	}))
 }
 
@@ -304,4 +322,18 @@ func (s *Server) chainLengths(ed *editor.Editor, song map[int]map[int]string) (l
 		}
 	}
 	return lengths, uneven, nil
+}
+
+// gridAnswer is m8_read's answer of a grid read on screen, in the shape of
+// one answered from what omm8 has seen: rows, source and, for a chain or
+// phrase, shared (and its number, when named by its place in the song).
+func gridAnswer(kind string, g editor.Grid) map[string]any {
+	out := map[string]any{"source": "screen", "rows": g.Rows}
+	if kind == "chain" || kind == "phrase" {
+		out["shared"] = g.Shared
+	}
+	if g.Number != "" {
+		out["number"] = g.Number
+	}
+	return out
 }

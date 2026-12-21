@@ -128,13 +128,27 @@ func TestWriteAndRead(t *testing.T) {
 	out = call(t, cs, "m8_read", map[string]any{"what": "phrase", "number": "00"})
 	var read struct {
 		Source string
+		Shared *bool
 		Rows   map[string]map[string]string
 	}
-	if err := json.Unmarshal([]byte(out), &read); err != nil {
+	body, ok := strings.CutPrefix(out, "ok\n")
+	if !ok {
+		t.Fatalf("read, no status line: %s", out)
+	}
+	if err := json.Unmarshal([]byte(body), &read); err != nil {
 		t.Fatalf("read: %v\n%s", err, out)
 	}
-	if read.Source != "seen" || read.Rows["0"]["note"] != "C-4" || read.Rows["4"]["note"] != "OFF" {
+	if read.Source != "seen" || read.Shared == nil || *read.Shared || read.Rows["0"]["note"] != "C-4" || read.Rows["4"]["note"] != "OFF" {
 		t.Fatalf("read: %s", out)
+	}
+	// On screen, in the same shape; a table has no shared mark.
+	if out := call(t, cs, "m8_read", map[string]any{"what": "phrase", "number": "00", "refresh": true}); !strings.HasPrefix(out, "ok\n") ||
+		!strings.Contains(out, `"source": "screen"`) || !strings.Contains(out, `"shared": false`) {
+		t.Fatalf("read on screen: %s", out)
+	}
+	if out := call(t, cs, "m8_read", map[string]any{"what": "table", "number": "00"}); strings.Contains(out, "shared") ||
+		!strings.Contains(out, `"source": "screen"`) {
+		t.Fatalf("read a table: %s", out)
 	}
 	out = call(t, cs, "m8_read", map[string]any{"what": "song", "rows": 2})
 	if !strings.Contains(out, `"00": {`) || !strings.Contains(out, `"1": "00"`) {

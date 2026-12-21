@@ -19,9 +19,10 @@ const maxStateChanges = 40
 
 // changeReport is m8_state's changes: the user's, one per cell (from its
 // first value to its last), the latest maxStateChanges of them, and how
-// many were left out; then how many cells omm8 changed, which its own
-// answers (receipts) have already reported. Stepping one parameter from
-// SAW to PULSE shows each value in between: that is one change.
+// many were left out; then how many cells omm8 was seen changing on screen
+// (not every cell it wrote: one written and left at once may not be seen;
+// its answers' receipts list them all). Stepping one parameter from SAW to
+// PULSE shows each value in between: that is one change.
 func changeReport(changes []model.Change, now time.Time) (list []map[string]any, older, ours int) {
 	user := map[string]*model.Change{}
 	omm8 := map[string]bool{}
