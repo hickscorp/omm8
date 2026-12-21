@@ -203,6 +203,8 @@ func TestM8cDies(t *testing.T) {
 	}
 	defer pty.Close()
 	var log syncLog
+	cured := make(chan uint8, 4)
+	conn.SetKeyjazzCure(func(note uint8) { cured <- note }) // the server's MIDI note off
 	go (&Bridge{Conn: conn, Logf: log.logf}).Run(ctx, pty)
 
 	open := func() *os.File {
@@ -227,6 +229,14 @@ func TestM8cDies(t *testing.T) {
 	}
 	if k := m8.last('K'); !bytes.Equal(k, wire.KeyjazzOff()) {
 		t.Fatalf("m8c died with a note on: last keyjazz % x\n%s", k, &log)
+	}
+	select {
+	case n := <-cured:
+		if n != 60 {
+			t.Fatalf("cured note %d, want 60", n)
+		}
+	default:
+		t.Fatalf("m8c died with a note on: no keyjazz cure (it may ring on)\n%s", &log)
 	}
 
 	// The next m8c gets the handshake's answer.

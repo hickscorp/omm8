@@ -274,6 +274,7 @@ type Server struct {
 	clk       clocking                     // the background MIDI clock (clock.go)
 	listening listeners                    // the m8_listen calls recording (listen.go)
 	manual    manualDoc                    // m8_manual's manual, loaded on first use (manual.go)
+	keyjazzAt lastKeyjazz                  // the last m8_keyjazz whose track showed (tools_screen.go): in the turns
 
 	// conductorAt is where the last conductor m8_conductor wrote, or left
 	// half written, is: the only chain replace=true may empty.
@@ -338,6 +339,7 @@ func (s *Server) Conn(ctx context.Context) (*device.Conn, *observer.Observer, er
 	s.prof.Store(&p)
 	s.model.MarkStale() // the M8 may have changed meanwhile
 	octx, cancel := context.WithCancel(s.ctx)
+	conn.SetKeyjazzCure(s.keyjazzCure) // omm8 owns the MIDI
 	s.conn, s.obs, s.stopObs = conn, observer.Start(octx, conn, s.model), cancel
 	s.cur.Store(conn)
 	s.obs.ObserveNow()

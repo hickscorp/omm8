@@ -101,7 +101,8 @@ func TestPlayWarnsUnlessCuedInLiveMode(t *testing.T) {
 }
 
 // With the rows playing scrolled off the song view, m8_listen says why it
-// has no position, and gives the last one seen before, with its age.
+// has no position, says the song plays, and gives the last position seen
+// before, with its age.
 func TestListenPlayingOffScreen(t *testing.T) {
 	t.Parallel()
 	cs, m8, s := client(t)
@@ -113,7 +114,7 @@ func TestListenPlayingOffScreen(t *testing.T) {
 	s.listening.saw(position{at: time.Now().Add(-2 * time.Second), text: "song row 20"})
 	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1}))
 	tl := v["timeline"].([]any)
-	if at, _ := tl[0].(map[string]any)["at"].(string); !strings.HasPrefix(at, "song row 20 (seen ") {
+	if at, _ := tl[0].(map[string]any)["at"].(string); !strings.HasPrefix(at, "playing, position not on screen (song row 20 seen ") {
 		t.Errorf("timeline: %v", tl)
 	}
 	if notes := fmt.Sprint(v["notes"]); !strings.Contains(notes, "no song position while the rows playing were off the song view's screen (its cursor on row 00)") {

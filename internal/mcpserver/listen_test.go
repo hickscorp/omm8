@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"omm8/internal/model"
 	"omm8/internal/profile"
+	"omm8/internal/vm8"
 )
 
 // fakeAudio sends a signal in real time, until closed.
@@ -155,44 +157,76 @@ func TestSongPosition(t *testing.T) {
 	t.Parallel()
 	n, step, ff := 0x1A, 8, 0xFF
 	prompt := "SAVE?"
+	blind := profile.Fallback().Firmware.Layout.NoTrackDisplay
+	var unknown clockSays
+	plays, halted := clockSays{known: true, plays: true}, clockSays{known: true}
 	for _, c := range []struct {
 		ui        model.UI
+		clock     clockSays
 		text, why string
+		playing   bool
 	}{
-		{model.UI{Kind: "song"}, "stopped", ""},
-		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{1: 4, 2: 4}}, "song row 04", ""},
-		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{2: 5, 1: 4}}, "song rows 1:04 2:05", ""},
-		{model.UI{Kind: "song", Playing: []int{7, 8}, SongPlayRows: map[int]int{7: 0, 8: 0}, NowPlaying: map[int]string{1: "C-4"}}, "song rows 7:00 8:00, track 1 off screen", ""},
-		{model.UI{Kind: "phrase", Number: &n, PlayRow: &step, Playing: []int{1}}, "phrase 1A step 8", ""},
-		{model.UI{Kind: "instrument", Playing: []int{1}}, "", "the instrument view shows no song position"},
-		{model.UI{Kind: "song", Prompt: &prompt}, "", "a prompt covered the screen"},
-		{model.UI{Kind: "song", CursorRow: &ff, NowPlaying: map[int]string{1: "C-4"}}, "", "the rows playing were off the song view's screen (its cursor on row FF)"},
-		{model.UI{Kind: "live", Playing: []int{1}, SongPlayRows: map[int]int{1: 4}}, "song row 04", ""},
+		{model.UI{Kind: "song"}, unknown, "stopped", "", false},
+		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{1: 4, 2: 4}}, unknown, "song row 04", "", true},
+		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{2: 5, 1: 4}}, unknown, "song rows 1:04 2:05", "", true},
+		{model.UI{Kind: "song", Playing: []int{7, 8}, SongPlayRows: map[int]int{7: 0, 8: 0}, NowPlaying: map[int]string{1: "C-4"}}, unknown, "song rows 7:00 8:00, track 1 off screen", "", true},
+		{model.UI{Kind: "phrase", Number: &n, PlayRow: &step, Playing: []int{1}}, unknown, "phrase 1A step 8", "", true},
+		{model.UI{Kind: "instrument", Playing: []int{1}}, unknown, "", "the instrument view shows no song position", true},
+		{model.UI{Kind: "song", Prompt: &prompt}, unknown, "", "a prompt covered the screen", false},
+		{model.UI{Kind: "song", CursorRow: &ff, NowPlaying: map[int]string{1: "C-4"}}, unknown, "", "the rows playing were off the song view's screen (its cursor on row FF)", true},
+		{model.UI{Kind: "live", Playing: []int{1}, SongPlayRows: map[int]int{1: 4}}, unknown, "song row 04", "", true},
+		// The mixer's track display shows the song plays: never "stopped"
+		// (seen on the M8).
+		{model.UI{Kind: "mixer", NowPlaying: map[int]string{1: "C-4"}}, unknown, "", "the mixer view shows no song position", true},
+		{model.UI{Kind: "mixer"}, unknown, "stopped", "", false},
+		// The EQs leave the track display blank: the screen can't tell
+		// whether the song plays (seen on the M8), the clock can.
+		{model.UI{Kind: "reverb eq"}, unknown, "", "the reverb eq view shows neither the song position nor the track display", false},
+		{model.UI{Kind: "reverb eq"}, plays, "", "the reverb eq view shows neither the song position nor the track display", true},
+		{model.UI{Kind: "reverb eq"}, halted, "stopped", "", false},
+		{model.UI{Kind: "song", Prompt: &prompt}, plays, "", "a prompt covered the screen", true},
+		{model.UI{Kind: "song", Prompt: &prompt}, halted, "stopped", "", false},
+		// A song playing empty steps shows no note: the clock says it plays.
+		{model.UI{Kind: "mixer"}, plays, "", "the mixer view shows no song position", true},
 	} {
-		if text, why := songPosition(c.ui); text != c.text || why != c.why {
-			t.Errorf("%+v: %q, %q; want %q, %q", c.ui, text, why, c.text, c.why)
+		if text, why, playing := songPosition(c.ui, blind, c.clock); text != c.text || why != c.why || playing != c.playing {
+			t.Errorf("%+v %+v: %q, %q, %v; want %q, %q, %v", c.ui, c.clock, text, why, playing, c.text, c.why, c.playing)
 		}
 	}
 }
 
-// Past the screen's last position, a window gets that position and its age.
+// Past the screen's last position, a window gets that position and its age;
+// while the M8 plays where the screen shows none, it says so.
 func TestPositionsAt(t *testing.T) {
 	t.Parallel()
 	t0 := time.Now()
 	p := positions{start: t0, seen: []position{
 		{at: t0.Add(-time.Second), text: "song row 04"},
 		{at: t0.Add(time.Second), why: "the instrument view shows no song position"},
+		{at: t0.Add(3 * time.Second), why: "the mixer view shows no song position", playing: true},
+		{at: t0.Add(4 * time.Second), text: "stopped"},
+		{at: t0.Add(5 * time.Second), why: "the mixer view shows no song position", playing: true},
+		{at: t0.Add(6 * time.Second), why: "the mix eq view shows neither the song position nor the track display"},
 	}}
-	if got := p.at(0); got != "song row 04" {
-		t.Errorf("at 0: %v", got)
-	}
-	if got := p.at(2 * time.Second); got != "song row 04 (seen 3.0 s before)" {
-		t.Errorf("at 2 s: %v", got)
+	for offset, want := range map[time.Duration]any{
+		0:               "song row 04",
+		2 * time.Second: "song row 04 (seen 3.0 s before)",
+		3 * time.Second: "playing, position not on screen (song row 04 seen 4.0 s before)",
+		4 * time.Second: "stopped",
+		5 * time.Second: "playing, position not on screen",
+		6 * time.Second: "stopped (seen 2.0 s before)",
+	} {
+		if got := p.at(offset); got != want {
+			t.Errorf("at %v: %v; want %v", offset, got, want)
+		}
 	}
 	if got := (positions{start: t0}).at(0); got != nil {
 		t.Errorf("nothing seen: %v", got)
 	}
-	if b := p.blind(); len(b) != 1 {
+	if got := (positions{start: t0, seen: []position{{at: t0, playing: true}}}).at(0); got != "playing, position not on screen" {
+		t.Errorf("playing, nothing seen before: %v", got)
+	}
+	if b := p.blind(); len(b) != 3 {
 		t.Errorf("blind = %v", b)
 	}
 }
@@ -353,5 +387,69 @@ func TestListenHostVolume(t *testing.T) {
 		if !strings.Contains(out, c.want) {
 			t.Errorf("volume %v muted %v: %s", c.volume, c.muted, out)
 		}
+	}
+}
+
+// timelineAt is the at of each timeline entry of m8_listen's answer v.
+func timelineAt(v map[string]any) []any {
+	var out []any
+	for _, e := range v["timeline"].([]any) {
+		out = append(out, e.(map[string]any)["at"])
+	}
+	return out
+}
+
+// Started from the mixer, the song plays from the timeline's first
+// second, and the mixer's track display says it plays where the screen
+// shows no position: never "stopped" (seen on the M8).
+func TestListenStartedFromTheMixer(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48 })
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 2, "start_playback": true}))
+	at := timelineAt(v)
+	if len(at) != 2 || at[0] != "song row 00" {
+		t.Errorf("timeline at = %v", at)
+	}
+	for _, a := range at {
+		if s, _ := a.(string); strings.Contains(s, "stopped") {
+			t.Errorf("timeline at = %v", at)
+		}
+	}
+}
+
+// On views that leave the track display blank (the EQs), whether the
+// song plays doesn't show: the timeline doesn't say "stopped" there.
+func TestListenOnABlindView(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Song[0][0] = 0x01
+	call(t, cs, "m8_play", map[string]any{})
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	call(t, cs, "m8_press", map[string]any{"chords": "edit"}) // the mixer ignores its first press
+	call(t, cs, "m8_press", map[string]any{"chords": "right*6"})
+	call(t, cs, "m8_press", map[string]any{"chords": "up"})
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "edit"}); !strings.Contains(out, "MIX EQ") {
+		t.Fatalf("not on the mix EQ: %s", out)
+	}
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1}))
+	for _, a := range timelineAt(v) {
+		if s, _ := a.(string); strings.HasPrefix(s, "stopped") {
+			t.Errorf("timeline at = %v", timelineAt(v))
+		}
+	}
+	if !m8.Playing() {
+		t.Error("the song stopped")
+	}
+	// With serve --clock, the clock says the song plays.
+	s.listenMIDI = fakeClock(120)
+	s.startClock(s.ctx)
+	eventually(t, "the clock runs", func() bool { return s.clockPlays(time.Now()) == clockSays{known: true, plays: true} })
+	v = listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1}))
+	if at := timelineAt(v); len(at) != 1 || !strings.HasPrefix(fmt.Sprint(at[0]), "playing, position not on screen") {
+		t.Errorf("with the clock, timeline at = %v", at)
 	}
 }

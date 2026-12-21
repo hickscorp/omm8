@@ -76,6 +76,48 @@ func TestReleaseAllStopsKeyjazz(t *testing.T) {
 	}
 }
 
+// A keyjazz note left on gets the keyjazz cure after its note off (a
+// handshake, Close, a player gone with a key down): on the M8 such a note
+// rang on after K FF.
+func TestStopKeyjazzCures(t *testing.T) {
+	s := &spyM8{fakeM8: newFake()}
+	c, err := New(s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var cured []uint8
+	c.SetKeyjazzCure(func(note uint8) {
+		mu.Lock()
+		defer mu.Unlock()
+		cured = append(cured, note)
+	})
+	c.StopKeyjazz() // no note on: nothing
+	c.Keyjazz(60, 100)
+	c.StopKeyjazz()
+	c.Keyjazz(62, 100)
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.Keyjazz(64, 100)
+	c.KeyjazzOff() // ended by omm8 itself: m8_keyjazz cures it knowing its track
+	c.Keyjazz(65, 100)
+	c.Close()
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []uint8{60, 62, 65}; !bytes.Equal(cured, want) {
+		t.Fatalf("cured %v, want %v", cured, want)
+	}
+	if n := s.count(wire.KeyjazzOff()); n != 4 {
+		t.Fatalf("%d note offs, want 4", n)
+	}
+}
+
 // slowM8 is a fake M8 that draws, after R's clear, as the M8 does: the
 // first character about 0.1 s later.
 type slowM8 struct{ *fakeM8 }
