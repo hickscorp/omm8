@@ -1,0 +1,69 @@
+# Generative songs
+
+Songs that come out different every time they play: few notes, and tables that roll dice beside them. Source: the effect commands of the manual (see effects and tables), and the M8's demo `DEMOS/GEN_FLUTEALCHEMY.M8S`, read on a Model:02 with firmware 6.6.5. UNVERIFIED = not confirmed on the device. Rows below are `row: FX1 FX2 FX3`; empty columns are left out.
+
+## 1. The building blocks
+
+- **Randomize a command: `RNL` beside it, or `RND` after it.** `RNL XY` randomizes the command to its LEFT, `RND XY` the previous one; X and Y are how far each digit may move, 0 none to F full. `PAN00 RNLFF` pans anywhere; `PVB00 RNL25` gives a vibrato of speed 0-2 and depth 0-5 (gentle). In the first FX column, `RNL` randomizes the note and instrument (phrase) or the note and velocity (table).
+- **Sometimes: `CHA`.** In a table, `CHA XX` is the chance (00-FF) of everything to its left on the row: `CHA80` about half the time, `CHAC0` about three times in four. In a phrase, `CHA XY` has a chance for the left (X) and the right (Y), 0 never to F always.
+- **Loop a table: `HOP`.** In a table, `HOP XY` jumps to row Y, X times (`HOP00` on row 1 loops rows 0 and 1 for ever). `THO 0X` hops every column at once.
+- **Run a table beside the voice: `TBX`.** `TBX80` in a phrase starts table 80 on that track alongside the instrument's own table; `TBX00` stops it. Tables 80-FF belong to no instrument, so they are free for this (`m8_set_table` with `table`). Each track that starts it runs its own copy, and rolls its own dice.
+- **Set a table's speed: `TIC`.** Tables 80-FF have no `TABLE TIC`. A `TIC` on the phrase row of the `TBX` sets it (manual). `GEN_FLUTEALCHEMY` puts `TIC60` in each column of row F instead: 60 hex = 96 ticks a row, one bar at the default groove. Whether a `TIC` on a row the loop never reaches is what sets the speed is UNVERIFIED; the `TBX` row is the documented place.
+
+## 2. Patterns
+
+### 2.1 A voice that changes on its own
+
+A phrase that strikes once, then loops on two steps for ever (`HOP` jumps to row 1 of the next phrase; with the track's chain one row long and an empty song row below, the next phrase is this one again):
+
+```
+0: C-7 64 00  PAN00 RNLFF TBX80   strike, random pan, start table 80
+1: C-7        PSL01 RNL0F         strike again, a slide of random speed
+2:            HOP01               back to row 1
+```
+
+### 2.2 A vibrato that wavers (table 80)
+
+```
+0: PVB00 RNL25 CHA80   half the time, a new gentle vibrato
+1: HOP00 HOP00 HOP00   loop on row 0
+F: TIC60 TIC60 TIC60   one row a bar
+```
+
+Started by every voice with `TBX80`, each voice wavers on its own, like an ensemble.
+
+### 2.3 Drift that drifts (an instrument's table)
+
+Modulators set to a drunk LFO wander; a table re-rolls their speed:
+
+```
+0: LF302 LF402   the LFO speeds of MOD3 and MOD4
+1: RND01 RND07   re-roll them
+2: HOP01 HOP01   loop on row 1
+F: TIC18 TIC18
+```
+
+### 2.4 One phrase, many voices
+
+Several tracks share one phrase; each track's chain transposes it (chain rows hold a phrase and a transpose), which spreads one line into a chord across octaves. Change the phrase once and every voice changes.
+
+### 2.5 A conductor track
+
+A track with no notes shapes the form over minutes:
+
+- A groove of one long step (`m8_groove` with `["60"]`: 96 ticks, one bar a step at the default tempo) set with `GRV` on that track only: a 16-step phrase then lasts 16 bars, while the other tracks keep their groove.
+- Phrases on it start and stop aux tables (`TBX`), set the main volume (`VMV`), and move on with `SNG` (song hop, phrases only) or end with `HOPFF` (stop the track).
+- `TSP XX` in a table or phrase transposes the whole song, as the project's TRANSPOSE does: `TSPFA RNL06 CHAC0` would move the key often, by a random interval. In `GEN_FLUTEALCHEMY` such a table runs on the conductor track, which plays no note: whether `TBX` runs a table on a track without notes, and so whether that transposes anything, is UNVERIFIED (20 s of its audio showed no move of the chord).
+- A fade: `VMVE0` then `REP` with negative steps on later rows lowers the main volume (`REP` repeats the last command, adding its value every step). How the M8 handles the volume going below 00 is UNVERIFIED; `RTO XX` sets where a `REP` stops.
+
+### 2.6 An ending
+
+`GEN_FLUTEALCHEMY` ends on a song row of its own: the voices play a note `OFF` then `HOPFF` (stop the track); the conductor's phrase there has `RMX00` (sets the play-heads of the tracks to its left; what `00` selects is UNVERIFIED) and `HOPFF`.
+
+## 3. Pitfalls
+
+- Global commands (`TSP`, `VMV`, `TPO`, `DJC`) in a table or phrase act on the whole song, the player's tracks included.
+- A table restarts with each note of its instrument; an aux table (`TBX`) runs until `TBX00` or another `TBX`.
+- `RND` randomizes the command BEFORE it, `RNL` the one to its LEFT: put them right after what they change.
+- Randomness that should repeat each loop: `SED XX` seeds it (see effects).
+- Check what a random range covers: `RNL06` moves only the low digit by up to 6, `RNLF0` only the high one.

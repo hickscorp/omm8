@@ -7,6 +7,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 ## Unreleased
 
 - `m8_play` no longer answers a bare `ok` when it could not read the song rows after PLAY (the screen still drawing): it reads them again, and otherwise warns that how the tracks loop was not checked, instead of looking as if nothing was wrong.
+- `m8_docs` has a `generative` topic: how to make songs that vary as they play, with the rows of each pattern (random commands beside what they change, chance, looping and aux tables 80-FF, a conductor track on a long groove, an ending), from the M8 demo `GEN_FLUTEALCHEMY`. What the device hasn't confirmed is marked so.
 - Settings files give the options of `screen`, `press`, `serve` and `bridge` their defaults: `~/.config/omm8/config.json`, then `.omm8/config.json` in the directory omm8 runs in; an option on the command line wins over both. They can set `port`, `pty`, `ui`, `audio` and `listen`, not `--force`, `--unverified` or `--record`, and an unknown key stops the command. `omm8 config` shows what they set and where it comes from.
 
 ## 0.3.2 - 2026-12-21

@@ -158,7 +158,7 @@ Volume slide (decay): V rows 00-08 = `7F 70 60 50 40 30 20 10 00`; to hold silen
 (b) Instrument filter: in the Instrument view highlight `CUTOFF`, [SHIFT]+[RIGHT] to land in the Table view with that FX pre-selected [p. 17]. Row 00 FX1 = `<cutoff> 20` (start), row 01 FX1 = `REP 08` (+8 each step), row 0A FX1 = `RTO E0` (stop at E0) [p. 70-71]. If the cutoff command is relative the 20 is added to the instrument value (UNVERIFIED which).
 (c) Easiest: an AHD/LFO modulator on CUTOFF (modulation.md); use a table only when the sweep must be sequenced.
 
-### 7.8 Random variation
+### 7.8 Random variation (more in the generative topic)
 
 - Probabilistic octave: `TABLE TIC` `00` (one row per trigger). Rows even (00,02,..0E): N `00`; rows odd (01,03,..0F): N `0C` and FX1 `CHA 80` (50% chance, applies to the cell to its left [p. 69]). Result: every second hit has a 50% chance of jumping an octave.
 - Random pitch/velocity: `TABLE TIC` `00`, row 00 FX1 = `RNL 40`: in the first FX column RNL randomizes the note and velocity of the row [p. 70]; X and Y set the ranges (0 none, F full); which digit is note vs velocity is not stated (UNVERIFIED: try `RNL 40` then `RNL 04`).

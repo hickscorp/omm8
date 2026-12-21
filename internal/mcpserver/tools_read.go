@@ -104,9 +104,11 @@ only: when they say they aren't using it, or that they want it back.
 		Topic string `json:"topic,omitempty" jsonschema:"Topic; none lists them"`
 	}
 	tool(ts, "m8_docs", `The M8 reference, from its manual. Without a topic, lists the topics
-(overview, effects, instruments, modulation, tables, shortcuts,
-live-performance). Read effects before an effect command you are unsure
-of, and tables before writing a table.`,
+(overview, effects, instruments, modulation, tables, generative,
+shortcuts, live-performance). Read effects before an effect command you
+are unsure of, tables before writing a table, and generative for songs
+that vary as they play (random commands, chance, aux tables, a conductor
+track).`,
 		func(ctx context.Context, in docsIn) (*mcp.CallToolResult, error) {
 			topics := strings.Join(reference.Topics(), ", ")
 			if in.Topic == "" {

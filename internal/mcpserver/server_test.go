@@ -176,7 +176,7 @@ func TestScreenAndDocs(t *testing.T) {
 	if out := call(t, cs, "m8_press", map[string]any{"chords": "down*2"}); !strings.Contains(out, "cursor: row 8 col 4-5") {
 		t.Fatalf("press: %s", out)
 	}
-	if out := call(t, cs, "m8_docs", nil); out != "Topics: effects, instruments, live-performance, modulation, overview, shortcuts, tables" {
+	if out := call(t, cs, "m8_docs", nil); out != "Topics: effects, generative, instruments, live-performance, modulation, overview, shortcuts, tables" {
 		t.Fatalf("docs: %s", out)
 	}
 	if out := call(t, cs, "m8_docs", map[string]any{"topic": "nope"}); !strings.HasPrefix(out, "Unknown topic 'nope'.") {
