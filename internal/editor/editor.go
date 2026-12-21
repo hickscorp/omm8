@@ -386,6 +386,9 @@ func cellKey(v view.View) (model.Key, bool) {
 			return model.ModsKey(*v.Number, col), true
 		}
 	}
+	if model.IsEQ(v.Kind) {
+		return model.Key{Kind: v.Kind, Column: col}, true
+	}
 	return model.Key{}, false
 }
 

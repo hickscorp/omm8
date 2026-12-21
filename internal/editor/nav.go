@@ -424,13 +424,32 @@ func (e *Editor) MoveToParam(label string) (view.View, error) {
 	if !ok {
 		return v, errorf("no parameter %q here; have: %s", label, paramNames(params))
 	}
-	kind, target := v.Kind, place{p.Row, p.Col}
+	return e.moveTo(label, place{p.Row, p.Col}, func(v view.View) bool {
+		return v.CursorColumn != nil && *v.CursorColumn == label
+	})
+}
+
+// MoveToPlace puts the cursor on the screen cell at row, col (a button
+// with no value, such as the mixer's EQ), learning the moves as
+// MoveToParam does; name names it in errors.
+func (e *Editor) MoveToPlace(name string, row, col int) (view.View, error) {
+	target := place{row, col}
+	return e.moveTo(name, target, func(view.View) bool {
+		here, ok := e.cursorPlace()
+		return ok && here == target
+	})
+}
+
+// moveTo moves the cursor toward target until there says it is there.
+func (e *Editor) moveTo(label string, target place, there func(view.View) bool) (view.View, error) {
+	v := e.View()
+	kind := v.Kind
 	known := map[place]map[string]place{} // where each move went
 	nowhere := map[place]map[string]int{} // moves that went nowhere, and how often
 	var err error
 	presses := 0
 	for presses < maxParamPresses {
-		if v.CursorColumn != nil && *v.CursorColumn == label {
+		if there(v) {
 			return e.placed(v), nil
 		}
 		here, ok := e.cursorPlace()

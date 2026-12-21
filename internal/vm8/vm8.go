@@ -146,6 +146,11 @@ type M8 struct {
 	// Scales are the scales (scale.go).
 	Scales [16]Scale
 
+	// EQs are the EQs, by the kind of their editor (eq.go).
+	EQs          map[string]*[3]EQBand
+	eqFrom       string // the view an EQ editor opened from
+	eqRow, eqCol int    // its cursor: parameter and band
+
 	// Pool is the instrument pool, by instrument (pool.go).
 	Pool                      [128]PoolSlot
 	poolRow, poolCol, poolTop int // the pool's cursor, and the first instrument shown
@@ -179,7 +184,7 @@ type M8 struct {
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
 		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
-		Mixer: newMixer(), mixerAt: "MX", Effects: newEffects(), Scales: newScales(), Project: Project{Tempo: 12000}, Songs: map[string]bool{}, Dirs: map[string]bool{},
+		Mixer: newMixer(), mixerAt: "MX", Effects: newEffects(), Scales: newScales(), EQs: newEQs(), Project: Project{Tempo: 12000}, Songs: map[string]bool{}, Dirs: map[string]bool{},
 		files: files{saveDir: "/SONGS", loadDir: "/SONGS"}}
 	for r := range m.Song {
 		for t := range m.Song[r] {
@@ -367,6 +372,9 @@ func (m *M8) setButtons(b wire.Buttons) {
 	} else if b&^wire.Edit != 0 {
 		m.editOnly = false
 	}
+	if m.eqKey(b, down) {
+		return
+	}
 	if m.fileKey(down, was == wire.Edit && b == 0 && m.editOnly) {
 		m.editOnly = b == wire.Edit && was == 0
 		return
@@ -491,6 +499,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.scaleMove(dr, dc)
 	case "instrument pool":
 		m.poolMove(dr, dc)
+	case "mix eq", "modfx eq", "delay eq", "reverb eq":
+		m.eqMove(dr, dc)
 	case "project":
 		m.projectMove(dir)
 	}
@@ -573,7 +583,7 @@ func (m *M8) at() (*int, string) {
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
-	case "effect settings", "scale", "instrument pool", "inst. mods":
+	case "effect settings", "scale", "instrument pool", "inst. mods", "mix eq", "modfx eq", "delay eq", "reverb eq":
 		return nil, m.kind // effectsAdjust, scaleAdjust
 	case "groove":
 		return &m.Grooves[m.groove][m.grooveRow], "ticks"
@@ -620,6 +630,9 @@ func (m *M8) cellID() string {
 // cell, and a second tap on the same cell soon after picks an unused
 // chain or phrase.
 func (m *M8) editTap() {
+	if m.openEQ() {
+		return
+	}
 	p, col := m.at()
 	if p == nil {
 		return
@@ -732,6 +745,9 @@ func (m *M8) adjust(dir wire.Buttons) {
 		return
 	case "instrument pool":
 		m.poolAdjust(dc - dr*m.prof.Firmware.Edit.BigStep)
+		return
+	case "mix eq", "modfx eq", "delay eq", "reverb eq":
+		m.eqAdjust(dr, dc)
 		return
 	}
 	p, col := m.at()
@@ -858,6 +874,9 @@ func (m *M8) screen() [][]cell {
 	case "inst. mods":
 		title = fmt.Sprintf("INST. MODS %02X", m.inst)
 		curRow, curCol, curW = 5, 1, 0
+	case "mix eq", "modfx eq", "delay eq", "reverb eq":
+		title = m.eqTitle()
+		curRow, curCol, curW = m.drawEQ(put)
 	case "instrument pool":
 		title = "INSTRUMENT POOL"
 		curRow, curCol, curW = m.drawPool(put)
@@ -870,7 +889,9 @@ func (m *M8) screen() [][]cell {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
 	m.drawTrackDisplay(put)
-	m.drawViewMap(g, put)
+	if !isEQ(kind) { // the EQ editors have no view map
+		m.drawViewMap(g, put)
+	}
 	return g
 }
 

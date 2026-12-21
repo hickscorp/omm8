@@ -79,6 +79,10 @@ func EffectsKey(label string) Key { return Key{Kind: Effects, Column: label} }
 // ScaleKey is a value of a scale ("C EN", "KEY").
 func ScaleKey(number int, label string) Key { return Key{Kind: Scale, Number: number, Column: label} }
 
+// IsEQ tells whether a view kind is an EQ editor ("mix eq", "delay
+// eq"), whose values are kept like the mixer's.
+func IsEQ(kind string) bool { return strings.HasSuffix(kind, " eq") }
+
 // PoolKey is a cell of the instrument pool: an instrument's NAME, DRY,
 // MX, DE, RV or EQ there.
 func PoolKey(instrument int, column string) Key {
@@ -117,6 +121,9 @@ func (k Key) Name() string {
 		return fmt.Sprintf("pool %02X %s", k.Number, k.Column)
 	case Project:
 		return "project " + k.Column
+	}
+	if IsEQ(k.Kind) {
+		return k.Kind + " " + k.Column // "mix eq LOW GAIN"
 	}
 	return fmt.Sprintf("%s %02X row %X %s", k.Kind, k.Number, k.Row, k.Column)
 }
@@ -623,7 +630,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 				m.put(PoolKey(r.Row, c), strings.TrimSpace(r.Cells[c]), now)
 			}
 		}
-	case (v.Kind == Mixer || v.Kind == Effects || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
+	case (v.Kind == Mixer || v.Kind == Effects || IsEQ(v.Kind) || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
 		names := m.placed[v.Kind]
 		for _, l := range names {
 			if value, ok := v.Params[l]; !ok || !m.wellFormed(v.Kind, value) {
@@ -937,7 +944,7 @@ func (m *Model) Known() []string {
 	defer m.mu.Unlock()
 	set := map[string]bool{}
 	for k := range m.cells {
-		if k.Kind != Song && k.Kind != Mixer && k.Kind != Effects && k.Kind != Pool && k.Kind != Project { // not items
+		if k.Kind != Song && k.Kind != Mixer && k.Kind != Effects && k.Kind != Pool && k.Kind != Project && !IsEQ(k.Kind) { // not items
 			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
 		}
 	}

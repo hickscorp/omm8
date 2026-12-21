@@ -313,6 +313,44 @@ Labels and values are checked before the first press.`,
 			}))
 		})
 
+	type eqIn struct {
+		EQ     string            `json:"eq" jsonschema:"MIX (the main mix), MODFX, DELAY or REVERB (an effect's input)"`
+		Params map[string]string `json:"params,omitempty" jsonschema:"Values by band and parameter, such as {\"LOW GAIN\": \"-3\", \"MID FREQ\": \"800\", \"HIGH TYPE\": \"HI.CUT\"}; none only reads"`
+		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_eq", `Set values of an EQ, then answer the whole EQ as it now is; without
+params, only read it. The EQs: MIX (the main mix, from the mixer's EQ),
+MODFX, DELAY and REVERB (each effect's input, from the effect settings).
+- Three bands, LOW, MID and HIGH, each with GAIN (dB, such as "-3" or
+  "2.5"), FREQ (Hz, "800" or "2K"), Q, TYPE (LOWCUT LOWSHELF BELL
+  BANDPASS HI.SHELF HI.CUT ALLPASS) and MODE (STEREO MID SIDE LEFT
+  RIGHT). Names are the band, a space and the parameter: "MID FREQ".
+- Numbers are stepped until the screen shows them; where the M8 has no
+  such value, it stops on the nearest: the answer shows what it is.
+  FREQ moves by ratios, so the values it can reach depend on where it
+  starts: a value left may not come back exactly (1000 comes back 1003).
+- An instrument's EQ (a bank shared by instruments) isn't reached yet.
+Names and values are checked before the first press.`,
+		func(ctx context.Context, in eqIn) (*mcp.CallToolResult, error) {
+			name := strings.ToUpper(strings.TrimSpace(in.EQ))
+			params := map[string]string{}
+			for l, v := range in.Params {
+				label := strings.Join(strings.Fields(strings.ToUpper(l)), " ")
+				if _, dup := params[label]; dup {
+					return failed("%s is given twice", label), nil
+				}
+				params[label] = v
+			}
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				if len(params) > 0 {
+					if _, err := ed.SetEQ(name, params); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadEQ(name)
+			})
+		})
+
 	type poolIn struct {
 		Levels map[string]map[string]string `json:"levels,omitempty" jsonschema:"Levels by instrument (hex) then DRY, MX, DE or RV, hex 00-FF, such as {\"03\": {\"DRY\": \"A0\", \"RV\": \"40\"}}; none only reads"`
 		Force  bool                         `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`

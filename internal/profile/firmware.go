@@ -89,6 +89,10 @@ type Layout struct {
 	// without cells is read like the other parameter screens.
 	Placed map[string][]Cell
 
+	// EQTypes and EQModes are the names an EQ band's TYPE and MODE take,
+	// in the order the M8 steps through them.
+	EQTypes, EQModes []string
+
 	// Blocks are the views laid out in blocks of labels under a head, such
 	// as the modulators (MOD1 over DEST, AMT...): there every label is named
 	// after its block's head ("MOD1 DEST"), whatever the blocks show.
@@ -244,6 +248,16 @@ type Navigation struct {
 	Scale Hop
 	// Pool is how the instrument pool opens from the modulators.
 	Pool Hop
+	// EQ are the buttons that open an EQ editor (EDIT on them; OPTION
+	// goes back), by the EQ's name ("MIX", "DELAY").
+	EQ map[string]EQButton
+}
+
+// EQButton is where an EQ editor opens from: a view, the button's place
+// on it, and the kind of the EQ editor it opens.
+type EQButton struct {
+	View, Kind string
+	Row, Col   int
 }
 
 // Hop is a view next to another, off the main row: its kind, and the
@@ -299,6 +313,7 @@ func (f Firmware) clone() Firmware {
 	l.Table.Columns = slices.Clone(l.Table.Columns)
 	l.Groove.Columns = slices.Clone(l.Groove.Columns)
 	l.Pool.Columns = slices.Clone(l.Pool.Columns)
+	l.EQTypes, l.EQModes = slices.Clone(l.EQTypes), slices.Clone(l.EQModes)
 	l.TextParams = slices.Clone(l.TextParams)
 	l.Project = slices.Clone(l.Project)
 	l.Placed = maps.Clone(l.Placed)
@@ -313,6 +328,7 @@ func (f Firmware) clone() Firmware {
 	f.Nav.Reach = maps.Clone(f.Nav.Reach)
 	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.Nav.Last = maps.Clone(f.Nav.Last)
+	f.Nav.EQ = maps.Clone(f.Nav.EQ)
 	f.FX = slices.Clone(f.FX)
 	f.SongFX = slices.Clone(f.SongFX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
@@ -335,6 +351,7 @@ var firmware6 = Firmware{
 			"TABLE": "table", "GROOVE": "groove", "SCALE": "scale", "PROJECT": "project",
 			"MIXER": "mixer", "EFFECTS": "effects", "EFFECT SETTINGS": "effect settings", "EQ": "eq",
 			"INSTRUMENT POOL": "instrument pool", "INST. MODS": "inst. mods",
+			"MIX EQ": "mix eq", "MODFX EQ": "modfx eq", "DELAY EQ": "delay eq", "REVERB EQ": "reverb eq",
 		},
 		LiveTitle: "LIVE",
 		// The manual marks shared phrases with '*'; 6.6.5 shows '^'.
@@ -421,7 +438,12 @@ var firmware6 = Firmware{
 				{"B EN", 18, 4, 2}, {"B OFFSET", 18, 7, 2}, {"B CENTS", 18, 10, 2},
 				{"TUNE", 19, 7, 4}, {"TUNE CENTS", 19, 11, 2}, {"NAME", 20, 7, 16},
 			},
+			// The EQ editors, seen on 6.6.5: the same table on each.
+			"mix eq": eqCells(), "modfx eq": eqCells(), "delay eq": eqCells(), "reverb eq": eqCells(),
 		},
+		// From the manual [p. 32-33], in its order.
+		EQTypes: []string{"LOWCUT", "LOWSHELF", "BELL", "BANDPASS", "HI.SHELF", "HI.CUT", "ALLPASS"},
+		EQModes: []string{"STEREO", "MID", "SIDE", "LEFT", "RIGHT"},
 		Blocks:  []string{"inst. mods"},
 		Prompt:  Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
 		Save:    Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
@@ -434,6 +456,10 @@ var firmware6 = Firmware{
 			Keys:       []string{"1234567890", "QWERTYUIOP", "ASDFGHJKL ", "ZXCVBNM_-+", "!@#$%^&=()"},
 			KeysLayout: "QWERTY>", FirstRow: 9, FirstCol: 9, Stride: 2},
 		CellFormats: map[string]string{
+			// An EQ editor's values: a GAIN in dB, a FREQ in Hz, a Q, or a
+			// TYPE or MODE name; the screen it replaces still shows on its
+			// first frame.
+			"mix eq": eqFormat, "modfx eq": eqFormat, "delay eq": eqFormat, "reverb eq": eqFormat,
 			"song":       `[0-9A-F]{2}|--`,
 			"phrase":     `[0-9A-F]{2}|--`,
 			"transpose":  `[0-9A-F]{2}`,
@@ -468,6 +494,14 @@ var firmware6 = Firmware{
 		Scale: Hop{Kind: "scale", There: "shift+up", Back: "shift+down"},
 		// The view map puts the instrument pool above the modulators (M).
 		Pool: Hop{Kind: "instrument pool", There: "shift+up", Back: "shift+down"},
+		// The mixer's EQ button, and the INPUT EQ of each effect block
+		// (6.6.5). An instrument's EQ is a bank number, not a button.
+		EQ: map[string]EQButton{
+			"MIX":    {View: "mixer", Kind: "mix eq", Row: 16, Col: 28},
+			"MODFX":  {View: "effect settings", Kind: "modfx eq", Row: 6, Col: 22},
+			"DELAY":  {View: "effect settings", Kind: "delay eq", Row: 11, Col: 22},
+			"REVERB": {View: "effect settings", Kind: "reverb eq", Row: 17, Col: 22},
+		},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,
@@ -494,3 +528,30 @@ var firmware6 = Firmware{
 		KeyjazzRecords: map[string]string{"phrase": "note"},
 	},
 }
+
+// eqBands are an EQ editor's bands and the columns of their values;
+// eqParams its rows (6.6.5).
+var (
+	eqBands = []struct {
+		name string
+		col  int
+	}{{"LOW", 7}, {"MID", 18}, {"HIGH", 29}}
+	eqParams = []struct {
+		name string
+		row  int
+	}{{"GAIN", 17}, {"FREQ", 18}, {"Q", 19}, {"TYPE", 20}, {"MODE", 21}}
+)
+
+// eqCells are the values of an EQ editor: "LOW GAIN", "MID TYPE"...
+func eqCells() []Cell {
+	var cells []Cell
+	for _, p := range eqParams {
+		for _, b := range eqBands {
+			cells = append(cells, Cell{b.name + " " + p.name, p.row, b.col, 9})
+		}
+	}
+	return cells
+}
+
+// eqFormat is a fully drawn EQ editor value.
+const eqFormat = `-?\d{1,2}\.\d{2}|\d{1,5}K?|[A-Z][A-Z.]*[A-Z]`

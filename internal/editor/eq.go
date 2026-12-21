@@ -1,0 +1,214 @@
+package editor
+
+import (
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"omm8/internal/view"
+)
+
+// An EQ editor is a table of three bands (LOW, MID, HIGH) by GAIN, FREQ,
+// Q, TYPE and MODE. The mix's opens from the mixer's EQ button, each
+// effect's from its INPUT EQ button on the effect settings; OPTION goes
+// back. GAIN, FREQ and Q are decimal: they are stepped, watching what
+// each press does.
+
+// EQNames lists the EQs omm8 can open ("DELAY", "MIX"...), sorted.
+func (e *Editor) EQNames() []string {
+	return slices.Sorted(maps.Keys(e.prof.Firmware.Nav.EQ))
+}
+
+// OpenEQ opens the EQ editor called name: its button's view, the cursor
+// on the button, then EDIT.
+func (e *Editor) OpenEQ(name string) (view.View, error) {
+	b, ok := e.prof.Firmware.Nav.EQ[name]
+	if !ok {
+		return e.View(), errorf("no EQ %s; there are %s", quote(name), strings.Join(e.EQNames(), ", "))
+	}
+	if v := e.knownView(e.waits().Known); v.Kind == b.Kind {
+		return v, nil
+	}
+	var v view.View
+	var err error
+	switch b.View {
+	case "mixer":
+		v, err = e.GotoMixer()
+	case e.prof.Firmware.Nav.Effects.Kind:
+		v, err = e.GotoEffects()
+	default:
+		return e.View(), errorf("omm8 doesn't know how to reach the %s view, where the %s EQ is", b.View, name)
+	}
+	if err != nil {
+		return v, err
+	}
+	if v, err = e.MoveToPlace(name+" EQ", b.Row, b.Col); err != nil {
+		return v, err
+	}
+	// The mixer ignores the first press after it opens, EDIT too (seen on
+	// 6.6.5 when the cursor was already on its EQ): hopTo presses again.
+	if v, err = e.hopTo("edit", b.Kind); err != nil {
+		return v, err
+	}
+	if v.Kind != b.Kind {
+		return v, errorf("EDIT did not open the %s EQ (%s)", name, v.Summary())
+	}
+	e.at = nil
+	return v, nil
+}
+
+// ReadEQ returns the values of EQ name, by band and parameter ("LOW
+// GAIN").
+func (e *Editor) ReadEQ(name string) (map[string]string, error) {
+	if _, err := e.OpenEQ(name); err != nil {
+		return nil, err
+	}
+	return e.placedValues(e.prof.Firmware.Nav.EQ[name].Kind)
+}
+
+// SetEQ sets values of EQ name by band and parameter: "LOW GAIN": "-3",
+// "MID FREQ": "800", "HIGH TYPE": "HI.CUT". Numbers are reached, or the
+// nearest the M8 has; TYPE and MODE are names. Everything is checked
+// before the first press.
+func (e *Editor) SetEQ(name string, params map[string]string) (view.View, error) {
+	b, ok := e.prof.Firmware.Nav.EQ[name]
+	if !ok {
+		return e.View(), errorf("no EQ %s; there are %s", quote(name), strings.Join(e.EQNames(), ", "))
+	}
+	labels, err := e.checkNames(b.Kind, "an EQ", params)
+	if err != nil {
+		return e.View(), err
+	}
+	lay := e.layout()
+	want := map[string]string{}
+	numbers := map[string]float64{}
+	for _, l := range labels {
+		value := strings.ToUpper(strings.TrimSpace(params[l]))
+		switch {
+		case strings.HasSuffix(l, " TYPE"):
+			if !slices.Contains(lay.EQTypes, value) {
+				return e.View(), errorf("%s is one of %s, got %s", l, strings.Join(lay.EQTypes, " "), quote(params[l]))
+			}
+		case strings.HasSuffix(l, " MODE"):
+			if !slices.Contains(lay.EQModes, value) {
+				return e.View(), errorf("%s is one of %s, got %s", l, strings.Join(lay.EQModes, " "), quote(params[l]))
+			}
+		default:
+			n, ok := eqNumber(value)
+			if !ok {
+				return e.View(), errorf("%s is a number, such as \"-3\" or \"800\", got %s", l, quote(params[l]))
+			}
+			numbers[l] = n
+		}
+		want[l] = value
+	}
+	v, err := e.OpenEQ(name)
+	if err != nil {
+		return v, err
+	}
+	for _, l := range labels {
+		if v, err = e.MoveToParam(l); err != nil {
+			return v, err
+		}
+		if n, ok := numbers[l]; ok {
+			if v, err = e.stepNumberTo(l, n); err != nil {
+				return v, err
+			}
+			continue
+		}
+		target := want[l]
+		if v, _, found, cerr := e.cycle(l, "setting "+l+" to "+target, func(text string) bool {
+			return strings.TrimSpace(text) == target
+		}); cerr != nil {
+			return v, cerr
+		} else if !found {
+			return v, errorf("%s never showed %s", l, target)
+		}
+	}
+	return e.View(), nil
+}
+
+// eqNumber reads an EQ number as the screen shows it ("-03.00", "1000",
+// "2K") or as asked for ("-3", "2.5k").
+func eqNumber(s string) (float64, bool) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	mult := 1.0
+	if strings.HasSuffix(s, "K") {
+		s, mult = strings.TrimSuffix(s, "K"), 1000
+	}
+	n, err := strconv.ParseFloat(strings.TrimPrefix(s, "+"), 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	return n * mult, true
+}
+
+// maxStepPresses bounds the presses stepNumberTo makes.
+const maxStepPresses = 200
+
+// stepNumberTo steps the decimal value under the cursor (label) toward
+// target: by large steps (edit+up/down) while a large step doesn't pass
+// it, then by small ones (edit+left/right). Where the M8 has no value
+// equal to target, it stops on the nearest. Which way each chord goes is
+// learned from what the first press does.
+func (e *Editor) stepNumberTo(label string, target float64) (view.View, error) {
+	read := func() (float64, bool) { return eqNumber(e.params()[label].Value) }
+	v := e.View()
+	cur, ok := read()
+	if !ok {
+		return v, errorf("%s shows %s, not a number", label, quote(e.params()[label].Value))
+	}
+	sign := 1.0 // +1: right and up raise the value
+	bigStep := 0.0
+	big := true
+	var err error
+	for range maxStepPresses {
+		d := target - cur
+		if math.Abs(d) < 1e-9 {
+			return v, nil
+		}
+		up := d*sign > 0
+		chord := map[bool]string{true: "edit+right", false: "edit+left"}[up]
+		if big && (bigStep == 0 || math.Abs(d) >= bigStep) {
+			chord = map[bool]string{true: "edit+up", false: "edit+down"}[up]
+		} else {
+			big = false
+		}
+		was := cur
+		if v, err = e.editPress(chord, "setting "+label, nil); err != nil {
+			return v, err
+		}
+		v = e.waitFor(func(view.View) bool { n, ok := read(); return ok && n != was }, e.waits().Cell)
+		if cur, ok = read(); !ok {
+			return v, errorf("%s shows %s, not a number", label, quote(e.params()[label].Value))
+		}
+		moved := cur - was
+		switch {
+		case moved == 0 && big:
+			big = false // the end of the range for large steps, or none: go on by one
+			continue
+		case moved == 0:
+			return v, nil // the end of the range: the nearest there is
+		case (moved > 0) != (d > 0):
+			sign = -sign // the chords go the other way on this M8
+			continue
+		}
+		if strings.HasSuffix(chord, "up") || strings.HasSuffix(chord, "down") {
+			bigStep = math.Abs(moved)
+			continue
+		}
+		// A small step that passed the target: keep whichever is nearer.
+		if (target-cur)*(target-was) < 0 {
+			if math.Abs(target-was) < math.Abs(target-cur) {
+				back := map[bool]string{true: "edit+left", false: "edit+right"}[up]
+				if v, err = e.editPress(back, "setting "+label, nil); err != nil {
+					return v, err
+				}
+			}
+			return e.View(), nil
+		}
+	}
+	return v, errorf("%s did not reach %v in %d presses (it shows %s)", label, target, maxStepPresses, quote(e.params()[label].Value))
+}
