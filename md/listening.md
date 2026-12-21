@@ -117,6 +117,11 @@ stamps and `start_playback`.
   - Clipping could not be provoked without raising the mixer: an instrument
     at AMP FF stays at -7.9 dBFS through its LIM (CLIP) and MIX E0. The
     synthetic tests cover it.
+- **On a real song:** 20 s of the GEN_FLUTEALCHEMY demo (MIX E0) read peak
+  -3.8/-3.2 dBFS, RMS -16, no clipping, correlation 0.57, and a low C entering
+  at 15 s (the bass band up 13 dB, the loudest frequency 65 Hz, the centroid
+  from 1300 to 840 Hz). `m8_state` under `serve --audio` summed up the last
+  10 s alike.
 - **Choices:** a clip is a run of 3 samples at -0.01 dBFS or above on one
   rail. With `start_playback`, the seconds count from just before PLAY. In a
   view that shows no position, a window gets the last position seen and its
@@ -132,5 +137,8 @@ no frames arrive for 3 s (the M8 unplugged), it records again every 5 s, and
 
 Left:
 
-- A rough pitch per segment, if agents ask for it.
+- A rough pitch per segment. An agent studying the demo asked whether a
+  table's TSP moved the whole chord: the loudest frequency (5.4 Hz bins, one
+  peak a second) can't tell a small transpose. A pitch tracker on the
+  strongest partials would.
 - The raw ALSA fallback, if someone needs it.
