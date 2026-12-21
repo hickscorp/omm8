@@ -1,0 +1,60 @@
+package mcpserver
+
+import (
+	"strings"
+	"testing"
+
+	"omm8/internal/view"
+	"omm8/internal/vm8"
+)
+
+// noteMIDI is the virtual M8's MIDI input: a note shows in the track
+// display of the track its channel names, as on the M8 by default, and
+// stays shown after it ends.
+type noteMIDI struct{ m8 *vm8.M8 }
+
+func (n noteMIDI) CC(channel, cc, value int) error { return nil }
+func (n noteMIDI) NoteOn(channel, note, velocity int) error {
+	n.m8.Do(func(m *vm8.M8) {
+		if m.Preview == nil {
+			m.Preview = map[int]string{}
+		}
+		m.Preview[channel] = view.NoteName(note)
+	})
+	return nil
+}
+func (n noteMIDI) NoteOff(channel, note int) error { return nil }
+func (n noteMIDI) Close() error                    { return nil }
+
+// A note m8_midi_note plays on a stopped song stays in the track display
+// for seconds: m8_state doesn't read it as playback, and m8_stop presses
+// nothing for it (PLAY would start the player's song).
+func TestMIDINoteIsNoPlayback(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48 })
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"playing": false`) {
+		t.Fatalf("before the note: %s", out)
+	}
+	s.mu.Lock()
+	s.midi = noteMIDI{m8}
+	s.mu.Unlock()
+	if out := call(t, cs, "m8_midi_note", map[string]any{"note": 60, "duration_ms": 50, "channel": 3}); out != "ok" {
+		t.Fatalf("note: %s", out)
+	}
+	eventually(t, "the note in the track display", func() bool {
+		c := s.Current()
+		return c != nil && strings.Contains(screen(c), "3 C-5")
+	})
+	presses := m8.Presses()
+	if out := call(t, cs, "m8_stop", nil); !strings.HasPrefix(out, "ok") {
+		t.Fatalf("stop: %s", out)
+	}
+	if n := m8.Presses() - presses; n != 0 || m8.Playing() {
+		t.Fatalf("m8_stop pressed %d times, playing %v\n%s", n, m8.Playing(), m8.Text())
+	}
+	// The model has seen the note now: it is held, not playback.
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"playing": false`) || !strings.Contains(out, `"track_notes": {"3":"C-5"}`) {
+		t.Fatalf("after the note: %s", out)
+	}
+}

@@ -439,6 +439,36 @@ func TestHeldNotes(t *testing.T) {
 	}
 }
 
+// A MIDI note omm8 sends to a track is held once the track display shows
+// it, until its window ends; not while something else sounds.
+func TestExpectedNote(t *testing.T) {
+	m := newModel()
+	v := songView(nil, 0, 0, "track1")
+	m.Observe(v, at(1), false)
+	m.ExpectNote(2, at(3))
+	v.NowPlaying = map[int]string{2: "C-5"}
+	m.Observe(v, at(2), false)
+	if s := m.UI().Sounding(); len(s) != 0 {
+		t.Fatalf("omm8's MIDI note sounds: %v", s)
+	}
+	// Too late: the window ended before the track showed a note.
+	v.NowPlaying = nil
+	m.Observe(v, at(4), false)
+	m.ExpectNote(2, at(5))
+	v.NowPlaying = map[int]string{2: "D-5"}
+	m.Observe(v, at(6), false)
+	if s := m.UI().Sounding(); s[2] != "D-5" {
+		t.Fatalf("a note after the window is held: %v", s)
+	}
+	// Something sounds already: the song may play out of sight.
+	m.ExpectNote(3, at(8))
+	v.NowPlaying = map[int]string{2: "D-5", 3: "E-5"}
+	m.Observe(v, at(7), false)
+	if s := m.UI().Sounding(); s[3] != "E-5" {
+		t.Fatalf("held while something sounded: %v", s)
+	}
+}
+
 // An instrument omm8 set up stays its own until the user changes one of
 // its cells, or omm8 reconnects.
 func TestOwnInstrument(t *testing.T) {

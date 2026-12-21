@@ -263,6 +263,13 @@ channel N and plays its INST# (MIDI settings). Nothing is written.`,
 			if err != nil {
 				return failed("no note: %v", err), nil
 			}
+			// The note shows in the track display of the channel's track (by
+			// default), and for seconds after it ends: on a stopped song it
+			// is no playback, and PLAY must not be pressed for it (m8_stop,
+			// m8_listen's start_playback).
+			if p := s.profile(); ch <= p.Firmware.Layout.Song.Tracks {
+				s.model.ExpectNote(ch, time.Now().Add(time.Duration(duration)*time.Millisecond+p.Hardware.Waits.NoteShown))
+			}
 			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
 				return failed("no note: %v", err), nil
 			}
