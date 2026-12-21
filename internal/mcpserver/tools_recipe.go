@@ -36,6 +36,9 @@ recipes, their settings (type, default) and their rows.
   m8_set_table with exact=true would: the rows not in the recipe are
   emptied. The answer has the rows written (edit them with m8_set_table)
   and what the table does.
+- Each effect command the table didn't have costs about 2 s on the M8:
+  a first write takes 10 to 15 s, the same recipe again with other
+  values about 1 s.
 - Recipes come from omm8, then the user's and the project's settings files
   ("recipes" in ~/.config/omm8/config.json and .omm8/config.json).
 - Put TBX with the table's number in a phrase to play a table of 80-FF.

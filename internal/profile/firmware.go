@@ -523,22 +523,25 @@ var firmware6 = Firmware{
 			},
 			// Seen on 6.6.5: KEY, then a row per note from C: EN (ON or
 			// --) and OFFSET in semitones and hundredths (-24.00 to
-			// +24.00, two cursor stops), TUNE (two stops) and NAME.
+			// +24.00, two cursor stops), TUNE (two stops) and NAME. OFFSET's
+			// sign is drawn left of the cursor (C  ON-01.00, the cursor on
+			// 01), so its cell starts a column before; TUNE's cursor covers
+			// 440. with its dot, the hundredths being TUNE CENTS.
 			"scale": {
 				{"KEY", 5, 7, 2},
-				{"C EN", 7, 4, 2}, {"C OFFSET", 7, 7, 2}, {"C CENTS", 7, 10, 2},
-				{"C# EN", 8, 4, 2}, {"C# OFFSET", 8, 7, 2}, {"C# CENTS", 8, 10, 2},
-				{"D EN", 9, 4, 2}, {"D OFFSET", 9, 7, 2}, {"D CENTS", 9, 10, 2},
-				{"D# EN", 10, 4, 2}, {"D# OFFSET", 10, 7, 2}, {"D# CENTS", 10, 10, 2},
-				{"E EN", 11, 4, 2}, {"E OFFSET", 11, 7, 2}, {"E CENTS", 11, 10, 2},
-				{"F EN", 12, 4, 2}, {"F OFFSET", 12, 7, 2}, {"F CENTS", 12, 10, 2},
-				{"F# EN", 13, 4, 2}, {"F# OFFSET", 13, 7, 2}, {"F# CENTS", 13, 10, 2},
-				{"G EN", 14, 4, 2}, {"G OFFSET", 14, 7, 2}, {"G CENTS", 14, 10, 2},
-				{"G# EN", 15, 4, 2}, {"G# OFFSET", 15, 7, 2}, {"G# CENTS", 15, 10, 2},
-				{"A EN", 16, 4, 2}, {"A OFFSET", 16, 7, 2}, {"A CENTS", 16, 10, 2},
-				{"A# EN", 17, 4, 2}, {"A# OFFSET", 17, 7, 2}, {"A# CENTS", 17, 10, 2},
-				{"B EN", 18, 4, 2}, {"B OFFSET", 18, 7, 2}, {"B CENTS", 18, 10, 2},
-				{"TUNE", 19, 7, 4}, {"TUNE CENTS", 19, 11, 2}, {"NAME", 20, 7, 16},
+				{"C EN", 7, 4, 2}, {"C OFFSET", 7, 6, 3}, {"C CENTS", 7, 10, 2},
+				{"C# EN", 8, 4, 2}, {"C# OFFSET", 8, 6, 3}, {"C# CENTS", 8, 10, 2},
+				{"D EN", 9, 4, 2}, {"D OFFSET", 9, 6, 3}, {"D CENTS", 9, 10, 2},
+				{"D# EN", 10, 4, 2}, {"D# OFFSET", 10, 6, 3}, {"D# CENTS", 10, 10, 2},
+				{"E EN", 11, 4, 2}, {"E OFFSET", 11, 6, 3}, {"E CENTS", 11, 10, 2},
+				{"F EN", 12, 4, 2}, {"F OFFSET", 12, 6, 3}, {"F CENTS", 12, 10, 2},
+				{"F# EN", 13, 4, 2}, {"F# OFFSET", 13, 6, 3}, {"F# CENTS", 13, 10, 2},
+				{"G EN", 14, 4, 2}, {"G OFFSET", 14, 6, 3}, {"G CENTS", 14, 10, 2},
+				{"G# EN", 15, 4, 2}, {"G# OFFSET", 15, 6, 3}, {"G# CENTS", 15, 10, 2},
+				{"A EN", 16, 4, 2}, {"A OFFSET", 16, 6, 3}, {"A CENTS", 16, 10, 2},
+				{"A# EN", 17, 4, 2}, {"A# OFFSET", 17, 6, 3}, {"A# CENTS", 17, 10, 2},
+				{"B EN", 18, 4, 2}, {"B OFFSET", 18, 6, 3}, {"B CENTS", 18, 10, 2},
+				{"TUNE", 19, 7, 3}, {"TUNE CENTS", 19, 11, 2}, {"NAME", 20, 7, 16},
 			},
 			// The EQ editors, seen on 6.6.5: the same table on each.
 			"mix eq": eqCells(), "modfx eq": eqCells(), "delay eq": eqCells(), "reverb eq": eqCells(),
@@ -589,13 +592,13 @@ var firmware6 = Firmware{
 			"effect settings": `[0-9A-F]{2}(?:[A-Z][A-Z0-9 .+-]*)?`,
 			// The scale's values, by the last word of their names (6.6.5):
 			// KEY a note, EN ON or --, OFFSET and CENTS numbers or -- (a note
-			// that is off), TUNE 440. (its hundredths are TUNE CENTS), NAME
-			// any text (MINOR-----------). Negative offsets weren't seen.
+			// that is off), TUNE 440 (its hundredths are TUNE CENTS), NAME
+			// any text (MINOR-----------). An offset below zero shows -01.
 			"scale KEY":    `[A-G]#?`,
 			"scale EN":     `ON|--`,
 			"scale OFFSET": `[-+]?\d{1,2}|--`,
 			"scale CENTS":  `\d{2}|--`,
-			"scale TUNE":   `\d{3,4}\.?`,
+			"scale TUNE":   `\d{3}`,
 			"scale NAME":   `\S.*`,
 		},
 	},

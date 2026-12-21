@@ -419,13 +419,17 @@ func readParams(v *View, s *raster.Screen, cursor *raster.Highlight, lay *profil
 	// The parameter whose value starts nearest left of the cursor, on its
 	// row; the larger label wins a tie (labels are tried in order). The
 	// values of the views the profile places (mixer, effect settings,
-	// scale) start where it says: the cursor is on one or on none (an EQ
-	// button, a value the profile leaves out).
-	placed := len(lay.Placed[v.Kind]) > 0
+	// scale) are where it says: the cursor is on one, when it starts within
+	// its cell (a scale OFFSET's cell has the sign left of the cursor), or
+	// on none (an EQ button, a value the profile leaves out).
+	cells := lay.Placed[v.Kind]
+	placed := len(cells) > 0
 	best, bestCol := "", -1
 	for _, k := range slices.Sorted(maps.Keys(params)) {
 		p := params[k]
-		if placed && p.Col != cursor.ColStart {
+		if placed && !slices.ContainsFunc(cells, func(c profile.Cell) bool {
+			return c.Row == p.Row && c.Col == p.Col && c.Col <= cursor.ColStart && cursor.ColStart < c.Col+max(c.Width, 1)
+		}) {
 			continue
 		}
 		if p.Row == cursor.Row && p.Col <= cursor.ColStart && p.Col >= bestCol {

@@ -788,6 +788,9 @@ transpose, a volume and up to 3 effects. Idempotent, but for table
   loops and for how long at the tempo omm8 last saw, the chance of each
   CHA, what each RNL and RND randomizes, and the commands that change the
   whole song (the player's too).
+- Each effect command written in a cell that showed another or none
+  costs about 2 s on the M8: a table of six new commands takes 10 to
+  15 s; values alone, and cells already right, are quick.
 - Read m8_docs tables first.`,
 		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
 			return s.setTable(ctx, in, nil)

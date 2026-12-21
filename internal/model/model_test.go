@@ -614,7 +614,7 @@ func scaleView(values map[string]string) view.View {
 		case strings.HasSuffix(c.Name, " EN"):
 			value = "ON"
 		case c.Name == "TUNE":
-			value = "440."
+			value = "440"
 		case c.Name == "NAME":
 			value = "MINOR-----------"
 		}

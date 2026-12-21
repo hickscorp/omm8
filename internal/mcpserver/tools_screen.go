@@ -120,10 +120,11 @@ its note column: the M8 would write the note there.
   without holding it.
 - Answers the note the track display shows ("track 2 C-5"), or FAILED
   when none appeared there: the M8 sometimes plays nothing.
-- A sustaining instrument may ring on after duration_ms, though omm8 sent
-  the note off: m8_stop does nothing on a stopped song, and only starting
-  then stopping the song ends it (m8_play, m8_stop: the song sounds
-  meanwhile). m8_midi_note's notes end.`,
+- On an instrument that sustains (no volume envelope, or one held at
+  sustain) the note rings on after duration_ms, though omm8 sent the
+  note off, until the song plays and stops: m8_play then m8_stop (the
+  song sounds meanwhile); m8_stop alone does nothing on a stopped song.
+  Audition such an instrument with m8_midi_note, whose notes end.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(
