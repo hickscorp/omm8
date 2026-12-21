@@ -100,17 +100,20 @@ unlike the writes, m8_press doesn't wait for the user, so read the screen
 	type keyjazzIn struct {
 		Note       int  `json:"note" jsonschema:"MIDI note 0-127"`
 		Velocity   *int `json:"velocity,omitempty" jsonschema:"0-127, default 100"`
-		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
+		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"0-5000, default 300"`
 	}
 	tool(ts, "m8_keyjazz", `Audition note (0-127) on the M8's current instrument for duration_ms.
 Nothing is written. Refused while the M8 shows a phrase with the cursor on
-its note column: the M8 would write the note there.`,
+its note column: the M8 would write the note there.
+- duration_ms is up to 5000 (5 s): the M8 is held for the whole note,
+  and every other tool waits meanwhile. m8_midi_note plays longer notes
+  without holding it.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(
 				outOfRange("note", in.Note, 0, 127),
 				outOfRange("velocity", velocity, 0, 127),
-				outOfRange("duration_ms", duration, 0, maxNoteMS),
+				outOfRange("duration_ms", duration, 0, maxKeyjazzMS),
 			)
 			if bad != nil {
 				return bad, nil

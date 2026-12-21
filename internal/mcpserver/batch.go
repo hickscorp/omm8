@@ -457,7 +457,8 @@ ranges) as each step runs.
   m8_state shows the batches running and the last ones to end. wait_s=N,
   alone, waits up to N seconds (1-300) for them to end and answers how
   each did, with why one failed. stop=true stops them before their next
-  step (a step under way gets 3 s to finish), then runs steps, if any.
+  step (a step under way gets 3 s to finish), and the m8_midi_cc sweeps
+  running, then runs steps, if any.
   m8_state can't run in the background.`,
 		func(ctx context.Context, in batchIn) (*mcp.CallToolResult, error) {
 			steps, err := checkBatch(ts.handlers, in)
@@ -476,6 +477,10 @@ ranges) as each step runs.
 			var stopped string
 			if in.Stop {
 				stopped = s.bat.stopAll(ctx)
+				// The sweeps go on without their batch: stop them too.
+				if swept := s.stopSweeps(); swept != "" {
+					stopped += "; " + swept
+				}
 				if len(steps) == 0 {
 					return text("ok: " + stopped), nil
 				}

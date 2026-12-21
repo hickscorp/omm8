@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -93,12 +92,13 @@ func (s *Server) addPlayTools(ts toolset) {
 without the cursor. A write: it navigates, taking turns with the user.
 - CC values 0-127 cover the parameter's 00-FF.
 - The M8 maps CCs on its CC MAP CHAN (PROJECT > MIDI SETTINGS): ALL, or
-  one channel, then given as channel; m8_midi_cc sends on the same one.
+  one channel, then given as channel; m8_midi_cc sends on the same one
+  unless given another.
 - The mapping is saved in the song (PROJECT > MIDI MAPPINGS); the M8 keeps
   one per parameter. Mapping again is safe: an existing mapping is checked
   (the parameter moves a step and back), not changed.
-- omm8 forgets its mappings when it restarts: m8_midi_mappings reads them
-  back.`,
+- omm8 forgets its mappings when it restarts, reconnects, or the song may
+  have changed (a load, a prompt): m8_midi_mappings reads them back.`,
 		func(ctx context.Context, in midiMapIn) (*mcp.CallToolResult, error) {
 			channel := or(in.Channel, 1)
 			if bad := firstFailed(outOfRange("cc", in.CC, 0, 119), outOfRange("channel", channel, 1, 16)); bad != nil {
@@ -115,9 +115,7 @@ without the cursor. A write: it navigates, taking turns with the user.
 				if err != nil {
 					return nil, err
 				}
-				s.mu.Lock()
-				s.midiMaps[in.CC] = model.InstrumentKey(n, label)
-				s.mu.Unlock()
+				s.learnMap(ccOn{channel, in.CC}, model.InstrumentKey(n, label))
 				return msg, nil
 			}))
 		})
@@ -129,8 +127,9 @@ without the cursor. A write: it navigates, taking turns with the user.
 in that list: each one's channel, CC, value (V, null until set), range
 (min and max, hex) and destination ("I00:CUTOFF": instrument 00's CUTOFF).
 Empty rows are left out. It changes nothing.
-- omm8 then knows which parameter each CC moves, as if it had mapped
-  them: m8_midi_cc reports their moves as its own.
+- omm8 then knows which parameter each CC moves on which channel, as if
+  it had mapped them, and forgets what it knew before: m8_midi_cc reports
+  their moves as its own.
 - Reading pages through all 128 rows takes a few seconds.`,
 		func(ctx context.Context, in mappingsIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
@@ -147,31 +146,41 @@ Empty rows are left out. It changes nothing.
 		Value      int  `json:"value" jsonschema:"0-127"`
 		FromValue  *int `json:"from_value,omitempty" jsonschema:"Start of a sweep"`
 		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep, up to 300000 (5 min)"`
-		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
+		Channel    *int `json:"channel,omitempty" jsonschema:"1-16; default: the channel omm8 knows the CC is mapped on, else 1"`
 	}
 	tool(ts, "m8_midi_cc", `Send MIDI CC cc = value (0-127). A mapped CC sets its parameter at once,
 whatever the M8 shows: safe while the user edits.
 - from_value with duration_ms (up to 5 minutes): a sweep from from_value
-  to value, in the background. A new sweep on the same CC replaces it.
-- What a CC omm8 didn't map since it started changes counts as the
-  user's doing (the answer says so): m8_midi_mappings reads the song's
+  to value, in the background. A new sweep on the same CC and channel
+  replaces it. One without the other is refused.
+- channel defaults to the one the CC was mapped on (m8_midi_map,
+  m8_midi_mappings); a CC omm8 knows on several channels needs one.
+- What a CC omm8 doesn't know as mapped on that channel changes counts as
+  the user's doing (the answer says so): m8_midi_mappings reads the song's
   mappings and tells omm8 which parameter each CC moves.`,
 		func(ctx context.Context, in midiCCIn) (*mcp.CallToolResult, error) {
-			channel := or(in.Channel, 1)
 			bad := firstFailed(
 				// 120-127 are channel mode messages (all notes off, reset...).
 				outOfRange("cc", in.CC, 0, 119),
 				outOfRange("value", in.Value, 0, 127),
-				outOfRange("channel", channel, 1, 16),
 				outOfRange("duration_ms", in.DurationMS, 0, maxSweepMS),
 			)
+			if bad == nil && in.Channel != nil {
+				bad = outOfRange("channel", *in.Channel, 1, 16)
+			}
 			if bad == nil && in.FromValue != nil {
 				bad = outOfRange("from_value", *in.FromValue, 0, 127)
+			}
+			// One without the other would send value at once, and a
+			// duration_ms alone would still hide the player's edits of the
+			// parameter for that long.
+			if bad == nil && (in.FromValue != nil) != (in.DurationMS > 0) {
+				bad = failed("a sweep needs both from_value and duration_ms; without either, value is sent at once. Nothing was sent.")
 			}
 			if bad != nil {
 				return bad, nil
 			}
-			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, channel)
+			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, in.Channel), nil
 		})
 
 	type midiCueIn struct {
@@ -200,7 +209,7 @@ whatever the M8 shows: safe while the user edits.
 			if bad := outOfRange("channel", ch, 1, 16); bad != nil {
 				return bad, nil
 			}
-			entered := false
+			entered := ""
 			if live := s.model.UI().Live; (live == nil || !*live) && (in.EnterLive == nil || *in.EnterLive) {
 				no := false
 				res := s.turns.Do(ctx, turns.Options{Force: in.Force, Restore: &no}, func(ed *editor.Editor) (any, error) {
@@ -208,28 +217,27 @@ whatever the M8 shows: safe while the user edits.
 					return nil, err
 				})
 				if res.Status != turns.OK {
-					return text("not cued: live mode is needed for a cue to wait for the quantize point. " + res.Text()), nil
+					// The status first, as in every answer: a batch reads it.
+					why := strings.TrimPrefix(strings.TrimPrefix(res.Text(), res.Status), ": ")
+					return text(res.Status + ": not cued (live mode is needed for a cue to wait for the quantize point): " + why), nil
 				}
-				entered = true
+				entered = "entered live mode, then "
 			}
 			out, err := s.midiOut()
 			if err != nil {
-				return nil, err
+				return failed("%snot cued: %v", entered, err), nil
 			}
 			if err := out.NoteOn(ch, row, 100); err != nil {
-				return nil, err
+				return failed("%snot cued: %v", entered, err), nil
 			}
 			select { // a short note is enough to cue
 			case <-time.After(30 * time.Millisecond):
 			case <-ctx.Done():
 			}
 			if err := out.NoteOff(ch, row); err != nil {
-				return nil, err
+				return failed("%scued song row %02X, but its note off was not sent: %v", entered, row, err), nil
 			}
-			if entered {
-				return text(fmt.Sprintf("ok: entered live mode, then cued song row %02X", row)), nil
-			}
-			return text(fmt.Sprintf("ok: cued song row %02X", row)), nil
+			return text(fmt.Sprintf("ok: %scued song row %02X", entered, row)), nil
 		})
 
 	type midiNoteIn struct {
@@ -253,69 +261,237 @@ channel N and plays its INST# (MIDI settings). Nothing is written.`,
 			}
 			out, err := s.midiOut()
 			if err != nil {
-				return nil, err
+				return failed("no note: %v", err), nil
 			}
 			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
-				return nil, err
+				return failed("no note: %v", err), nil
 			}
-			s.noteOff(time.Duration(duration)*time.Millisecond, func() { out.NoteOff(ch, in.Note) })
+			s.noteOff(time.Duration(duration)*time.Millisecond, ch, in.Note)
 			return text("ok"), nil
 		})
 }
 
+// ccOn is a CC on a MIDI channel (1-16): the M8 maps CCs per channel.
+type ccOn struct{ channel, cc int }
+
+// learnedMap is a parameter a CC moves, as omm8 learned it from
+// m8_midi_map or m8_midi_mappings.
+type learnedMap struct {
+	key model.Key
+	at  time.Time // when: forgotten once the model goes stale after it
+}
+
+// forgetStale forgets the mappings learned before the model last went
+// stale (a reconnect, a load, a prompt): the song may have others now.
+// s.mu is held; since is s.model.StaleSince(), read before taking it.
+func (s *Server) forgetStale(since time.Time) {
+	for on, ls := range s.midiMaps {
+		ls = slices.DeleteFunc(ls, func(l learnedMap) bool { return l.at.Before(since) })
+		if len(ls) == 0 {
+			delete(s.midiMaps, on)
+		} else {
+			s.midiMaps[on] = ls
+		}
+	}
+}
+
+// learnMap records that on moves key. The M8 keeps one mapping per
+// parameter: key moves with no other CC now.
+func (s *Server) learnMap(on ccOn, key model.Key) {
+	since := s.model.StaleSince()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetStale(since)
+	for other, ls := range s.midiMaps {
+		ls = slices.DeleteFunc(ls, func(l learnedMap) bool { return l.key == key })
+		if len(ls) == 0 {
+			delete(s.midiMaps, other)
+		} else {
+			s.midiMaps[other] = ls
+		}
+	}
+	s.midiMaps[on] = append(s.midiMaps[on], learnedMap{key, time.Now()})
+}
+
+// mappedOn are the channels omm8 knows cc is mapped on, in order. s.mu is
+// held.
+func (s *Server) mappedOn(cc int) []int {
+	var out []int
+	for on := range s.midiMaps {
+		if on.cc == cc {
+			out = append(out, on.channel)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// midiMapsReport is m8_state's midi_maps: by CC, what it moves and on
+// which channel; nil when omm8 knows none.
+func (s *Server) midiMapsReport() map[string]string {
+	since := s.model.StaleSince()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetStale(since)
+	var out map[string]string
+	byCC := map[int][]string{}
+	for on, ls := range s.midiMaps {
+		for _, l := range ls {
+			byCC[on.cc] = append(byCC[on.cc], fmt.Sprintf("%s (channel %d)", l.key.Name(), on.channel))
+		}
+	}
+	for cc, names := range byCC {
+		if out == nil {
+			out = map[string]string{}
+		}
+		slices.Sort(names)
+		out[fmt.Sprint(cc)] = strings.Join(names, "; ")
+	}
+	return out
+}
+
 // midiCC sends a CC, or sweeps it in the background, stopping the sweep
-// already running on that CC either way.
-func (s *Server) midiCC(cc, value int, from *int, durationMS, channel int) (*mcp.CallToolResult, error) {
+// already running on that CC and channel either way. Without a channel,
+// it sends on the one the CC is mapped on.
+func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) *mcp.CallToolResult {
 	out, err := s.midiOut()
 	if err != nil {
-		return nil, err
+		return failed("nothing sent: %v", err)
 	}
 	sweeping := from != nil && durationMS > 0
+	since := s.model.StaleSince()
 	// Stop the CC's sweep, and register the new one, under one lock: two
 	// calls at once would otherwise both start a sweep, and the one left
 	// out of s.ramps would run on, out of reach of later calls.
 	var ctx context.Context
 	var stop context.CancelFunc
 	s.mu.Lock()
-	if old, ok := s.ramps[cc]; ok {
-		old()
-		delete(s.ramps, cc)
+	s.forgetStale(since)
+	on := s.mappedOn(cc)
+	ch := 1
+	switch {
+	case channel != nil:
+		ch = *channel
+	case len(on) == 1:
+		ch = on[0]
+	case len(on) > 1:
+		s.mu.Unlock()
+		return failed("CC %d is mapped on channels %s: give channel. Nothing was sent.", cc, ints(on))
+	}
+	key := ccOn{ch, cc}
+	if old, ok := s.ramps[key]; ok {
+		old.stop()
+		delete(s.ramps, key)
+	}
+	moves := slices.Clone(s.midiMaps[key])
+	var names []string
+	for _, l := range moves {
+		names = append(names, l.key.Name())
 	}
 	if sweeping {
 		ctx, stop = context.WithCancel(s.ctx)
-		s.ramps[cc] = stop
+		s.ramps[key] = &sweepRun{stop: stop, from: *from, to: value, moves: strings.Join(names, ", "),
+			until: time.Now().Add(time.Duration(durationMS) * time.Millisecond)}
 	}
-	key, mapped := s.midiMaps[cc]
 	s.mu.Unlock()
 	target, note := "", ""
-	if mapped { // what the CC changes on screen is omm8's doing
-		s.model.ExpectFor(key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
-		target = " (" + key.Name() + ")"
-	} else {
-		// omm8 keeps its mappings in memory only: after a restart, a CC
+	switch {
+	case len(moves) > 0: // what the CC changes on screen is omm8's doing
+		for _, l := range moves {
+			s.model.ExpectFor(l.key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
+		}
+		target = " (" + strings.Join(names, ", ") + ")"
+	case len(on) > 0:
+		note = fmt.Sprintf("\nnote: omm8 knows CC %d as mapped on channel %s, not %d: the M8 may ignore it there, "+
+			"and what it changes on screen counts as the user's.", cc, ints(on), ch)
+	default:
+		// omm8 keeps the mappings in memory only: after a restart, a CC
 		// mapped in the song still works, but omm8 can't tell what it moves.
-		note = fmt.Sprintf("\nnote: omm8 did not map CC %d since it started, so what it changes on screen counts as the user's. "+
+		note = fmt.Sprintf("\nnote: omm8 doesn't know what CC %d moves (it forgets on a restart, a reconnect, a load or a prompt), "+
+			"so what it changes on screen counts as the user's. "+
 			"If it is mapped, m8_midi_mappings tells omm8 (it reads the song's mappings), or m8_midi_map it again.", cc)
 	}
 	if !sweeping {
-		if err := out.CC(channel, cc, value); err != nil {
-			return nil, err
+		if err := out.CC(ch, cc, value); err != nil {
+			return failed("nothing sent: %v", err)
 		}
-		return text(fmt.Sprintf("ok: CC %d = %d%s", cc, value, target) + note), nil
+		return text(fmt.Sprintf("ok: CC %d = %d on channel %d%s", cc, value, ch, target) + note)
 	}
-	go s.sweep(ctx, stop, out, channel, cc, *from, value, durationMS)
-	return text(fmt.Sprintf("ok: sweeping CC %d%s from %d to %d over %d ms", cc, target, *from, value, durationMS) + note), nil
+	go s.sweep(ctx, stop, out, key, *from, value, durationMS)
+	return text(fmt.Sprintf("ok: sweeping CC %d on channel %d%s from %d to %d over %d ms", cc, ch, target, *from, value, durationMS) + note)
+}
+
+// sweepRun is a CC sweep running in the background.
+type sweepRun struct {
+	stop     context.CancelFunc
+	from, to int
+	moves    string    // what it moves, if omm8 knows: "instrument 00 CUTOFF"
+	until    time.Time // when it ends
+}
+
+// stopSweeps stops every CC sweep running (m8_batch stop=true), and says
+// which, or "" when none ran.
+func (s *Server) stopSweeps() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var stopped []string
+	for _, on := range slices.SortedFunc(maps.Keys(s.ramps), compareCCOn) {
+		s.ramps[on].stop()
+		stopped = append(stopped, fmt.Sprintf("CC %d on channel %d", on.cc, on.channel))
+	}
+	clear(s.ramps)
+	if len(stopped) == 0 {
+		return ""
+	}
+	return "stopped the sweep of " + strings.Join(stopped, ", ")
+}
+
+// sweepsReport is m8_state's sweeps: the CC sweeps running, or nil.
+func (s *Server) sweepsReport(now time.Time) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []map[string]any
+	for _, on := range slices.SortedFunc(maps.Keys(s.ramps), compareCCOn) {
+		r := s.ramps[on]
+		sw := map[string]any{"cc": on.cc, "channel": on.channel, "from": r.from, "to": r.to,
+			"ends_in_s": math.Round(max(r.until.Sub(now).Seconds(), 0)*10) / 10}
+		if r.moves != "" {
+			sw["moves"] = r.moves
+		}
+		out = append(out, sw)
+	}
+	return out
+}
+
+// compareCCOn orders by CC, then channel.
+func compareCCOn(a, b ccOn) int {
+	if a.cc != b.cc {
+		return a.cc - b.cc
+	}
+	return a.channel - b.channel
+}
+
+// ints is numbers as "1, 2 and 16".
+func ints(ns []int) string {
+	var parts []string
+	for _, n := range ns {
+		parts = append(parts, strconv.Itoa(n))
+	}
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
 // sweep sends CC values from start to end over durationMS, in steps of at
 // least 10 ms, until done or ctx ends. stop is ctx's cancel function.
-func (s *Server) sweep(ctx context.Context, stop context.CancelFunc, out midi.Out, channel, cc, start, end, durationMS int) {
+func (s *Server) sweep(ctx context.Context, stop context.CancelFunc, out midi.Out, on ccOn, start, end, durationMS int) {
 	defer func() {
 		// Forget this sweep, unless a newer one has replaced it (which
 		// cancelled ctx).
 		s.mu.Lock()
 		if ctx.Err() == nil {
-			delete(s.ramps, cc)
+			delete(s.ramps, on)
 		}
 		s.mu.Unlock()
 		stop()
@@ -328,7 +504,7 @@ func (s *Server) sweep(ctx context.Context, stop context.CancelFunc, out midi.Ou
 		}
 		fraction := float64(i) / float64(count)
 		value := int(math.RoundToEven(float64(start) + float64(end-start)*fraction))
-		if out.CC(channel, cc, value) != nil {
+		if out.CC(on.channel, on.cc, value) != nil {
 			return // the port closed
 		}
 		select {
@@ -363,7 +539,8 @@ type mapping struct {
 // the screen; its CC and channel are decimal.
 func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
 	out := []mapping{}
-	learned := map[int]model.Key{}
+	learned := map[ccOn][]learnedMap{}
+	now := time.Now()
 	for _, n := range slices.Sorted(maps.Keys(rows)) {
 		r := rows[n]
 		cc, err := strconv.Atoi(r["CTL"])
@@ -377,14 +554,17 @@ func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
 		}
 		out = append(out, mp)
 		// "I00:CUTOFF": instrument 00's CUTOFF.
-		if inst, label, ok := strings.Cut(mp.Destination, ":"); ok && len(inst) == 3 && inst[0] == 'I' {
+		ch, err := strconv.Atoi(strings.TrimSpace(mp.Channel))
+		if inst, label, ok := strings.Cut(mp.Destination, ":"); ok && err == nil && len(inst) == 3 && inst[0] == 'I' {
 			if num, err := strconv.ParseInt(inst[1:], 16, 0); err == nil {
-				learned[cc] = model.InstrumentKey(int(num), label)
+				on := ccOn{ch, cc}
+				learned[on] = append(learned[on], learnedMap{model.InstrumentKey(int(num), label), now})
 			}
 		}
 	}
+	// What the song maps now: a mapping the player deleted is forgotten.
 	s.mu.Lock()
-	maps.Copy(s.midiMaps, learned)
+	s.midiMaps = learned
 	s.mu.Unlock()
 	return map[string]any{"mappings": out, "count": len(out)}
 }
@@ -399,15 +579,19 @@ func (s *Server) midiOut() (midi.Out, error) {
 	return reopening{s}, nil
 }
 
-// midiPort is the open MIDI port, opening it if there is none.
+// midiPort is the open MIDI port, opening it if there is none. It opens
+// outside s.mu, which m8_state and Close take.
 func (s *Server) midiPort() (midi.Out, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The open port still serves while Close runs: the note-offs it waits
+	// for go out on it. Close then takes it away.
+	if out := s.midi; out != nil {
+		s.mu.Unlock()
+		return out, nil
+	}
+	s.mu.Unlock()
 	if s.closed.Load() {
 		return nil, errors.New("omm8 is shutting down")
-	}
-	if s.midi != nil {
-		return s.midi, nil
 	}
 	h := s.profile().Hardware
 	if !h.MIDI {
@@ -416,6 +600,16 @@ func (s *Server) midiPort() (midi.Out, error) {
 	out, err := s.openMIDI(h.MIDIName)
 	if err != nil {
 		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closed.Load():
+		out.Close()
+		return nil, errors.New("omm8 is shutting down")
+	case s.midi != nil: // opened by another call meanwhile
+		out.Close()
+		return s.midi, nil
 	}
 	s.midi = out
 	return out, nil
@@ -474,26 +668,41 @@ func (r reopening) NoteOff(channel, note int) error {
 
 func (r reopening) Close() error { return nil }
 
-// maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
+// maxNoteMS is the longest note m8_midi_note plays.
 const maxNoteMS = 60_000
+
+// maxKeyjazzMS is the longest note m8_keyjazz plays: it holds the M8 for
+// the whole note (an action between would press buttons with a key held),
+// and every other tool waits meanwhile, m8_state included.
+const maxKeyjazzMS = 5_000
 
 // maxSweepMS bounds a CC sweep: its changes count as omm8's while it
 // runs, and a player's edit of that parameter would go unseen.
 const maxSweepMS = 300_000
 
-// noteOff sends off after d, or when the server closes, whichever is first.
-func (s *Server) noteOff(d time.Duration, off func()) {
+// heldNote is a note m8_midi_note started, until its note-off.
+type heldNote struct{ channel, note int }
+
+// noteOff ends the note on channel after d, or when the server closes,
+// whichever is first: whichever takes it from s.noteOffs sends it.
+func (s *Server) noteOff(d time.Duration, channel, note int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.noteID++
 	id := s.noteID
-	var once sync.Once
-	send := func() { once.Do(off) }
-	s.noteOffs[id] = send
+	s.noteOffs[id] = heldNote{channel, note}
 	time.AfterFunc(d, func() {
 		s.mu.Lock()
+		n, ok := s.noteOffs[id]
 		delete(s.noteOffs, id)
+		if ok {
+			s.noteSends.Add(1) // under s.mu, so Close sees it once it has taken the rest
+		}
 		s.mu.Unlock()
-		send()
+		if !ok {
+			return // Close sent it
+		}
+		defer s.noteSends.Done()
+		reopening{s}.NoteOff(n.channel, n.note)
 	})
 }

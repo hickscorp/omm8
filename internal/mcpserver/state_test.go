@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -69,4 +70,13 @@ func TestCompactJSON(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// A value JSON can't hold (NaN) leaves the answer JSON, saying so.
+func TestCompactJSONNaN(t *testing.T) {
+	out := compactJSON(map[string]any{"bands": []float64{math.NaN()}, "timeline": []map[string]any{{"rms": math.NaN()}}})
+	var v map[string]any
+	if err := json.Unmarshal([]byte(out), &v); err != nil || !strings.Contains(out, "not encoded") {
+		t.Fatalf("%v: %s", err, out)
+	}
 }

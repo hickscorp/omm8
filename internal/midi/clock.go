@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -38,12 +39,13 @@ const tempoTicks = TicksPerBeat + 1
 // Clock follows MIDI clock and transport from the bytes a device sends.
 // It is safe for concurrent use.
 type Clock struct {
-	mu      sync.Mutex
-	ticks   []time.Time // the last tempoTicks ticks
-	running bool
-	pos     int  // ticks since the start
-	fresh   bool // the next tick is at pos, not after it
-	seen    time.Time
+	mu        sync.Mutex
+	ticks     []time.Time // the last tempoTicks ticks
+	running   bool
+	transport bool // a start, continue or stop came
+	pos       int  // ticks since the start
+	fresh     bool // the next tick is at pos, not after it
+	seen      time.Time
 
 	// The parser: the status byte whose data comes, and what came.
 	status byte
@@ -63,6 +65,10 @@ type ClockState struct {
 	BPM float64
 	// Running is whether a start or continue came last, and not a stop.
 	Running bool
+	// Transport is whether any start, continue or stop came: without
+	// them (SYNC OUT on CLOCK, or omm8 started while the song played),
+	// Running says nothing of whether the song plays.
+	Transport bool
 	// Ticks is the position, in ticks from the start of the song.
 	Ticks int
 }
@@ -151,22 +157,31 @@ func (c *Clock) realtime(b byte, now time.Time) {
 			c.pos++
 		}
 	case start:
-		c.running, c.pos, c.fresh = true, 0, true
+		c.running, c.pos, c.fresh, c.transport = true, 0, true, true
 	case cont:
-		c.running = true
+		c.running, c.transport = true, true
 	case stop:
-		c.running = false
+		c.running, c.transport = false, true
 	default:
 		return // active sensing, reset: not the clock's
 	}
 	c.seen = now
 }
 
+// Reset forgets everything the clock followed, as before the first byte:
+// for a device opened again, which may be another song or stopped.
+func (c *Clock) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ticks, c.running, c.transport, c.pos, c.fresh, c.seen = nil, false, false, 0, false, time.Time{}
+	c.status, c.need, c.got = 0, 0, nil
+}
+
 // State is the clock at now.
 func (c *Clock) State(now time.Time) ClockState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := ClockState{Seen: c.seen, Running: c.running, Ticks: c.pos}
+	st := ClockState{Seen: c.seen, Running: c.running, Transport: c.transport, Ticks: c.pos}
 	n := len(c.ticks)
 	st.Ticking = n > 0 && now.Sub(c.ticks[n-1]) < ClockStale
 	if st.Ticking && n >= 7 {
@@ -180,9 +195,9 @@ func (c *Clock) State(now time.Time) ClockState {
 // fails. Opening it takes the device's input: no other program can read
 // the M8's MIDI while it listens.
 func Listen(ctx context.Context, path string, c *Clock) error {
-	f, err := os.OpenFile(path, os.O_RDONLY, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // see opened
 	if err != nil {
-		return err
+		return opened(err)
 	}
 	stop := context.AfterFunc(ctx, func() { f.Close() }) // ends a blocked Read
 	defer stop()

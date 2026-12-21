@@ -98,13 +98,19 @@ func compactJSON(v map[string]any) string {
 	var b strings.Builder
 	b.WriteString("{")
 	for i, k := range keys {
-		val, _ := turns.JSON(v[k], "")
+		val, err := turns.JSON(v[k], "")
+		if err != nil { // NaN, say: the answer stays JSON, and says so
+			val, _ = turns.JSON("not encoded: "+err.Error(), "")
+		}
 		key, _ := turns.JSON(k, "")
 		if list, ok := v[k].([]map[string]any); ok && len(list) > 0 {
 			// A list of objects: one per line.
 			var items []string
 			for _, item := range list {
-				line, _ := turns.JSON(item, "")
+				line, err := turns.JSON(item, "")
+				if err != nil {
+					line, _ = turns.JSON("not encoded: "+err.Error(), "")
+				}
 				items = append(items, "  "+string(line))
 			}
 			val = []byte("[\n" + strings.Join(items, ",\n") + "\n ]")
@@ -141,16 +147,7 @@ func (s *Server) state(reader string) string {
 		message = ui.Message
 	}
 	isPlaying, playing := playback(ui)
-	// The CCs omm8 mapped, or null when there are none.
-	s.mu.Lock()
-	var maps map[string]string
-	for cc, k := range s.midiMaps {
-		if maps == nil {
-			maps = map[string]string{}
-		}
-		maps[fmt.Sprint(cc)] = k.Name()
-	}
-	s.mu.Unlock()
+	maps := s.midiMapsReport() // the CCs omm8 knows mapped, or null when there are none
 	state := map[string]any{
 		"view": ui.Kind, "number": number, "live": ui.Live, "claimed": s.turns.Claimed(),
 		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
@@ -168,6 +165,7 @@ func (s *Server) state(reader string) string {
 		"omm8_changes":      ours,
 		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
+		"sweeps":            s.sweepsReport(now),
 		"batches":           s.bat.report(now),
 		"unplayed":          s.model.Unplayed(),
 	}

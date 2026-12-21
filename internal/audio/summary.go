@@ -95,8 +95,12 @@ func Summarize(ws []Window, rate int, o Options) Summary {
 	var sumLR float64
 	bands := make([]float64, len(Bands))
 	var centroid, energy float64
+	spectra := 0 // the windows with a spectrum
 	for _, w := range ws {
 		frames += w.Frames
+		if w.Bands != nil {
+			spectra++
+		}
 		for c := range 2 {
 			s.Peak[c] = max(s.Peak[c], w.Peak[c])
 			sum2[c] += w.Sum2[c]
@@ -120,7 +124,7 @@ func Summarize(ws []Window, rate int, o Options) Summary {
 	if sum2[0] > 0 && sum2[1] > 0 {
 		s.Correlation = sumLR / math.Sqrt(sum2[0]*sum2[1])
 	}
-	s.Bands = levels(bands, len(ws))
+	s.Bands = levels(bands, spectra)
 	if energy > 0 {
 		s.Centroid = centroid / energy
 	}
@@ -281,7 +285,9 @@ func segments(ws []Window, end func(Window) time.Duration, length time.Duration)
 		e := weigh(w, bands)
 		centroid += w.Centroid * e
 		energy += e
-		n++
+		if w.Bands != nil {
+			n++
+		}
 		if w.LoudestPower > loudest {
 			loudest, sg.Loudest = w.LoudestPower, w.Loudest
 		}
