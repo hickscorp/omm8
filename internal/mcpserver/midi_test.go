@@ -35,13 +35,13 @@ func TestSweepsOnOneCCReplaceEachOther(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
-			if _, err := s.midiCC(1, 127, &from, 5000, 1); err != nil {
+			if _, err := s.midiCC(1, 127, &from, 5000, nil); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	if _, err := s.midiCC(1, 64, nil, 0, 1); err != nil {
+	if _, err := s.midiCC(1, 64, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond) // a cancelled sweep stops at its next step
@@ -71,7 +71,7 @@ func TestMIDIReopensAfterAFailedSend(t *testing.T) {
 	gone, fresh := &failingMIDI{}, &fakeMIDI{}
 	s.midi = gone
 	s.openMIDI = func(string) (midi.Out, error) { return fresh, nil }
-	if _, err := s.midiCC(1, 64, nil, 0, 1); err != nil {
+	if _, err := s.midiCC(1, 64, nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !gone.closed.Load() || fresh.sent.Load() != 1 {

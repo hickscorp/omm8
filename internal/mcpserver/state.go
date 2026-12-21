@@ -141,16 +141,7 @@ func (s *Server) state(reader string) string {
 		message = ui.Message
 	}
 	isPlaying, playing := playback(ui)
-	// The CCs omm8 mapped, or null when there are none.
-	s.mu.Lock()
-	var maps map[string]string
-	for cc, k := range s.midiMaps {
-		if maps == nil {
-			maps = map[string]string{}
-		}
-		maps[fmt.Sprint(cc)] = k.Name()
-	}
-	s.mu.Unlock()
+	maps := s.midiMapsReport() // the CCs omm8 knows mapped, or null when there are none
 	state := map[string]any{
 		"view": ui.Kind, "number": number, "live": ui.Live, "claimed": s.turns.Claimed(),
 		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},

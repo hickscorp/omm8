@@ -379,6 +379,15 @@ func (m *Model) MarkStale() {
 	m.ui = UI{}   // the screen, and whether live mode is on, are read again
 }
 
+// StaleSince is when the model last went stale: a new connection, a load,
+// a prompt or a view omm8 doesn't know. What omm8 learned of the song
+// before then may no longer hold.
+func (m *Model) StaleSince() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.staleBefore
+}
+
 // SetUp records that omm8 gave instrument n its type, from NONE: the
 // instrument is omm8's own until the user changes any of its cells or
 // omm8 reconnects.
