@@ -376,12 +376,12 @@ func (in TableIn) Explain(rules Rules) Table {
 					what = fmt.Sprintf("randomizes %s: %s", l, ranges)
 				}
 			default:
+				// RND re-rolls the command above it in its column, not one
+				// beside it (seen on the M8, 6.6.5).
 				if l := above(rows, c.row, c.col); l != nil {
 					what = fmt.Sprintf("randomizes the previous command, %s (row %X): %s", l, l.row, ranges)
-				} else if l := lastLeft(rows[c.row], c.row, c.col); l != nil {
-					what = fmt.Sprintf("randomizes the previous command, %s: %s", l, ranges)
 				} else {
-					what = "randomizes the previous command: " + ranges
+					what = fmt.Sprintf("randomizes the previous command in FX%d, none above it, not one beside it: %s", c.col, ranges)
 				}
 			}
 			line := fmt.Sprintf("row %X %s: %s, %s", c.row, c, what, often(c))
@@ -550,16 +550,6 @@ func cellAt(row map[string]string, r, col int) *cell {
 		return nil
 	}
 	return &cell{r, col, cmd, strings.TrimSpace(row[fmt.Sprintf("fx%d_value", col)])}
-}
-
-// lastLeft is the nearest effect left of column col, or nil.
-func lastLeft(row map[string]string, r, col int) *cell {
-	for c := col - 1; c >= 1; c-- {
-		if x := cellAt(row, r, c); x != nil {
-			return x
-		}
-	}
-	return nil
 }
 
 // leftOf is what is left of column col on a row, as the M8 shows it, but

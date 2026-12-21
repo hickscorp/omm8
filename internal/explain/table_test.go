@@ -80,7 +80,7 @@ func TestWaveringVibrato(t *testing.T) {
 	}
 }
 
-// The drift that drifts (2.3): RND re-rolls the commands left of it.
+// The drift that drifts (2.3): RND re-rolls the commands above it.
 func TestDrift(t *testing.T) {
 	got := TableIn{Rows: table(
 		"0: LF302 LF402",
@@ -209,4 +209,17 @@ func TestColumnsTimedApart(t *testing.T) {
 	)}.Explain(rules)
 	has(t, got, got.Loop, "transpose and volume, FX1 play row 0 again and again: 1 row")
 	has(t, got, got.Loop, "FX2, FX3 play rows 0, 1, 2, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 14 rows")
+}
+
+// RND re-rolls the command above it in its column, never the one beside
+// it (seen on the M8, 6.6.5: RNDFF beside TIC30 left FX1 steady for 10
+// loops, RNDFF below it made FX1's rows last 0.8 to 10 s).
+func TestRNDAbove(t *testing.T) {
+	got := TableIn{Rows: table("0: TIC30 RNDFF", "1: --- HOP00 HOP00")}.Explain(rules)
+	has(t, got, got.Random, "row 0 RNDFF: randomizes the previous command in FX2, none above it, not one beside it")
+	if strings.Contains(show(got), "previous command, TIC30") {
+		t.Errorf("RND beside TIC30 doesn't re-roll it:\n%s", show(got))
+	}
+	got = TableIn{Rows: table("0: TIC30", "1: RNDFF")}.Explain(rules)
+	has(t, got, got.Random, "row 1 RNDFF: randomizes the previous command, TIC30 (row 0)")
 }
