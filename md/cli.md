@@ -1,17 +1,18 @@
 # Command line
 
-The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `manual`, `skills`, `config` and `version`.
+The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `manual`, `skills`, `prompt`, `config` and `version`.
 
 ```sh
 omm8 detect                        # find the M8
 omm8 screen                        # print the screen as text
 omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
 omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with statistics
-omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock
+omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--tools T] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock; a role's tools
 omm8 bridge [--listen ADDR] [--pty LINK] [--audio] [--clock]   # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
 omm8 manual [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
 omm8 skills [show NAME | install DIR]   # the agent skills omm8 comes with (below)
+omm8 prompt ROLE...                # a system prompt for roles, from the skills (below)
 omm8 config                        # the settings files and what they set (below)
 omm8 version                       # the version, such as "omm8 0.3.0"
 ```
@@ -57,6 +58,7 @@ An option given on the command line wins over both. A key at the top sets an opt
 | `clock`  | `--clock`  | `serve`, `bridge` (`true` or `false`) |
 | `listen` | `--listen` | `bridge`                              |
 | `manual` | `--manual` | `serve`, `manual`                     |
+| `tools`  | `--tools`  | `serve`                               |
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.
 
@@ -118,6 +120,20 @@ omm8 skills install --force ~/.claude/skills # also replace the files you edited
 ```
 
 `install` prints what it did with each file: `written` (it wasn't there), `unchanged`, `updated` (as an earlier omm8 installed it, now this one's), `kept` (edited since omm8 wrote it, or there before: it stays) or `replaced` (edited, with `--force`). Each skill's folder gets a `.omm8-skill` file, the checksums of what omm8 wrote, so that it tells an older version from your edit. It never deletes a file.
+
+## Roles: lean prompts and tool sets
+
+Each skill plays a role: `compose` (m8-compose), `autopilot` (m8-autopilot), `perform` (m8-perform) and `conduct` (m8-conductor). Two commands serve agents that need a lean session, such as local models ([models.md](models.md#open-weight-for-goose-or-omp-with-a-local-or-self-hosted-model)):
+
+```sh
+omm8 prompt perform conduct        # a system prompt for these roles
+omm8 serve --tools perform,conduct # the MCP server, with only the tools of these roles
+OMM8_TOOLS=perform,conduct omp ... # the same, for a server the agent starts from its own config
+```
+
+`prompt` prints a short preamble (act rather than deliberate; while the song plays, queue the next bars of moves ahead), then each role's skill, then the files they read, inlined once. For an agent that takes a system prompt at startup (`omp --system-prompt "$(omm8 prompt perform conduct)"`), it replaces the skills; it is made from the same text, so it follows each omm8 release.
+
+`--tools` gives the agent only the tools its roles use: those their skills name, and `m8_state`, `m8_read`, `m8_play`, `m8_stop`, `m8_batch`, `m8_docs` and `m8_claim`. Fewer tools are fewer tokens on every turn a model doesn't cache: `perform` is about a third of every tool's description, `perform,conduct` about half. `compose` and `autopilot` write the song and keep every tool. Tool names work too (`--tools perform,m8_listen`). Without `--tools`, `serve` reads `OMM8_TOOLS`, and a settings file can set `tools`. `m8_batch` runs only the tools the agent has, and the web UI keeps all of them. `prompt` drops the rows of its tool table that name a tool a lean server doesn't have.
 
 ## The web UI
 

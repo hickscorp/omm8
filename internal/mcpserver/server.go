@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"omm8/internal/recipe"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -155,6 +156,10 @@ type Options struct {
 	// Manual says where m8_manual reads the manual from (serve --manual);
 	// its zero value downloads the pinned edition on first use.
 	Manual manual.Options
+	// Tools, when not empty, are the only tools agents get (serve --tools):
+	// a lean set for a role, which costs a small model fewer tokens a turn.
+	// The web UI always has every tool.
+	Tools []string
 	// Open connects to the M8 instead of the serial port (tests).
 	Open func(context.Context) (*device.Conn, error)
 }
@@ -412,20 +417,44 @@ func (s *Server) ServePTY(ctx context.Context, link string, logf func(string, ..
 	return nil
 }
 
-// MCP returns the MCP server with every tool.
-func (s *Server) MCP() *mcp.Server {
+// MCP returns the MCP server agents connect to: every tool, or those
+// Options.Tools names.
+func (s *Server) MCP() *mcp.Server { return s.mcpServer(s.opts.Tools) }
+
+// mcpServer is an MCP server with the tools named, or every tool when none
+// is.
+func (s *Server) mcpServer(only []string) *mcp.Server {
 	version := s.opts.Version
 	if version == "" {
 		version = "dev"
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "m8", Version: version}, &mcp.ServerOptions{Instructions: Instructions})
-	s.addTools(srv)
+	s.addTools(srv, only)
 	return srv
+}
+
+// CheckTools says which of the tools named don't exist.
+func CheckTools(names []string) error {
+	ts := toolset{srv: mcp.NewServer(&mcp.Implementation{Name: "m8"}, nil), handlers: map[string]stepHandler{}}
+	New(context.Background(), Options{}).addAll(ts)
+	var unknown []string
+	for _, n := range names {
+		if _, ok := ts.handlers[n]; !ok {
+			unknown = append(unknown, n)
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("no tool %s", strings.Join(unknown, ", "))
+	}
+	return nil
 }
 
 // Run serves MCP on stdin and stdout until the client leaves, the web UI
 // on uiListen and m8c's pty at ptyLink unless they are empty.
 func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(string, ...any)) error {
+	if err := CheckTools(opts.Tools); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := New(ctx, opts)
 	// Stop the UI and the pty first, so nothing opens the M8 again while it

@@ -10,8 +10,12 @@ aux tables that run beside the notes, and a **conductor** track that plays
 no note and only gives orders on a timeline (one bar a step). You set it
 up once; the song then directs itself.
 
-Read `../m8-compose/references/m8.md` (tools and facts) and
+Read `../m8-compose/references/m8.md` and
 `m8_docs('generative')` (the patterns, with their rows) once.
+
+**Play ahead.** A timeline written once directs minutes of music while you
+think: prefer one conductor over many small edits. Live moves around it go
+in one background `m8_batch` covering the next 8-16 bars (see `m8-perform`).
 
 ## 1. Map what is there
 

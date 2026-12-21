@@ -27,11 +27,13 @@ commands:
   press [--each] [--force] [--unverified] [--record F] [--port P] CHORDS...
                 press chords ('shift+right down*4 edit+up~'), with the safety
                 guard, then print the screen (after each chord with --each)
-  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--manual F] [--unverified]
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--manual F] [--tools T] [--unverified]
                 the MCP server on stdin and stdout (tools: md/mcp-tools.md);
                 it connects to the M8 on the first tool call. --ui also
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
                 a pseudo-terminal that behaves like the M8, linked from LINK
+                --tools gives the agent only some tools: those of roles
+                (perform,conduct) or by name; default $OMM8_TOOLS
   bridge [--listen ADDR] [--pty LINK] [--port P] [--record F] [--unverified]
                 the player's way in without an agent: the web UI (default
                 http://127.0.0.1:8008) and, with --pty, m8c
@@ -51,6 +53,9 @@ commands:
                 m8-perform, m8-conductor):
                 list them, print one, or write them into an agent's skill
                 folder, such as ~/.claude/skills or .agents/skills
+  prompt ROLE...
+                a system prompt for roles (compose, autopilot, perform,
+                conduct), from their skills, for agents that take one
   config        the settings files and what they set
   version       the version, as "omm8 X.Y.Z"
 
@@ -93,6 +98,8 @@ func main() {
 		err = readManual(ctx, args, out)
 	case "skills":
 		err = skillsCmd(args, out)
+	case "prompt":
+		err = prompt(args, out)
 	case "config":
 		err = config(args, out)
 	case "version", "--version":

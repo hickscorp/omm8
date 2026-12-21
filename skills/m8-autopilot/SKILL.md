@@ -10,7 +10,7 @@ plays along on another instrument; their word comes first whenever they
 speak. Everything else, a **producer** sub-agent decides in their place.
 
 Read `../m8-compose/SKILL.md` (its loop: one change, note what it replaces,
-keep / mutate / revert) and `../m8-compose/references/m8.md` (tools and
+keep / mutate / revert) and `../m8-compose/references/m8.md` (the tools and
 facts) once. This skill says what changes when no one answers.
 
 ## 1. Ask the user, once
@@ -33,7 +33,7 @@ If they won't touch the M8: `m8_claim` with `claimed: true`.
 
 Start one sub-agent for the whole session and keep talking to that same
 one (Claude Code: `Agent`, then `SendMessage` to its name). Its brief:
-read `references/producer.md` (give the full path); read the user's notes
+read the producer's brief, `references/producer.md` (give it the text, or the file's full path); read the user's notes
 on their taste and past songs if the project keeps any; the user's answers,
 word for word; on the loaded project, what the song holds. It gets no `m8`
 tools.
@@ -68,8 +68,10 @@ play it, then repeat:
 6. **Act** on the answer: keep, mutate, revert.
 
 **Writes are slow** (seconds a phrase, minutes a section), and the block
-loops meanwhile. Keep it alive: CC sweeps between writes (the `m8-perform`
-moves), tables that vary on their own (`m8_table_recipe`), and, once there
+loops meanwhile. **Play ahead**: before a long write, queue the next 8-16
+bars of CC moves (the `m8-perform` moves) in one background `m8_batch`, so
+the music changes while you write. Also tables that vary on their own
+(`m8_table_recipe`), and, once there
 are two or three blocks, a **running order**: the blocks in consecutive
 rows (full, full, break, full), cued, so the user hears variety while you
 write the next one.

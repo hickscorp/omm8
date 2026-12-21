@@ -46,7 +46,7 @@ const (
 var Settable = map[string]map[string]kind{
 	"screen": {"port": text},
 	"press":  {"port": text},
-	"serve":  {"port": text, "pty": text, "ui": text, "audio": boolean, "clock": boolean, "manual": text},
+	"serve":  {"port": text, "pty": text, "ui": text, "audio": boolean, "clock": boolean, "manual": text, "tools": text},
 	"manual": {"manual": text},
 	"bridge": {"port": text, "pty": text, "listen": text, "audio": boolean, "clock": boolean},
 }

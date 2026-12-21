@@ -2,6 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"regexp"
 	"slices"
 	"testing"
@@ -46,5 +50,69 @@ func TestSkillsNameRealTools(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// serve --tools perform,conduct gives an agent only the tools those roles
+// use: tools/list is much smaller, m8_batch runs only those, and the web UI
+// still has every tool.
+func TestLeanTools(t *testing.T) {
+	t.Parallel()
+	only, err := skills.Tools([]string{"perform", "conduct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckTools(only); err != nil {
+		t.Fatalf("the roles name tools the server lacks: %v", err)
+	}
+	if err := CheckTools([]string{"m8_state", "m8_nope"}); err == nil || !strings.Contains(err.Error(), "m8_nope") {
+		t.Fatalf("unknown tool: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	size := func(tools []string) (int, *mcp.ClientSession) {
+		s := New(ctx, Options{Tools: tools})
+		t.Cleanup(s.Close)
+		st, ct := mcp.NewInMemoryTransports()
+		if _, err := s.MCP().Connect(ctx, st, nil); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		res, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tl := range res.Tools {
+			names = append(names, tl.Name)
+		}
+		if tools != nil && !slices.Equal(names, tools) {
+			t.Fatalf("tools %v, want %v", names, tools)
+		}
+		b, _ := json.Marshal(res)
+		return len(b), cs
+	}
+	full, _ := size(nil)
+	lean, cs := size(only)
+	perform, err := skills.Tools([]string{"perform"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone, _ := size(perform)
+	t.Logf("tools/list: every tool %d bytes; perform %d (%d tools); perform and conduct %d (%d tools)", full, alone, len(perform), lean, len(only))
+	if alone*5 > full*2 {
+		t.Errorf("perform alone is %d bytes of %d, over 40%%: not lean", alone, full)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "m8_batch", Arguments: map[string]any{
+		"steps": []any{map[string]any{"tool": "m8_press", "args": map[string]any{"chords": "down"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "m8_press") || strings.HasPrefix(text, "ok") {
+		t.Fatalf("m8_batch ran a tool the agent doesn't have: %s", text)
 	}
 }

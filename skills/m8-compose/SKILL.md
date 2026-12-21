@@ -10,7 +10,7 @@ a change on one they haven't heard.
 
 ## 0. Before the first move
 
-1. Read `references/m8.md` (next to this file): the tools and the M8
+1. Read `references/m8.md`: the tools and the M8
    facts these steps rely on.
 2. Call `m8_state`. Give the user the web UI's address (`ui`).
 3. Read `m8_docs` (the overview) once per session.

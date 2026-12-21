@@ -65,6 +65,8 @@ omm8 comes with four skills ([README](../README.md#compose-with-the-agent)): `m8
 
 Then ask for a song ("let's compose something in A minor", or "make a song on your own while I play guitar"). An agent that reads no skills can be given one as instructions: `omm8 skills show m8-compose` prints it, and `omm8 skills show m8-compose references/m8.md` the tools and facts every skill reads. The others read files of `m8-compose`, so installing one of them installs `m8-compose` too.
 
+For a lean session on a local model, `omm8 prompt` turns the skills into a system prompt and `serve --tools` keeps only the tools of a role ([cli.md](cli.md#roles-lean-prompts-and-tool-sets)).
+
 The skills are yours to change. A new omm8 brings new versions: `omm8 skills install` writes the files that changed, leaves alone those you edited (it says `kept`), and `--force` replaces them. Files you add to a skill's folder are never touched.
 
 ## Server options

@@ -9,12 +9,18 @@ You play the song like a performer plays a mixer: moves on top of what
 plays, timed in bars, always back to where they started. MIDI never moves
 the cursor, so the user can edit on the M8 at the same time.
 
-Read `../m8-compose/references/m8.md` (tools and facts) once.
+Read `../m8-compose/references/m8.md` once.
+
+**Play ahead: the first rule.** You think slower than the music moves.
+Before each turn ends, queue the next 8-16 bars of moves in one background
+`m8_batch`, so the song keeps moving while you think. Your next turn then
+plans the bars after those, not the bar playing now.
 
 ## 1. Set up
 
-1. `m8_state`: playing? live mode? the tempo comes from `m8_project`.
-   Work out `bar_ms = 240000 / BPM`.
+1. `m8_state`: playing? live mode? `clock.bar_ms` when it is there (`serve
+--clock`); otherwise the tempo from `m8_project`, and
+   `bar_ms = 240000 / BPM`.
 2. `m8_read` the song (which rows hold which sections) and
    `m8_instrument_pool` (which instrument is which sound).
 3. Ask, in one message, with defaults: which sounds to play with, how bold

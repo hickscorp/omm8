@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -35,10 +36,24 @@ type stepHandler struct {
 	run   func(ctx context.Context, args json.RawMessage) (*mcp.CallToolResult, error)
 }
 
-// addTools adds every tool to srv. m8_batch comes last: it calls the
-// others by name.
-func (s *Server) addTools(srv *mcp.Server) {
+// addTools adds the tools named to srv, or every tool when none is.
+// m8_batch runs only those too.
+func (s *Server) addTools(srv *mcp.Server, only []string) {
 	ts := toolset{srv: srv, handlers: map[string]stepHandler{}}
+	s.addAll(ts)
+	if len(only) == 0 {
+		return
+	}
+	for name := range ts.handlers {
+		if !slices.Contains(only, name) {
+			srv.RemoveTools(name)
+			delete(ts.handlers, name)
+		}
+	}
+}
+
+// addAll adds every tool. m8_batch comes last: it calls the others by name.
+func (s *Server) addAll(ts toolset) {
 	s.addScreenTools(ts)
 	s.addWriteTools(ts)
 	s.addRecipeTools(ts)

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"omm8/internal/settings"
 	"os"
+	"strings"
 
 	"omm8/internal/manual"
 	"omm8/internal/mcpserver"
+	"omm8/skills"
 )
 
 // The background flags of serve and bridge.
@@ -32,11 +34,46 @@ func serve(ctx context.Context, args []string) error {
 	clock := fs.Bool("clock", false, clockHelp)
 	manualPath := fs.String("manual", "", manualHelp)
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
+	tools := fs.String("tools", "", toolsHelp)
 	files, err := parseWithSettings(fs, "serve", args)
 	if err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}}, *ui, *pty, logf)
+	only, err := toolSet(fs, *tools)
+	if err != nil {
+		return err
+	}
+	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}, Tools: only}, *ui, *pty, logf)
+}
+
+// toolsHelp is the help of serve's --tools.
+const toolsHelp = "give the agent only the tools of these roles (perform, conduct) or these tools (m8_state,...), comma-separated; default: $OMM8_TOOLS, else every tool"
+
+// toolSet resolves serve's --tools, or $OMM8_TOOLS when the command line
+// doesn't give it: roles become the tools their skills use, and nil means
+// every tool.
+func toolSet(fs *flag.FlagSet, value string) ([]string, error) {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "tools" })
+	if env := os.Getenv("OMM8_TOOLS"); !given && env != "" {
+		value = env
+	}
+	var only, roles []string
+	for _, n := range splitList([]string{value}) {
+		if strings.HasPrefix(n, "m8_") {
+			only = append(only, n)
+		} else {
+			roles = append(roles, n)
+		}
+	}
+	if len(roles) > 0 {
+		tools, err := skills.Tools(roles)
+		if err != nil || tools == nil {
+			return nil, err // a role that writes the song has every tool
+		}
+		only = append(only, tools...)
+	}
+	return only, nil
 }
 
 // bridge serves the web UI only: the player's screen and buttons, and

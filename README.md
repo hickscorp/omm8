@@ -103,7 +103,7 @@ omm8 skills install .claude/skills       # Claude Code, this project only
 omm8 skills install .agents/skills       # Oh My Pi or Goose, in your music folder
 ```
 
-`omm8 skills` lists them, and `omm8 skills show m8-compose` prints one, to give an agent without skills as instructions. Change them to suit the way you work: a new omm8 brings new versions, and `omm8 skills install` keeps the files you edited (`--force` replaces them). See [md/clients.md](md/clients.md#skills).
+`omm8 skills` lists them, and `omm8 skills show m8-compose` prints one, to give an agent without skills as instructions. For a local model, `omm8 prompt perform conduct` makes a system prompt of the roles you want, and `omm8 serve --tools perform,conduct` gives the agent only their tools ([md/models.md](md/models.md)). Change them to suit the way you work: a new omm8 brings new versions, and `omm8 skills install` keeps the files you edited (`--force` replaces them). See [md/clients.md](md/clients.md#skills).
 
 ## Firmware
 

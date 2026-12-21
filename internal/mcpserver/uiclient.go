@@ -48,7 +48,7 @@ func (s *Server) reader(ctx context.Context) string {
 func (s *Server) uiSession() (*mcp.ClientSession, error) {
 	s.ui.once.Do(func() {
 		serverEnd, clientEnd := mcp.NewInMemoryTransports()
-		session, err := s.MCP().Connect(s.ctx, serverEnd, nil)
+		session, err := s.mcpServer(nil).Connect(s.ctx, serverEnd, nil)
 		if err != nil {
 			s.ui.err = err
 			return

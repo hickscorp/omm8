@@ -28,9 +28,13 @@ Look for models trained for agentic tool calling:
 
 Small local models (under about 30B) tend to lose track of hex values and of where they are in the song. They are fine for `m8_midi_*` moves, less so for writing phrases.
 
+On a local host, **thinking is what costs minutes**, more than the model's size: at about 50 tokens a second, 2,000 tokens of thinking take 40 s, on every step. Turn thinking off to perform and conduct, where each step is small; keep a little to compose, and more only to plan a whole song.
+
+A local model also pays for the tool descriptions on every turn it doesn't cache. A lean session helps: `omm8 serve --tools perform,conduct` serves only those roles' tools, and `omm8 prompt perform conduct` gives the agent a system prompt made from their skills ([cli.md](cli.md#roles-lean-prompts-and-tool-sets)).
+
 ## Splitting the work
 
-A practical setup uses two models: a strong one composes with the `m8_set_*` tools between songs or sections, and a fast one performs during the song with `m8_state` and the MIDI tools.
+A practical setup uses two models: a strong one composes (the `compose` and `autopilot` roles, every tool) between songs or sections, and a fast one, thinking off, performs during the song (the `perform` and `conduct` roles, with their lean tool set).
 
 ## How to compare models
 
