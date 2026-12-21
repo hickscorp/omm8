@@ -53,6 +53,8 @@ Several tracks share one phrase; each track's chain transposes it (chain rows ho
 
 A track with no notes shapes the form over minutes:
 
+`m8_conductor` writes one from a timeline of bars or times: the groove, `GRV`, and the phrases below.
+
 - A groove of one long step (`m8_groove` with `["60"]`: 96 ticks, one bar a step at the default tempo) set with `GRV` on that track only: a 16-step phrase then lasts 16 bars, while the other tracks keep their groove.
 - Phrases on it start and stop aux tables (`TBX`), set the main volume (`VMV`), and move on with `SNG` (song hop, phrases only) or end with `HOPFF` (stop the track).
 - `TSP XX` in a table or phrase transposes the whole song by XX semitones (80-FF are negative: `TSPF4` is an octave down), and `TSP00` puts it back; the project's TRANSPOSE doesn't show it (seen on the M8). New notes take it. `TSPFA RNL06 CHAC0` moves the key often, by a random interval, and it works from a table on the conductor track, which plays no note. Why 20 s of `GEN_FLUTEALCHEMY`'s audio showed no move of the chord is not known.
