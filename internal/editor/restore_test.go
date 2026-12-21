@@ -262,3 +262,48 @@ func TestRestoreProjectItem(t *testing.T) {
 		t.Fatalf("the project's cursor is on %+v (%s), want %+v (LOAD)", at, cursorValue(ed.View()), item)
 	}
 }
+
+// A player on the project view, cursor on LOAD, gets it back after a song
+// read with its chains' lengths and a chain read, from a session that has
+// seen nothing yet: Restore went back only to the main row (dev-open-2).
+func TestRestoreProjectAfterReads(t *testing.T) {
+	r := tableRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Song[2][7], m.Chains[0xFD][0].Phrase = 0xFD, 1 })
+	ed := r.editor()
+	if _, err := ed.gotoProjectItem("PROJECT", "LOAD"); err != nil {
+		r.fail(t, ed, err)
+	}
+	item, ok := ed.cursorPlace()
+	if !ok {
+		t.Fatal("no cursor on the project view")
+	}
+	for name, read := range map[string]func(*Editor) error{
+		"song": func(ed *Editor) error {
+			if _, err := ed.ReadSong(0, 0x10); err != nil {
+				return err
+			}
+			_, err := ed.ReadGrid("chain", 0xFD)
+			return err
+		},
+		"chain": func(ed *Editor) error { _, err := ed.ReadGrid("chain", 0); return err },
+	} {
+		ed := New(r.ctx, r.conn, nil, nil) // a new session
+		p := ed.Where()
+		if p.Kind != "project" {
+			t.Fatalf("set up on %+v", p)
+		}
+		if err := read(ed); err != nil {
+			r.fail(t, ed, err)
+		}
+		if err := ed.Restore(p); err != nil {
+			t.Errorf("%s: Restore: %v", name, err)
+		}
+		ed = r.editor()
+		if v := ed.View(); v.Kind != "project" {
+			t.Fatalf("%s: Restore left the M8 on %s, want the project view", name, v.Summary())
+		}
+		if at, ok := ed.cursorPlace(); !ok || at != item {
+			t.Fatalf("%s: the project's cursor is on %+v (%s), want %+v (LOAD)", name, at, cursorValue(ed.View()), item)
+		}
+	}
+}
