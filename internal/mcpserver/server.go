@@ -404,7 +404,7 @@ func (s *Server) ServePTY(ctx context.Context, link string, logf func(string, ..
 	for ctx.Err() == nil {
 		conn, err := s.Connect(ctx)
 		if err == nil {
-			err = (&bridge.Bridge{Conn: conn, Model: s.model, Logf: logf}).Run(ctx, pty)
+			err = (&bridge.Bridge{Conn: conn, Model: s.model, Logf: logf, Redraw: s.redrawForM8c}).Run(ctx, pty)
 		}
 		if err != nil && ctx.Err() == nil {
 			logf("omm8: pty: %v", err)
@@ -415,6 +415,17 @@ func (s *Server) ServePTY(ctx context.Context, link string, logf func(string, ..
 		}
 	}
 	return nil
+}
+
+// redrawForM8c redraws the screen for m8c (the bridge) as an action of
+// omm8's, in its turn: no tool reads the blank screen the redraw starts
+// with, and what it draws is not taken for the player's moves.
+func (s *Server) redrawForM8c(ctx context.Context) error {
+	return s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
+		end := c.BeginAction()
+		defer end()
+		return c.Redraw(ctx)
+	})
 }
 
 // MCP returns the MCP server agents connect to: every tool, or those

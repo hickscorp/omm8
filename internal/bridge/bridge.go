@@ -29,6 +29,11 @@ type Bridge struct {
 	Model *model.Model // may be nil
 	// Logf reports what happens; may be nil.
 	Logf func(format string, a ...any)
+	// Redraw redraws the screen for the other side in omm8's turn (the
+	// server's), so nothing reads the screen while the redraw blanks it.
+	// nil: Conn.RedrawWhenIdle, which waits for omm8's action under way
+	// but takes no turn.
+	Redraw func(ctx context.Context) error
 
 	// pressed is set while the other side holds buttons. Atomic: when the
 	// port has no read deadlines, Run lets go while serve may still run.
@@ -362,7 +367,15 @@ const redrawWait = 30 * time.Second
 // buttons meanwhile.
 func (b *Bridge) redraw(ctx context.Context) {
 	go func() {
-		if err := b.Conn.RedrawWhenIdle(ctx, redrawWait); err != nil && ctx.Err() == nil {
+		var err error
+		if b.Redraw != nil {
+			ctx, cancel := context.WithTimeout(ctx, redrawWait)
+			defer cancel()
+			err = b.Redraw(ctx)
+		} else {
+			err = b.Conn.RedrawWhenIdle(ctx, redrawWait)
+		}
+		if err != nil && ctx.Err() == nil {
 			b.logf("bridge: redraw for the other side: %v", err)
 		}
 	}()

@@ -312,8 +312,9 @@ func TestNoM8c(t *testing.T) {
 
 	run, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
-	go func() { done <- (&Bridge{Conn: conn}).Run(run, pty) }()
-	for range 200 { // far more than the PTY holds
+	var log syncLog
+	go func() { done <- (&Bridge{Conn: conn, Logf: log.logf}).Run(run, pty) }()
+	for !strings.Contains(log.String(), "dropping") { // until the PTY is full
 		if err := conn.Redraw(ctx); err != nil {
 			t.Fatal(err)
 		}

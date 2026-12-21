@@ -621,13 +621,23 @@ func (c *Conn) askRedraw(ctx context.Context) (bool, error) {
 	return c.waitFor(ctx, c.Profile().Hardware.Waits.Handshake.Clear, func() bool { return c.screen.Clears != clears })
 }
 
-// Redraw asks for a full redraw, and handshakes again if none comes.
+// Redraw asks for a full redraw, and handshakes again if none comes. It
+// returns once the screen is drawn again: the M8 clears it about 0.1 s
+// before the first character, and a blank screen reads as no view.
 func (c *Conn) Redraw(ctx context.Context) error {
 	ok, err := c.askRedraw(ctx)
-	if err != nil || ok {
+	if err != nil {
 		return err
 	}
-	return c.Handshake(ctx)
+	if !ok {
+		return c.Handshake(ctx)
+	}
+	hw := c.Profile().Hardware.Waits.Handshake
+	if _, err := c.waitFor(ctx, hw.Drawn, func() bool { return c.screen.CharCount() >= hw.DrawnChars }); err != nil {
+		return err
+	}
+	_, err = c.WaitSettled(ctx, hw.Settle.Quiet, hw.Settle.Limit)
+	return err
 }
 
 // Info is the M8's SystemInfo, waiting up to timeout for it.

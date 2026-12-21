@@ -3,6 +3,7 @@ package device
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,5 +71,43 @@ func TestReleaseAllStopsKeyjazz(t *testing.T) {
 	c.Close()
 	if n := s.count(off); n != 3 {
 		t.Fatalf("%d note offs, want 3: Close left the note on", n)
+	}
+}
+
+// slowM8 is a fake M8 that draws, after R's clear, as the M8 does: the
+// first character about 0.1 s later.
+type slowM8 struct{ *fakeM8 }
+
+func (s slowM8) Write(b []byte) (int, error) {
+	if !bytes.Equal(b, wire.Reset) {
+		return s.fakeM8.Write(b)
+	}
+	ps := screenPackets()
+	s.out <- slip(ps[0])
+	go func() {
+		time.Sleep(95 * time.Millisecond)
+		s.out <- slip(ps[1:]...)
+	}()
+	return len(b), nil
+}
+
+// Redraw returns once the screen is drawn again, not at its clear: a blank
+// screen read meanwhile is no view.
+func TestRedrawWaitsForTheScreen(t *testing.T) {
+	c, err := New(slowM8{newFake()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Redraw(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.Render(), "SONG") {
+		t.Fatalf("Redraw returned before the screen was drawn:\n%s", c.Render())
 	}
 }
