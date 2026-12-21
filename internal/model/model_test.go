@@ -484,3 +484,19 @@ func TestBlankScreenKeepsCells(t *testing.T) {
 		t.Fatal("an unknown view left the song fresh")
 	}
 }
+
+// A new connection's "unknown" activity, dated in the past, doesn't hide
+// a press the player made since.
+func TestPlayerActiveAtOnlyMovesForward(t *testing.T) {
+	m := newModel()
+	m.PlayerPressed("pressed DOWN")
+	pressed, _ := m.UserActive()
+	m.PlayerActiveAt("unknown: omm8 just connected", pressed.Add(-3*time.Second))
+	if at, what := m.UserActive(); !at.Equal(pressed) || what != "pressed DOWN" {
+		t.Fatalf("the press was replaced: %v %q", at, what)
+	}
+	m.PlayerActiveAt("later", pressed.Add(time.Second))
+	if _, what := m.UserActive(); what != "later" {
+		t.Fatalf("a later activity was not kept: %q", what)
+	}
+}

@@ -768,11 +768,14 @@ func (m *Model) PlayerPressed(what string) {
 
 // PlayerActiveAt records the player as active at a given time: a new
 // connection, which knows nothing of what the player did, dates its
-// "unknown" a little in the past (turns.ConnectWatch).
+// "unknown" a little in the past (turns.ConnectWatch). It only moves the
+// player's last activity forward: a press seen since is newer, and stays.
 func (m *Model) PlayerActiveAt(what string, at time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.userActive, m.userWhat = at, what
+	if at.After(m.userActive) {
+		m.userActive, m.userWhat = at, what
+	}
 }
 
 // UI returns where the M8 is.
