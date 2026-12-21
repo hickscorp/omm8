@@ -24,12 +24,12 @@ A change that agents, players or scripts would notice adds a line under _Unrelea
 
 ## Releasing
 
-1. Check: `make build lint test race`, and `make device` with the M8 connected.
+1. Check: `make build lint test race md-check`, and `make device` with the M8 connected.
 2. In [CHANGELOG.md](../CHANGELOG.md), move what is under _Unreleased_ to a new heading with the version and the date.
 3. Commit and tag: `git tag -a v0.2.0 -m "omm8 0.2.0"`, then `make build`. `omm8 version` now says `omm8 0.2.0`.
 4. Push the commit and the tag: `git push origin main v0.2.0`. Name the tag: `--follow-tags` skips lightweight tags.
 
-CI ([`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)) does the rest. On every push it runs `make lint test race dist` and keeps the binaries as the run's artifacts. On a `v*` tag it also checks that they report the tag's version, then publishes a release titled `omm8 0.2.0` with `omm8-linux-amd64`, `omm8-linux-arm64`, `SHA256SUMS` and `THIRD_PARTY_LICENSES`, and that version's section of the changelog as its notes. `THIRD_PARTY_LICENSES` holds the license files of the code linked into the binaries (Go's and each module's): their BSD, MIT and Apache licenses ask for them with every binary copy, so a release never goes without it. `make dist` writes it from `go list -deps`, and stops when a linked module has no license file. The release fails if the changelog has no section for it. A tag with a pre-release version (`v1.0.0-rc.1`) makes a pre-release. Then it publishes the same release on GitHub ([below](#the-github-mirror)).
+CI ([`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)) does the rest. On every push it runs `make lint test race dist`, and `make md-check` once its Node is 22.18 or later, and keeps the binaries as the run's artifacts. On a `v*` tag it also checks that they report the tag's version, then publishes a release titled `omm8 0.2.0` with `omm8-linux-amd64`, `omm8-linux-arm64`, `SHA256SUMS` and `THIRD_PARTY_LICENSES`, and that version's section of the changelog as its notes. `THIRD_PARTY_LICENSES` holds the license files of the code linked into the binaries (Go's and each module's): their BSD, MIT and Apache licenses ask for them with every binary copy, so a release never goes without it. `make dist` writes it from `go list -deps`, and stops when a linked module has no license file. The release fails if the changelog has no section for it. A tag with a pre-release version (`v1.0.0-rc.1`) makes a pre-release. Then it publishes the same release on GitHub ([below](#the-github-mirror)).
 
 CI runs in `golang` images, whose Go must match `.tool-versions`: a job step checks that they agree. To bump Go, change `.tool-versions`, `go.mod` and the image in `ci.yml` together.
 
