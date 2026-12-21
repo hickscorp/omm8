@@ -84,3 +84,20 @@ func TestSongMapRepeats(t *testing.T) {
 		t.Errorf("random %q", got.Random)
 	}
 }
+
+// An instrument's table plays at the instrument's TBL.TIC, when omm8 has
+// seen it.
+func TestSongMapInstrumentTIC(t *testing.T) {
+	in := SongIn{
+		Song:        map[int]map[int]string{0: {1: "00"}},
+		Chains:      map[int]Grid{0: {"0": {"phrase": "00"}}},
+		Phrases:     map[int]Grid{0: {"0": {"note": "C-4", "instrument": "01"}}},
+		Tables:      map[int]Grid{1: {"0": {"fx1": "PVB00", "fx2": "RNL25", "fx3": "CHA80"}}},
+		Instruments: map[int]bool{1: true},
+		TICs:        map[int]string{1: "02"},
+	}
+	got := in.Map(rules)
+	if len(got.Instruments) != 1 || !strings.HasPrefix(got.Instruments[0].Does.Speed, "its instrument's TBL.TIC 02") {
+		t.Errorf("instruments %+v", got.Instruments)
+	}
+}
