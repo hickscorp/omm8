@@ -67,8 +67,8 @@ Any chord with EDIT (counting EDIT held from an earlier call) is refused
 on PROJECT > NEW/LOAD/SAVE/USB-DRIVE/SETTINGS/CLEAR UNUSED/RENDER/BUNDLE,
 on a confirmation prompt (except a lone EDIT on its cancel button), and
 on views omm8 doesn't know, such as file browsers and system settings.
-edit+option, and a lone EDIT repeated ('edit*2'), are allowed on song,
-chain, phrase and table views only (and edit+option on a name, where it
+edit+option, and a lone EDIT repeated ('edit*2'), are allowed on the song
+(and live), chain, phrase, table and groove views only (and edit+option on a name, where it
 deletes a character: shorten a name from its end). A chord refused in a picker keeps
 EDIT held, so the picker stays open. Set allow_dangerous only when the
 user explicitly asked for that action.`,

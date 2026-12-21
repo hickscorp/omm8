@@ -87,8 +87,8 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 	// On a name, edit+option deletes the character under the cursor.
 	onName := v.CursorColumn != nil && slices.Contains(lay.TextParams, *v.CursorColumn)
 	if b&wire.Option != 0 && !grid && !(onName && b == wire.Edit|wire.Option) {
-		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it deletes a value on song, chain, phrase "+
-			"and table views only", b, v.Kind)}
+		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it deletes a value on the song, live, chain, phrase, "+
+			"table and groove views only", b, v.Kind)}
 	}
 	if b == wire.Edit && count > 1 && !grid {
 		return &Error{Reason: fmt.Sprintf("refusing %s*%d on the %s view: press it once, then read the screen",
