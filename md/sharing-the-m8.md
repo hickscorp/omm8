@@ -61,10 +61,10 @@ For a value stepped with `edit+arrows`, the expected result follows from `before
 
 ## MIDI: changes without the cursor
 
-USB MIDI reaches the M8 without touching the cursor or the view, so it works while the user edits:
+USB MIDI reaches the M8 without touching the cursor or the view, so it works while the user edits. Only setting it up takes a turn, like a write: mapping a CC (`m8_midi_map`), reading the mappings (`m8_midi_mappings`), and entering live mode for a first cue.
 
 - **CC** mapped to a parameter sets it absolutely (`m8_midi_map` once, then `m8_midi_cc`, with sweeps in the background).
-- **Song row cues** in live mode (`m8_midi_cue`).
+- **Song row cues** in live mode (`m8_midi_cue`). Outside live mode, `m8_midi_cue` first enters it: the song view, where the cursor stays.
 - **Track MIDI input** (`m8_midi_note`).
 
 Writes through the cursor are for building material. MIDI is for performing.

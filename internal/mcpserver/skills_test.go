@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -159,6 +160,32 @@ func TestLeanInstructions(t *testing.T) {
 		for _, section := range strings.Split(text, "\n\n")[1:] {
 			if !strings.Contains(section, "\n- ") {
 				t.Errorf("%v: a heading without its bullets: %q", roles, section)
+			}
+		}
+	}
+}
+
+// Mapping, reading the mappings and a cue outside live mode take a turn
+// and can leave the cursor elsewhere: no text agents or players read may
+// promise that every MIDI tool leaves it alone.
+func TestNoCursorPromiseForAllMIDI(t *testing.T) {
+	t.Parallel()
+	perform, err := skills.File("m8-perform", "SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{"Instructions": Instructions, "m8-perform": string(perform)}
+	for _, f := range []string{"../../README.md", "../../md/mcp-tools.md"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[f] = string(b)
+	}
+	for name, text := range texts {
+		for _, claim := range []string{"MIDI never moves the cursor", "without ever moving the cursor", "all without touching the cursor", "MIDI, never touches the cursor"} {
+			if strings.Contains(text, claim) {
+				t.Errorf("%s says %q", name, claim)
 			}
 		}
 	}

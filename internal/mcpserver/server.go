@@ -112,10 +112,12 @@ Sharing the M8 (one cursor)
 - When the user says they aren't using the M8: m8_claim(true). Writes then
   neither wait nor put the cursor back, until the user's next press (an
   answer says so). m8_claim(false) when they want it back.
-- MIDI never moves the cursor, so use it for live changes while the user
-  edits: m8_midi_map once (a write), then m8_midi_cc to set or sweep the
-  parameter; m8_midi_note plays a track's instrument.
-- m8_midi_cue starts a song row in live mode.
+- CC moves and notes never move the cursor, so use them for live changes
+  while the user edits: m8_midi_map once (a write: it takes a turn), then
+  m8_midi_cc to set or sweep the parameter; m8_midi_note plays a track's
+  instrument.
+- m8_midi_cue starts a song row in live mode. Outside live mode it first
+  enters it: a turn, which leaves the cursor in the song view.
 
 Several calls at once
 - m8_batch runs a list of tool calls in one call, with no wait between

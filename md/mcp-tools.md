@@ -63,7 +63,9 @@ A write that changes song cells (`m8_set_song`, `m8_write_phrase`, `m8_song_rows
 
 Writes wait for the user to leave the buttons alone. `force` (on the writes, `m8_read`, `m8_goto`, `m8_play`, `m8_stop`, `m8_midi_map`, and `m8_listen` with `start_playback`) skips that wait: only for a change the user asked for right now.
 
-## Perform (MIDI, never touches the cursor)
+## Perform (MIDI)
+
+CC moves, notes and cues in live mode never touch the cursor, so the agent can perform while the user edits. `m8_midi_map` and `m8_midi_mappings` go to the views they need, and `m8_midi_cue` outside live mode enters it (the song view): these take turns with the user like a write, and answer `BUSY` while the user is using the M8.
 
 | Tool               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
