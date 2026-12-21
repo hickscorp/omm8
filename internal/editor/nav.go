@@ -244,8 +244,9 @@ func (e *Editor) columns(kind string) []string {
 		return columnNames(lay.Table.Columns)
 	case "groove":
 		return columnNames(lay.Groove.Columns)
-	case "instrument pool":
-		return columnNames(lay.Pool.Columns)
+	}
+	if list, ok := lay.Lists[kind]; ok {
+		return columnNames(list.Columns)
 	}
 	return nil
 }
@@ -256,10 +257,8 @@ func (e *Editor) rowJump(kind string) int {
 	switch kind {
 	case "song", "live":
 		return 16
-	case "instrument pool":
-		return e.layout().PoolJump
 	}
-	return 0
+	return e.layout().Lists[kind].Jump
 }
 
 // columnNames lists the names of a grid's columns.

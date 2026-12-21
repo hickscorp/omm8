@@ -41,7 +41,7 @@ func (s *PoolSlot) poolLevel(c int) *int {
 // to keep it on screen.
 func (m *M8) poolMove(dr, dc int) {
 	m.poolRow = clamp(m.poolRow+dr, 0, m.lastOf("instrument"))
-	m.poolCol = clamp(m.poolCol+dc, 0, len(m.lay.Pool.Columns)-1)
+	m.poolCol = clamp(m.poolCol+dc, 0, len(m.lay.Lists["instrument pool"].Columns)-1)
 	rows := m.lay.GridRows
 	if m.poolRow < m.poolTop {
 		m.poolTop = m.poolRow
@@ -64,7 +64,7 @@ func (m *M8) poolAdjust(d int) {
 
 // drawPool draws the instrument pool, and returns its cursor.
 func (m *M8) drawPool(put putFunc) (curRow, curCol, curW int) {
-	cs := m.lay.Pool.Columns
+	cs := m.lay.Lists["instrument pool"].Columns
 	put(5, 4, "INST.", white, black)
 	put(5, cs[1].Col, "DRY MX DE RV EQ", white, black)
 	for i := range m.lay.GridRows {

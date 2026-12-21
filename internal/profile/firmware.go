@@ -53,11 +53,9 @@ type Layout struct {
 	// Groove is the groove view's grid: ticks per step (PPQ and SWING
 	// are worked out from them).
 	Groove Grid
-	// Pool is the instrument pool's grid: a row per instrument, labelled
-	// with its number at the song view's row column, scrolling over them
-	// all. PoolJump is how many instruments option+up/down moves there.
-	Pool     Grid
-	PoolJump int
+	// Lists are the views that list numbered rows, scrolling over them
+	// all, by kind: the instrument pool, the MIDI mappings.
+	Lists map[string]List
 	// PlayMarkerCol holds '>' on the playing row of a chain, phrase or table.
 	PlayMarkerCol int
 
@@ -131,6 +129,14 @@ type SongLayout struct {
 // Grid is a view's columns, in the order the cursor visits them.
 type Grid struct {
 	Columns []Column
+}
+
+// List is a view of numbered rows, each labelled with its number at the
+// song view's row column: its columns, how many rows option+up/down moves
+// (Jump), and the last row's number.
+type List struct {
+	Grid
+	Jump, Last int
 }
 
 // Column is a named grid column.
@@ -251,6 +257,15 @@ type Navigation struct {
 	// EQ are the buttons that open an EQ editor (EDIT on them; OPTION
 	// goes back), by the EQ's name ("MIX", "DELAY").
 	EQ map[string]EQButton
+	// Mappings is the project view's item whose EDIT opens the MIDI
+	// mappings: its row's label and the item.
+	Mappings ProjectItem
+}
+
+// ProjectItem is an item of the project view, on the row with Label, and
+// the kind of view its EDIT opens.
+type ProjectItem struct {
+	Label, Item, Kind string
 }
 
 // EQButton is where an EQ editor opens from: a view, the button's place
@@ -312,7 +327,11 @@ func (f Firmware) clone() Firmware {
 	l.Phrase.Columns = slices.Clone(l.Phrase.Columns)
 	l.Table.Columns = slices.Clone(l.Table.Columns)
 	l.Groove.Columns = slices.Clone(l.Groove.Columns)
-	l.Pool.Columns = slices.Clone(l.Pool.Columns)
+	l.Lists = maps.Clone(l.Lists)
+	for k, list := range l.Lists {
+		list.Columns = slices.Clone(list.Columns)
+		l.Lists[k] = list
+	}
 	l.EQTypes, l.EQModes = slices.Clone(l.EQTypes), slices.Clone(l.EQModes)
 	l.TextParams = slices.Clone(l.TextParams)
 	l.Project = slices.Clone(l.Project)
@@ -350,7 +369,7 @@ var firmware6 = Firmware{
 			"SONG": "song", "CHAIN": "chain", "PHRASE": "phrase", "INST.": "instrument",
 			"TABLE": "table", "GROOVE": "groove", "SCALE": "scale", "PROJECT": "project",
 			"MIXER": "mixer", "EFFECTS": "effects", "EFFECT SETTINGS": "effect settings", "EQ": "eq",
-			"INSTRUMENT POOL": "instrument pool", "INST. MODS": "inst. mods",
+			"INSTRUMENT POOL": "instrument pool", "INST. MODS": "inst. mods", "MIDI MAPPING": "midi mapping",
 			"MIX EQ": "mix eq", "MODFX EQ": "modfx eq", "DELAY EQ": "delay eq", "REVERB EQ": "reverb eq",
 		},
 		LiveTitle: "LIVE",
@@ -379,8 +398,14 @@ var firmware6 = Firmware{
 		// The instrument pool (6.6.5): the name, the level (DRY), the
 		// chorus, delay and reverb sends, and the EQ bank. The manual says
 		// option+up/down moves 8 instruments [p. 23].
-		Pool:          Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}},
-		PoolJump:      8,
+		// The MIDI mappings (6.6.5): the channel, the CC, V (the CC's
+		// value, which sets the parameter), the range's two ends and the
+		// destination ("I00:CUTOFF"), which the cursor doesn't reach.
+		// option+up/down moves 8, as in the pool.
+		Lists: map[string]List{
+			"instrument pool": {Grid: Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}}, Jump: 8, Last: 0x7F},
+			"midi mapping":    {Grid: Grid{Columns: []Column{{"CH", 4, 2}, {"CTL", 7, 3}, {"V", 11, 2}, {"MIN", 14, 2}, {"MAX", 17, 2}, {"DEST", 20, 13}}}, Jump: 8, Last: 0x7F},
+		},
 		PlayMarkerCol: 2,
 
 		ContentCols: 34,
@@ -494,6 +519,8 @@ var firmware6 = Firmware{
 		Scale: Hop{Kind: "scale", There: "shift+up", Back: "shift+down"},
 		// The view map puts the instrument pool above the modulators (M).
 		Pool: Hop{Kind: "instrument pool", There: "shift+up", Back: "shift+down"},
+		// PROJECT > MIDI > MAPPINGS; OPTION goes back.
+		Mappings: ProjectItem{Label: "MIDI", Item: "MAPPINGS", Kind: "midi mapping"},
 		// The mixer's EQ button, and the INPUT EQ of each effect block
 		// (6.6.5). An instrument's EQ is a bank number, not a button.
 		EQ: map[string]EQButton{

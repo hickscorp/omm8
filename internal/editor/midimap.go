@@ -62,7 +62,7 @@ func (e *Editor) MIDIMap(midi CCSender, instrument int, label string, cc, channe
 		return fmt.Sprintf("already mapped: %s follows CC %d", label, cc), nil
 	}
 	return "", errorf("the M8 did not confirm the mapping (message: %s), and %s does not follow CC %d; "+
-		"is CC MAP CHAN (MIDI settings) set to ALL or this channel?", quote(w.Message), label, cc)
+		"is CC MAP CHAN (PROJECT > MIDI SETTINGS) ALL or channel %d? Give its channel otherwise", quote(w.Message), label, cc, channel)
 }
 
 // followsCC tells whether the parameter under the cursor follows CC cc:

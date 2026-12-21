@@ -85,24 +85,25 @@ Every view the M8 6.6.5 showed, from shift+arrows on each view of the main
 row (2026-12-21, `GEN_FLUTEALCHEMY` loaded), and the views the manual names
 behind EDIT, against what omm8 reaches:
 
-| View                                       | How the M8 reaches it                              | omm8                                                                                                         |
-| ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Song, chain, phrase                        | the main row (shift+left/right)                    | read and write (`m8_read`, `m8_set_*`, `m8_write_phrase`, `m8_goto`)                                         |
-| Instrument 00-7F                           | the main row                                       | read and write (`m8_read`, `m8_instrument`)                                                                  |
-| Table 00-FF                                | the main row; option+arrows step the number        | read and write (`m8_read`, `m8_set_table`), 80-FF since this branch                                          |
-| Instrument modulators (`INST. MODS`)       | shift+up from the instrument or table view         | read and write (`m8_read` instrument `mods`, `m8_instrument`)                                                |
-| Groove 00-FF                               | shift+up from the phrase view                      | read and write (`m8_read`, `m8_groove`)                                                                      |
-| Project                                    | shift+up from the song or chain view               | its settings (`m8_project`) and SAVE (`m8_save`)                                                             |
-| Mixer                                      | shift+down from any view of the main row           | read and write (`m8_mixer`)                                                                                  |
-| Live mode                                  | shift+left on the song view                        | entered and left by the writes and cues                                                                      |
-| Effect settings (`X`)                      | shift+down from the mixer                          | read and write (`m8_effects`)                                                                                |
-| Scale editor (`SCALE 02`)                  | shift+up from the groove view                      | read; KEY and the notes' EN written (`m8_scale`)                                                             |
-| Instrument pool                            | shift+up from the instrument modulators            | read; DRY, MX, DE and RV written (`m8_instrument_pool`)                                                      |
-| EQ editors (mixer `EQ`, effects' INPUT EQ) | EDIT on the mixer's `EQ` or an effect's INPUT EQ   | read and write (`m8_eq`)                                                                                     |
-| Instrument EQ banks                        | EDIT on the instrument's `EQ`                      | **not reached**: the bank shows in `m8_instrument_pool`, but its editor isn't opened                         |
-| MIDI settings, MIDI mappings               | EDIT on the PROJECT > MIDI rows                    | **not reached**: `m8_midi_map` makes a mapping from the instrument view, but the list of mappings isn't read |
-| Effect help (the effect picker)            | EDIT held, up or down, on an effect command        | reached: the writes pick commands with it                                                                    |
-| Theme, system settings, render, file views | EDIT on PROJECT items (dangerous ones are guarded) | **not reached on purpose**: dangerous, only by `m8_press` with `allow_dangerous`                             |
+| View                                       | How the M8 reaches it                              | omm8                                                                                 |
+| ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Song, chain, phrase                        | the main row (shift+left/right)                    | read and write (`m8_read`, `m8_set_*`, `m8_write_phrase`, `m8_goto`)                 |
+| Instrument 00-7F                           | the main row                                       | read and write (`m8_read`, `m8_instrument`)                                          |
+| Table 00-FF                                | the main row; option+arrows step the number        | read and write (`m8_read`, `m8_set_table`), 80-FF since this branch                  |
+| Instrument modulators (`INST. MODS`)       | shift+up from the instrument or table view         | read and write (`m8_read` instrument `mods`, `m8_instrument`)                        |
+| Groove 00-FF                               | shift+up from the phrase view                      | read and write (`m8_read`, `m8_groove`)                                              |
+| Project                                    | shift+up from the song or chain view               | its settings (`m8_project`) and SAVE (`m8_save`)                                     |
+| Mixer                                      | shift+down from any view of the main row           | read and write (`m8_mixer`)                                                          |
+| Live mode                                  | shift+left on the song view                        | entered and left by the writes and cues                                              |
+| Effect settings (`X`)                      | shift+down from the mixer                          | read and write (`m8_effects`)                                                        |
+| Scale editor (`SCALE 02`)                  | shift+up from the groove view                      | read; KEY and the notes' EN written (`m8_scale`)                                     |
+| Instrument pool                            | shift+up from the instrument modulators            | read; DRY, MX, DE and RV written (`m8_instrument_pool`)                              |
+| EQ editors (mixer `EQ`, effects' INPUT EQ) | EDIT on the mixer's `EQ` or an effect's INPUT EQ   | read and write (`m8_eq`)                                                             |
+| Instrument EQ banks                        | EDIT on the instrument's `EQ`                      | **not reached**: the bank shows in `m8_instrument_pool`, but its editor isn't opened |
+| MIDI mappings                              | EDIT on PROJECT > MIDI > MAPPINGS                  | read (`m8_midi_mappings`); `m8_midi_map` makes a mapping from the instrument view    |
+| MIDI settings                              | EDIT on PROJECT > MIDI > SETTINGS                  | **not reached**: SYNC OUT and CC MAP CHAN are set by hand                            |
+| Effect help (the effect picker)            | EDIT held, up or down, on an effect command        | reached: the writes pick commands with it                                            |
+| Theme, system settings, render, file views | EDIT on PROJECT items (dangerous ones are guarded) | **not reached on purpose**: dangerous, only by `m8_press` with `allow_dangerous`     |
 
 Nothing is above the project view, and nothing below the effect settings.
 None of the views out of reach is small enough to build without being asked

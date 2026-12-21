@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,19 +85,23 @@ func (s *Server) addPlayTools(ts toolset) {
 		CC         int    `json:"cc" jsonschema:"CC 0-119"`
 		Instrument string `json:"instrument" jsonschema:"Instrument number (hex)"`
 		Parameter  string `json:"parameter" jsonschema:"On-screen label, such as CUTOFF"`
+		Channel    *int   `json:"channel,omitempty" jsonschema:"1-16, default 1: the song's CC MAP CHAN (PROJECT > MIDI SETTINGS), unless it is ALL"`
 		Force      bool   `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_midi_map", `Map MIDI CC cc (0-119) to an instrument parameter by its on-screen label
 (instrument "00", parameter "CUTOFF"), so that m8_midi_cc can then move it
 without the cursor. A write: it navigates, taking turns with the user.
 - CC values 0-127 cover the parameter's 00-FF.
+- The M8 maps CCs on its CC MAP CHAN (PROJECT > MIDI SETTINGS): ALL, or
+  one channel, then given as channel; m8_midi_cc sends on the same one.
 - The mapping is saved in the song (PROJECT > MIDI MAPPINGS); the M8 keeps
   one per parameter. Mapping again is safe: an existing mapping is checked
   (the parameter moves a step and back), not changed.
-- omm8 forgets its mappings when it restarts: map again to tell it which
-  parameter a CC moves.`,
+- omm8 forgets its mappings when it restarts: m8_midi_mappings reads them
+  back.`,
 		func(ctx context.Context, in midiMapIn) (*mcp.CallToolResult, error) {
-			if bad := outOfRange("cc", in.CC, 0, 119); bad != nil {
+			channel := or(in.Channel, 1)
+			if bad := firstFailed(outOfRange("cc", in.CC, 0, 119), outOfRange("channel", channel, 1, 16)); bad != nil {
 				return bad, nil
 			}
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
@@ -104,7 +111,7 @@ without the cursor. A write: it navigates, taking turns with the user.
 					return nil, err
 				}
 				label := strings.ToUpper(strings.TrimSpace(in.Parameter))
-				msg, err := ed.MIDIMap(out, n, label, in.CC, 1)
+				msg, err := ed.MIDIMap(out, n, label, in.CC, channel)
 				if err != nil {
 					return nil, err
 				}
@@ -113,6 +120,26 @@ without the cursor. A write: it navigates, taking turns with the user.
 				s.mu.Unlock()
 				return msg, nil
 			}))
+		})
+
+	type mappingsIn struct {
+		Force bool `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_midi_mappings", `Read the song's MIDI mappings (PROJECT > MIDI > MAPPINGS), by their row
+in that list: each one's channel, CC, value (V, null until set), range
+(min and max, hex) and destination ("I00:CUTOFF": instrument 00's CUTOFF).
+Empty rows are left out. It changes nothing.
+- omm8 then knows which parameter each CC moves, as if it had mapped
+  them: m8_midi_cc reports their moves as its own.
+- Reading pages through all 128 rows takes a few seconds.`,
+		func(ctx context.Context, in mappingsIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				rows, err := ed.ReadMappings()
+				if err != nil {
+					return nil, err
+				}
+				return s.mappings(rows), nil
+			})
 		})
 
 	type midiCCIn struct {
@@ -127,7 +154,8 @@ whatever the M8 shows: safe while the user edits.
 - from_value with duration_ms (up to 5 minutes): a sweep from from_value
   to value, in the background. A new sweep on the same CC replaces it.
 - What a CC omm8 didn't map since it started changes counts as the
-  user's doing (the answer says so): map it again.`,
+  user's doing (the answer says so): m8_midi_mappings reads the song's
+  mappings and tells omm8 which parameter each CC moves.`,
 		func(ctx context.Context, in midiCCIn) (*mcp.CallToolResult, error) {
 			channel := or(in.Channel, 1)
 			bad := firstFailed(
@@ -267,7 +295,7 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS, channel int) (*mcp
 		// omm8 keeps its mappings in memory only: after a restart, a CC
 		// mapped in the song still works, but omm8 can't tell what it moves.
 		note = fmt.Sprintf("\nnote: omm8 did not map CC %d since it started, so what it changes on screen counts as the user's. "+
-			"If it is mapped, m8_midi_map it again (safe: an existing mapping is checked, not changed).", cc)
+			"If it is mapped, m8_midi_mappings tells omm8 (it reads the song's mappings), or m8_midi_map it again.", cc)
 	}
 	if !sweeping {
 		if err := out.CC(channel, cc, value); err != nil {
@@ -317,6 +345,48 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// mapping is a MIDI mapping as m8_midi_mappings answers it.
+type mapping struct {
+	Row         string `json:"row"`
+	Channel     string `json:"channel"`
+	CC          int    `json:"cc"`
+	Value       *int   `json:"value"`
+	Min         string `json:"min"`
+	Max         string `json:"max"`
+	Destination string `json:"destination"`
+}
+
+// mappings turns the mapping list's rows into answers, in order, and
+// learns which instrument parameter each CC moves. A CC's value is hex on
+// the screen; its CC and channel are decimal.
+func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
+	out := []mapping{}
+	learned := map[int]model.Key{}
+	for _, n := range slices.Sorted(maps.Keys(rows)) {
+		r := rows[n]
+		cc, err := strconv.Atoi(r["CTL"])
+		if err != nil {
+			continue // half drawn
+		}
+		mp := mapping{Row: n, Channel: r["CH"], CC: cc, Min: r["MIN"], Max: r["MAX"], Destination: r["DEST"]}
+		if v, err := strconv.ParseInt(r["V"], 16, 0); err == nil {
+			val := int(v)
+			mp.Value = &val
+		}
+		out = append(out, mp)
+		// "I00:CUTOFF": instrument 00's CUTOFF.
+		if inst, label, ok := strings.Cut(mp.Destination, ":"); ok && len(inst) == 3 && inst[0] == 'I' {
+			if num, err := strconv.ParseInt(inst[1:], 16, 0); err == nil {
+				learned[cc] = model.InstrumentKey(int(num), label)
+			}
+		}
+	}
+	s.mu.Lock()
+	maps.Copy(s.midiMaps, learned)
+	s.mu.Unlock()
+	return map[string]any{"mappings": out, "count": len(out)}
 }
 
 // midiOut is the M8's MIDI input, opened on first use. A send that fails

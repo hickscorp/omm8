@@ -27,7 +27,7 @@ func emptySlot(name string) bool {
 // phrase, so the song needs one.
 func (e *Editor) OpenPool() (view.View, error) {
 	hop := e.prof.Firmware.Nav.Pool
-	if hop.Kind == "" || len(e.layout().Pool.Columns) == 0 {
+	if _, listed := e.layout().Lists[hop.Kind]; hop.Kind == "" || !listed {
 		return e.View(), errorf("omm8 doesn't know how to reach the instrument pool on this M8")
 	}
 	if v := e.knownView(e.waits().Known); v.Kind == hop.Kind {
@@ -60,23 +60,38 @@ func (e *Editor) ReadPool() (map[string]PoolRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	last := e.prof.Firmware.Nav.Last["instrument"]
+	rows, err := e.readList(v, "NAME", func(r map[string]string) bool { return emptySlot(r["NAME"]) })
 	out := map[string]PoolRow{}
+	for n, r := range rows {
+		out[n] = r
+	}
+	return out, err
+}
+
+// readList reads the list view v shows (the instrument pool, the MIDI
+// mappings), page by page, and returns its rows by number ("03"), their
+// cells trimmed; those empty says are left out. firstCol is where the
+// cursor goes when it is on no column.
+func (e *Editor) readList(v view.View, firstCol string, empty func(map[string]string) bool) (map[string]map[string]string, error) {
+	list, ok := e.layout().Lists[v.Kind]
+	if !ok {
+		return nil, errorf("%s is not a list omm8 knows", v.Summary())
+	}
+	out := map[string]map[string]string{}
 	seen := map[int]bool{}
 	for {
 		for _, r := range v.Rows {
 			seen[r.Row] = true
-			if emptySlot(r.Cells["NAME"]) {
-				continue
-			}
-			row := PoolRow{}
+			row := map[string]string{}
 			for c, text := range r.Cells {
 				row[c] = strings.TrimSpace(text)
 			}
-			out[fmt.Sprintf("%02X", r.Row)] = row
+			if !empty(row) {
+				out[fmt.Sprintf("%02X", r.Row)] = row
+			}
 		}
-		next := -1 // the first instrument not seen yet
-		for n := 0; n <= last; n++ {
+		next := -1 // the first row not seen yet
+		for n := 0; n <= list.Last; n++ {
 			if !seen[n] {
 				next = n
 				break
@@ -87,11 +102,16 @@ func (e *Editor) ReadPool() (map[string]PoolRow, error) {
 		}
 		col := ""
 		if v.CursorColumn == nil {
-			col = "NAME"
+			col = firstCol
 		}
 		// Scrolling down keeps the cursor on the bottom row: aim at the
-		// end of the next page, so the whole page shows.
-		to := min(next+e.layout().GridRows-1, last)
+		// end of the next page, so the whole page shows. Scrolling up
+		// keeps it on the top row: aim at the row itself.
+		to := min(next+e.layout().GridRows-1, list.Last)
+		if next < v.FirstRow {
+			to = next
+		}
+		var err error
 		if _, err = e.MoveCursor(&to, col); err != nil {
 			return nil, err
 		}
@@ -99,7 +119,7 @@ func (e *Editor) ReadPool() (map[string]PoolRow, error) {
 			return nil, err
 		}
 		if !slices.ContainsFunc(v.Rows, func(r view.Row) bool { return r.Row == next }) {
-			return nil, errorf("instrument %02X did not show in the pool (%s)", next, v.Summary())
+			return nil, errorf("row %02X did not show in the %s (%s)", next, v.Kind, v.Summary())
 		}
 	}
 }

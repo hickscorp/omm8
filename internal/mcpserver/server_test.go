@@ -77,7 +77,7 @@ func TestTools(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := "m8_batch m8_claim m8_clone m8_conductor m8_docs m8_effects m8_eq m8_goto m8_groove m8_instrument m8_instrument_pool m8_keyjazz m8_listen m8_load m8_manual m8_midi_cc m8_midi_cue m8_midi_map m8_midi_note m8_mixer m8_play m8_press m8_project " +
+	want := "m8_batch m8_claim m8_clone m8_conductor m8_docs m8_effects m8_eq m8_goto m8_groove m8_instrument m8_instrument_pool m8_keyjazz m8_listen m8_load m8_manual m8_midi_cc m8_midi_cue m8_midi_map m8_midi_mappings m8_midi_note m8_mixer m8_play m8_press m8_project " +
 		"m8_read m8_redraw m8_save m8_scale m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_table_recipe m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
@@ -199,6 +199,7 @@ func TestMIDIRanges(t *testing.T) {
 		{"m8_midi_note", map[string]any{"note": 60, "channel": 17}, "channel must be 1-16"},
 		{"m8_midi_cc", map[string]any{"cc": 120, "value": 1}, "cc must be 0-119"},
 		{"m8_midi_map", map[string]any{"cc": 123, "instrument": "00", "parameter": "CUTOFF"}, "cc must be 0-119"},
+		{"m8_midi_map", map[string]any{"cc": 1, "instrument": "00", "parameter": "CUTOFF", "channel": 17}, "channel must be 1-16"},
 		{"m8_midi_note", map[string]any{"note": 60, "duration_ms": 3600000}, "duration_ms must be 0-60000"},
 		{"m8_keyjazz", map[string]any{"note": 60, "duration_ms": -5}, "duration_ms must be 0-60000"},
 		{"m8_set_phrase", map[string]any{"phrase": "01", "exact": true, "steps": nil}, "exact=true without steps would empty phrase 01"},

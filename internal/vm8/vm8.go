@@ -84,10 +84,11 @@ type M8 struct {
 	tableRow, tableCol int
 	last               map[string]int // last value inserted, by column
 
-	buttons  wire.Buttons
-	editOnly bool // EDIT is down and nothing else was pressed with it
-	tapAt    time.Time
-	tapCell  string
+	buttons    wire.Buttons
+	editOnly   bool // EDIT is down and nothing else was pressed with it
+	optionOnly bool // OPTION is down and nothing else was pressed with it
+	tapAt      time.Time
+	tapCell    string
 
 	drawn   [][]cell
 	enabled bool
@@ -154,6 +155,9 @@ type M8 struct {
 	// Pool is the instrument pool, by instrument (pool.go).
 	Pool                      [128]PoolSlot
 	poolRow, poolCol, poolTop int // the pool's cursor, and the first instrument shown
+	// Mappings are the song's MIDI mappings (mappings.go).
+	Mappings                  [128]Mapping
+	mapRow, mapCol, mapTop    int // the mappings' cursor, and the first row shown
 	scale, scaleRow, scaleCol int // the scale shown, and the cursor's row and column
 
 	// Project holds the project view's settings (project.go).
@@ -372,7 +376,12 @@ func (m *M8) setButtons(b wire.Buttons) {
 	} else if b&^wire.Edit != 0 {
 		m.editOnly = false
 	}
-	if m.eqKey(b, down) {
+	if b == wire.Option && was == 0 {
+		m.optionOnly = true
+	} else if b&^wire.Option != 0 {
+		m.optionOnly = false
+	}
+	if m.eqKey(b, down) || m.mappingsKey(b, was) {
 		return
 	}
 	if m.fileKey(down, was == wire.Edit && b == 0 && m.editOnly) {
@@ -380,7 +389,7 @@ func (m *M8) setButtons(b wire.Buttons) {
 		return
 	}
 	if was == wire.Edit && b == 0 && m.editOnly {
-		if !m.saveTap() && !m.loadTap() {
+		if !m.saveTap() && !m.loadTap() && !m.mappingsTap() {
 			m.editTap()
 		}
 		return
@@ -409,7 +418,11 @@ func (m *M8) setButtons(b wire.Buttons) {
 		}
 		if m.kind == "instrument pool" && dir&(wire.Up|wire.Down) != 0 {
 			dr, _ := step(dir)
-			m.poolMove(dr*m.lay.PoolJump, 0)
+			m.poolMove(dr*m.lay.Lists["instrument pool"].Jump, 0)
+		}
+		if m.kind == "midi mapping" && dir&(wire.Up|wire.Down) != 0 {
+			dr, _ := step(dir)
+			m.mapMove(dr*m.lay.Lists["midi mapping"].Jump, 0)
 		}
 		if m.kind == "groove" {
 			dr, dc := step(dir)
@@ -499,6 +512,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.scaleMove(dr, dc)
 	case "instrument pool":
 		m.poolMove(dr, dc)
+	case "midi mapping":
+		m.mapMove(dr, dc)
 	case "mix eq", "modfx eq", "delay eq", "reverb eq":
 		m.eqMove(dr, dc)
 	case "project":
@@ -880,6 +895,9 @@ func (m *M8) screen() [][]cell {
 	case "instrument pool":
 		title = "INSTRUMENT POOL"
 		curRow, curCol, curW = m.drawPool(put)
+	case "midi mapping":
+		title = "MIDI MAPPING"
+		curRow, curCol, curW = m.drawMappings(put)
 	case "table":
 		title = fmt.Sprintf("TABLE %02X", m.table)
 		curRow, curCol, curW = m.drawTable(put)
@@ -888,8 +906,10 @@ func (m *M8) screen() [][]cell {
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
-	m.drawTrackDisplay(put)
-	if !isEQ(kind) { // the EQ editors have no view map
+	if kind != "midi mapping" { // the mappings fill the screen
+		m.drawTrackDisplay(put)
+	}
+	if !isEQ(kind) && kind != "midi mapping" { // the EQ editors and the mappings have no view map
 		m.drawViewMap(g, put)
 	}
 	return g

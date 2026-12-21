@@ -115,7 +115,6 @@ Features the jams asked for:
 
 - **Confirm a TYPE change** on the user's edited instrument. The M8 asks `LOSE CHANGES TO INSTRUMENT?`; omm8 answers OK only for an instrument it set up itself (`model.SetUp`), CANCEL otherwise. `m8_instrument` could confirm it with `allow_dangerous`, for a change the user asked for.
 - **Type instrument names.** `m8_project` types the project's NAME with the character picker (`setName`); `m8_instrument` still refuses an instrument's NAME (`TextParams` in the profile).
-- **Read the MIDI mappings back** from PROJECT > MIDI MAPPINGS when omm8 connects, so it knows the song's mappings after a restart without mapping again. Record that screen first: its layout is not known.
 - **Unattended jams** ran as shell scripts calling the bridge's `/call` ([tools/dev/m8call.sh](../tools/dev/m8call.sh)). `m8_batch` now runs a timed series of tool calls in the background; `m8-autopilot` ([skills/](../skills/)) uses it for moves between writes; a skill of repeatable live moves (sweeps, melody variations put back afterwards) is still to write.
 - **Composite tools** that do the clicking around in one call, as `m8_save` and `m8_load` do with the file browsers, spare agents a batch of checked presses. Which other screens need one is still to see.
 

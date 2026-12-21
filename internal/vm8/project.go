@@ -11,8 +11,9 @@ import (
 // from the song view. TEMPO is two decimal cells (the beats per minute and
 // their hundredths) and a tap button; edit+left/right steps by 1,
 // edit+up/down by 10. TRANSPOSE, GROOVE, SCALE and LIVE QUANTIZ are hex
-// numbers, with a name after the last three. The rows below (MIDI, NAME,
-// PROJECT LOAD SAVE NEW...) are left out.
+// numbers, with a name after the last three. Of the rows below, MIDI
+// (SETTINGS opens nothing here, MAPPINGS the mappings), NAME and PROJECT
+// LOAD SAVE NEW are drawn; the others are left out.
 
 // Project holds the project's settings.
 type Project struct {
@@ -27,12 +28,13 @@ type Project struct {
 // projectCells are the cursor's stops, by row.
 var projectCells = [][]string{
 	{"tempo", "tempo_fraction", "tap"}, {"transpose"}, {"groove"}, {"scale"}, {"quantize"},
+	{"midi_settings", "midi_mappings"},
 	{"name", "name", "name", "name", "name", "name", "name", "name", "name", "name", "name", "name"},
 	{"load", "save", "new"},
 }
 
 // projectRows are the screen rows of projectCells.
-var projectRows = []int{5, 6, 7, 8, 9, 13, 14}
+var projectRows = []int{5, 6, 7, 8, 9, 11, 13, 14}
 
 // songName is the project's name as a file name.
 func (m *M8) songName() string {
@@ -56,7 +58,7 @@ func (m *M8) saveTap() bool {
 }
 
 // nameRow is the NAME row in projectCells.
-const nameRow = 5
+const nameRow = 6
 
 // onName tells whether the cursor is on a character of the project's name.
 func (m *M8) onName() bool { return m.kind == "project" && m.projRow == nameRow }
@@ -197,6 +199,7 @@ func (m *M8) projectLines() []projectLine {
 		{"GROOVE", []string{fmt.Sprintf("%02X", p.Groove)}, groove},
 		{"SCALE", []string{fmt.Sprintf("%02X", p.Scale)}, scale},
 		{"LIVE QUANTIZ", []string{fmt.Sprintf("%02X", p.Quantize)}, quantize},
+		{"MIDI", []string{"SETTINGS", " MAPPINGS"}, ""},
 		{"NAME", strings.Split(string(name), ""), ""},
 		{"PROJECT", []string{"LOAD", " SAVE", " NEW"}, ""},
 	}
