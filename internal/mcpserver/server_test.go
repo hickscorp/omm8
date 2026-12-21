@@ -17,6 +17,7 @@ import (
 	"omm8/internal/model"
 	"omm8/internal/profile"
 	"omm8/internal/vm8"
+	"omm8/internal/wire"
 )
 
 // client connects an MCP client to a server on a virtual M8.
@@ -497,5 +498,24 @@ func TestClaimTool(t *testing.T) {
 	call(t, cs, "m8_claim", map[string]any{"claimed": false})
 	if out := call(t, cs, "m8_state", map[string]any{}); !strings.Contains(out, `"claimed": false`) {
 		t.Fatalf("state after giving it back: %s", out)
+	}
+}
+
+// A deep clone whose EDIT the M8 drops comes out shallow: m8_clone clones
+// the phrases it shares with the original, so writing them leaves the
+// original alone.
+func TestShallowDeepClone(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Chains[0][1].Phrase, m.Phrases[0][0].Note = 0, 0, 0, 48
+		m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Edit: 1}
+	})
+	out := call(t, cs, "m8_clone", map[string]any{"song_row": "00", "track": 1, "deep": true})
+	c := m8.Song[0][0]
+	p := m8.Chains[c][0].Phrase
+	if !strings.HasPrefix(out, "ok") || c == 0 || p <= 0 || m8.Chains[c][1].Phrase != p || m8.Phrases[p][0].Note != 48 ||
+		m8.Chains[0][0].Phrase != 0 || !strings.Contains(out, `"phrases_cloned_again"`) {
+		t.Fatalf("deep clone: %s\nchain %X %+v", out, c, m8.Chains[c][:2])
 	}
 }

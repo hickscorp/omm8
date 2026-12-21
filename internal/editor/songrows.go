@@ -87,6 +87,19 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	if _, err := e.MoveCursor(&row, fmt.Sprintf("track%d", t0)); err != nil {
 		return e.View(), err
 	}
+	// The paste lands wherever the cursor is: check it is still on row at,
+	// as any edit does, after the screen settles.
+	doing := fmt.Sprintf("pasting rows at song row %02X track %d", at, t0)
+	if _, err := e.conn.WaitContentQuiet(e.ctx, e.waits().EditCell.Quiet, e.waits().EditCell.Limit); err != nil {
+		return e.View(), err
+	}
+	v := e.View()
+	if err := e.checkPlace(v, doing); err != nil {
+		return v, err
+	}
+	if v.Kind != "song" || v.CursorRow == nil || *v.CursorRow != at || v.CursorColumn == nil || *v.CursorColumn != fmt.Sprintf("track%d", t0) {
+		return v, errorf("the cursor is on %s, not song row %02X track %d, before %s: nothing was pasted", v.Summary(), at, t0, doing)
+	}
 	if v, err := e.Press("shift+edit"); err != nil {
 		return v, err
 	}

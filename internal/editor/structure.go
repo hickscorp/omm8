@@ -654,3 +654,50 @@ func (e *Editor) Clone(deep bool) (view.View, int, error) {
 	e.receiptFor(key, before).After = after
 	return w, now, nil
 }
+
+// DeepenClone makes chain clone's phrases its own, clone being a deep
+// clone of the chain orig, read before the clone (once cloned, it may be in
+// no song cell to open it from). A deep clone whose second EDIT the M8
+// dropped is shallow: clone then shares orig's phrases, and a write to
+// them would change orig too. Each phrase clone shares is cloned once,
+// and the copy put on every row that held it, as the M8's deep clone
+// does. It returns the phrases it cloned, by the number they had.
+func (e *Editor) DeepenClone(orig Grid, clone int) (map[string]string, error) {
+	c, err := e.ReadGrid("chain", clone)
+	if err != nil {
+		return nil, err
+	}
+	origs := map[string]bool{}
+	for _, cells := range orig.Rows {
+		if p := cells["phrase"]; p != "" {
+			origs[p] = true
+		}
+	}
+	copies := map[string]string{}
+	later := map[int]ChainRow{} // rows of a phrase already cloned
+	for r := range e.layout().GridRows {
+		p := c.Rows[fmt.Sprintf("%X", r)]["phrase"]
+		if !origs[p] {
+			continue
+		}
+		if n, ok := copies[p]; ok {
+			later[r] = ChainRow{Phrase: &n}
+			continue
+		}
+		row := r
+		if _, err := e.MoveCursor(&row, "phrase"); err != nil {
+			return copies, err
+		}
+		_, n, err := e.Clone(false)
+		if err != nil {
+			return copies, err
+		}
+		copies[p] = fmt.Sprintf("%02X", n)
+	}
+	if len(later) > 0 {
+		if _, err := e.SetChain(clone, later, false, false); err != nil {
+			return copies, err
+		}
+	}
+	return copies, nil
+}

@@ -422,6 +422,15 @@ its place. Answers the new number.
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row, track := must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track))
 				if in.ChainRow == nil {
+					// A deep clone checks the copy's phrases against the
+					// original's afterwards: read them first.
+					var orig editor.Grid
+					if in.Deep {
+						var err error
+						if orig, err = ed.ReadGridAt(row, track, nil); err != nil {
+							return nil, err
+						}
+					}
 					v, err := ed.OpenSongCell(row, track, false)
 					if err != nil {
 						return nil, err
@@ -433,7 +442,19 @@ its place. Answers the new number.
 					if err != nil {
 						return nil, err
 					}
-					return map[string]string{"chain": fmt.Sprintf("%02X", n)}, nil
+					out := map[string]any{"chain": fmt.Sprintf("%02X", n)}
+					if in.Deep {
+						// A dropped second EDIT makes the clone shallow.
+						copies, err := ed.DeepenClone(orig, n)
+						if len(copies) > 0 {
+							out["phrases_cloned_again"] = copies
+						}
+						if err != nil {
+							return out, fmt.Errorf("checking that chain %02X's phrases are its own, not chain %s's (a dropped press makes a deep clone shallow), failed: %w",
+								n, orig.Number, err)
+						}
+					}
+					return out, nil
 				}
 				if in.Deep {
 					return nil, fmt.Errorf("deep clones a chain: leave out chain_row")
