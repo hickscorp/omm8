@@ -373,6 +373,8 @@ func cellKey(v view.View) (model.Key, bool) {
 		return model.MixerKey(col), true
 	case model.Effects:
 		return model.EffectsKey(col), true
+	case model.Pool:
+		return model.PoolKey(*v.CursorRow, col), true
 	case model.Scale:
 		if v.Number != nil {
 			return model.ScaleKey(*v.Number, col), true

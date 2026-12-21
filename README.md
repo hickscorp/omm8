@@ -249,6 +249,8 @@ unless told to.
   (`MOD1`, `MOD1 DEST`, `MOD1 AMT`...), `m8_mixer`, and `m8_effects` for
   the chorus, delay and reverb settings. `m8_scale` reads a scale and sets
   its key and notes; a scale is the M8's, shared by every song that uses it.
+  `m8_instrument_pool` lists every instrument with its level and sends,
+  and sets them.
 - **Saving**: `m8_save` saves under the project's `NAME`, or a new `name`
   it types first, into `/SONGS` or another `directory` that exists. A new
   name saves a new file; a song of that name is replaced only with

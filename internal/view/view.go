@@ -209,6 +209,10 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Table)
 	case "groove":
 		readGrid(&v, gridLines(lines, lay), cursor, lay, lay.Groove)
+	case "instrument pool":
+		if len(lay.Pool.Columns) > 0 {
+			readPool(&v, gridLines(lines, lay), cursor, lay)
+		}
 	default:
 		// A cursor on a blank (a space in a name) has no text: on a known
 		// parameter view a lone highlight is still the cursor.
@@ -354,6 +358,36 @@ func readGrid(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layou
 		v.Rows = append(v.Rows, row)
 	}
 	gridCursor(v, cursor, lay, g)
+}
+
+// readPool reads the instrument pool: a row per instrument, numbered at
+// the song view's row column, and the cursor, whose row is an instrument.
+func readPool(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layout) {
+	sl := lay.Song
+	if len(grid) == 0 {
+		return
+	}
+	n, ok := HexValue(grid[0].cell(sl.RowCol, sl.RowWidth))
+	if !ok {
+		return // half drawn
+	}
+	v.FirstRow = n
+	for i, l := range grid {
+		// A row whose number is half drawn, or not the next one, would
+		// file its cells under the wrong instrument: leave it out.
+		if n, ok := HexValue(l.cell(sl.RowCol, sl.RowWidth)); !ok || n != v.FirstRow+i {
+			continue
+		}
+		row := Row{Row: v.FirstRow + i, Cells: map[string]string{}}
+		for _, c := range lay.Pool.Columns {
+			row.Cells[c.Name] = l.cell(c.Col, c.Width)
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	gridCursor(v, cursor, lay, lay.Pool)
+	if v.CursorRow != nil {
+		*v.CursorRow += v.FirstRow
+	}
 }
 
 // readParams reads a parameter view (instrument, project, mixer...): its

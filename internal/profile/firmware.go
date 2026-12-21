@@ -53,6 +53,11 @@ type Layout struct {
 	// Groove is the groove view's grid: ticks per step (PPQ and SWING
 	// are worked out from them).
 	Groove Grid
+	// Pool is the instrument pool's grid: a row per instrument, labelled
+	// with its number at the song view's row column, scrolling over them
+	// all. PoolJump is how many instruments option+up/down moves there.
+	Pool     Grid
+	PoolJump int
 	// PlayMarkerCol holds '>' on the playing row of a chain, phrase or table.
 	PlayMarkerCol int
 
@@ -237,6 +242,8 @@ type Navigation struct {
 	Effects Hop
 	// Scale is how the scale view opens from the groove view.
 	Scale Hop
+	// Pool is how the instrument pool opens from the modulators.
+	Pool Hop
 }
 
 // Hop is a view next to another, off the main row: its kind, and the
@@ -291,6 +298,7 @@ func (f Firmware) clone() Firmware {
 	l.Phrase.Columns = slices.Clone(l.Phrase.Columns)
 	l.Table.Columns = slices.Clone(l.Table.Columns)
 	l.Groove.Columns = slices.Clone(l.Groove.Columns)
+	l.Pool.Columns = slices.Clone(l.Pool.Columns)
 	l.TextParams = slices.Clone(l.TextParams)
 	l.Project = slices.Clone(l.Project)
 	l.Placed = maps.Clone(l.Placed)
@@ -350,7 +358,12 @@ var firmware6 = Firmware{
 			{"fx2", 15, 3}, {"fx2_value", 18, 2},
 			{"fx3", 21, 3}, {"fx3_value", 24, 2},
 		}},
-		Groove:        Grid{Columns: []Column{{"ticks", 3, 2}}},
+		Groove: Grid{Columns: []Column{{"ticks", 3, 2}}},
+		// The instrument pool (6.6.5): the name, the level (DRY), the
+		// chorus, delay and reverb sends, and the EQ bank. The manual says
+		// option+up/down moves 8 instruments [p. 23].
+		Pool:          Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}},
+		PoolJump:      8,
 		PlayMarkerCol: 2,
 
 		ContentCols: 34,
@@ -453,6 +466,8 @@ var firmware6 = Firmware{
 		Effects: Hop{Kind: "effect settings", There: "shift+down", Back: "shift+up"},
 		// The view map puts the scale (S) above the groove (G).
 		Scale: Hop{Kind: "scale", There: "shift+up", Back: "shift+down"},
+		// The view map puts the instrument pool above the modulators (M).
+		Pool: Hop{Kind: "instrument pool", There: "shift+up", Back: "shift+down"},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,

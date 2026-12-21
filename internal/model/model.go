@@ -47,6 +47,7 @@ const (
 	Mixer      = "mixer"
 	Effects    = "effect settings"
 	Scale      = "scale"
+	Pool       = "instrument pool"
 	Project    = "project"
 )
 
@@ -78,6 +79,12 @@ func EffectsKey(label string) Key { return Key{Kind: Effects, Column: label} }
 // ScaleKey is a value of a scale ("C EN", "KEY").
 func ScaleKey(number int, label string) Key { return Key{Kind: Scale, Number: number, Column: label} }
 
+// PoolKey is a cell of the instrument pool: an instrument's NAME, DRY,
+// MX, DE, RV or EQ there.
+func PoolKey(instrument int, column string) Key {
+	return Key{Kind: Pool, Number: instrument, Column: column}
+}
+
 // ProjectKey is a setting of the project view ("TEMPO").
 func ProjectKey(label string) Key { return Key{Kind: Project, Column: label} }
 
@@ -106,6 +113,8 @@ func (k Key) Name() string {
 		return "effects " + k.Column
 	case Scale:
 		return fmt.Sprintf("scale %02X %s", k.Number, k.Column)
+	case Pool:
+		return fmt.Sprintf("pool %02X %s", k.Number, k.Column)
 	case Project:
 		return "project " + k.Column
 	}
@@ -116,7 +125,7 @@ func (k Key) Name() string {
 // the mixer, the project.
 func (k Key) group() Key {
 	switch k.Kind {
-	case Instrument, Mods, Mixer, Effects, Scale, Project:
+	case Instrument, Mods, Mixer, Effects, Scale, Pool, Project:
 		return Key{Kind: k.Kind, Number: k.Number}
 	case Song:
 		return k
@@ -602,6 +611,18 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		}
 	case (v.Kind == Instrument || v.Kind == Mods) && v.Number != nil:
 		m.observeInstrument(v, now)
+	case v.Kind == Pool:
+	rows:
+		for _, r := range v.Rows {
+			for c, text := range r.Cells { // a row caught half drawn is left out
+				if c != "NAME" && !poolValue.MatchString(strings.TrimSpace(text)) {
+					continue rows
+				}
+			}
+			for _, c := range slices.Sorted(maps.Keys(r.Cells)) {
+				m.put(PoolKey(r.Row, c), strings.TrimSpace(r.Cells[c]), now)
+			}
+		}
 	case (v.Kind == Mixer || v.Kind == Effects || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
 		names := m.placed[v.Kind]
 		for _, l := range names {
@@ -916,7 +937,7 @@ func (m *Model) Known() []string {
 	defer m.mu.Unlock()
 	set := map[string]bool{}
 	for k := range m.cells {
-		if k.Kind != Song && k.Kind != Mixer && k.Kind != Effects && k.Kind != Project { // not numbered
+		if k.Kind != Song && k.Kind != Mixer && k.Kind != Effects && k.Kind != Pool && k.Kind != Project { // not items
 			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
 		}
 	}
@@ -940,3 +961,7 @@ func (m *Model) Cells(kind string) map[Key]string {
 	}
 	return out
 }
+
+// poolValue is a fully drawn value of the instrument pool: hex, or "--"
+// on an empty slot.
+var poolValue = regexp.MustCompile(`^([0-9A-F]{2}|--)$`)

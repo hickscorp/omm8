@@ -144,7 +144,11 @@ type M8 struct {
 	effectsAt, effectsCol int // the effect settings' cursor: row and value (effectLines)
 
 	// Scales are the scales (scale.go).
-	Scales                    [16]Scale
+	Scales [16]Scale
+
+	// Pool is the instrument pool, by instrument (pool.go).
+	Pool                      [128]PoolSlot
+	poolRow, poolCol, poolTop int // the pool's cursor, and the first instrument shown
 	scale, scaleRow, scaleCol int // the scale shown, and the cursor's row and column
 
 	// Project holds the project view's settings (project.go).
@@ -395,6 +399,10 @@ func (m *M8) setButtons(b wire.Buttons) {
 		if m.kind == "song" && dir&(wire.Up|wire.Down) != 0 {
 			m.move(dir, 16)
 		}
+		if m.kind == "instrument pool" && dir&(wire.Up|wire.Down) != 0 {
+			dr, _ := step(dir)
+			m.poolMove(dr*m.lay.PoolJump, 0)
+		}
 		if m.kind == "groove" {
 			dr, dc := step(dir)
 			m.groove = clamp(m.groove+dc-dr*16, 0, 0xFF)
@@ -481,6 +489,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.effectsMove(dr, dc)
 	case "scale":
 		m.scaleMove(dr, dc)
+	case "instrument pool":
+		m.poolMove(dr, dc)
 	case "project":
 		m.projectMove(dir)
 	}
@@ -510,6 +520,15 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind, m.table = "table", m.inst
 	case dir == wire.Left && m.kind == "table":
 		m.kind = "instrument"
+	case dir == wire.Up && m.kind == "instrument":
+		m.kind = "inst. mods"
+	case dir == wire.Down && m.kind == "inst. mods":
+		m.kind = "instrument"
+	case dir == wire.Up && m.kind == "inst. mods":
+		m.kind, m.poolRow, m.poolCol = "instrument pool", m.inst, 0
+		m.poolMove(0, 0)
+	case dir == wire.Down && m.kind == "instrument pool":
+		m.kind = "inst. mods"
 	case dir == wire.Left && m.kind == "instrument":
 		m.kind = "phrase"
 	case dir == wire.Up && m.kind == "phrase":
@@ -554,7 +573,7 @@ func (m *M8) at() (*int, string) {
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
-	case "effect settings", "scale":
+	case "effect settings", "scale", "instrument pool", "inst. mods":
 		return nil, m.kind // effectsAdjust, scaleAdjust
 	case "groove":
 		return &m.Grooves[m.groove][m.grooveRow], "ticks"
@@ -711,6 +730,9 @@ func (m *M8) adjust(dir wire.Buttons) {
 	case "scale":
 		m.scaleAdjust(dc)
 		return
+	case "instrument pool":
+		m.poolAdjust(dc - dr*m.prof.Firmware.Edit.BigStep)
+		return
 	}
 	p, col := m.at()
 	if p == nil {
@@ -833,6 +855,12 @@ func (m *M8) screen() [][]cell {
 	case "instrument":
 		title = fmt.Sprintf("INST. %02X", m.inst)
 		curRow, curCol, curW = m.drawInstrument(put)
+	case "inst. mods":
+		title = fmt.Sprintf("INST. MODS %02X", m.inst)
+		curRow, curCol, curW = 5, 1, 0
+	case "instrument pool":
+		title = "INSTRUMENT POOL"
+		curRow, curCol, curW = m.drawPool(put)
 	case "table":
 		title = fmt.Sprintf("TABLE %02X", m.table)
 		curRow, curCol, curW = m.drawTable(put)
@@ -969,6 +997,13 @@ func (m *M8) drawViewMap(g [][]cell, put putFunc) {
 	case "groove": // above the phrase
 		put(vm.FirstRow+1, vm.FirstCol+2, "G", white, black)
 		g[vm.FirstRow+1][vm.FirstCol+2].fg = accent
+	case "inst. mods": // above the instrument
+		put(vm.FirstRow+1, vm.FirstCol+3, "M", white, black)
+		g[vm.FirstRow+1][vm.FirstCol+3].fg = accent
+	case "instrument pool": // above the modulators
+		put(vm.FirstRow+1, vm.FirstCol+3, "M", white, black)
+		put(vm.FirstRow, vm.FirstCol+3, "P", white, black)
+		g[vm.FirstRow][vm.FirstCol+3].fg = accent
 	case "scale": // above the groove
 		put(vm.FirstRow+1, vm.FirstCol+2, "G", white, black)
 		put(vm.FirstRow, vm.FirstCol+2, "S", white, black)

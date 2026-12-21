@@ -33,17 +33,18 @@ func TestPlanNudge(t *testing.T) {
 func TestRowMoves(t *testing.T) {
 	for _, c := range []struct {
 		d     int
-		jump  bool
+		jump  int
 		moves string
 	}{
-		{3, true, "down*3"},
-		{-2, false, "up*2"},
-		{35, true, "option+down*2 down*3"},
-		{-16, true, "option+up*1"},
-		{35, false, "down*35"},
+		{3, 16, "down*3"},
+		{-2, 0, "up*2"},
+		{35, 16, "option+down*2 down*3"},
+		{-16, 16, "option+up*1"},
+		{35, 0, "down*35"},
+		{-19, 8, "option+up*2 up*3"},
 	} {
 		if got := strings.Join(rowMoves(c.d, c.jump), " "); got != c.moves {
-			t.Errorf("rowMoves(%d, %v) = %q, want %q", c.d, c.jump, got, c.moves)
+			t.Errorf("rowMoves(%d, %d) = %q, want %q", c.d, c.jump, got, c.moves)
 		}
 	}
 }

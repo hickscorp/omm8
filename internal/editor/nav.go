@@ -244,8 +244,22 @@ func (e *Editor) columns(kind string) []string {
 		return columnNames(lay.Table.Columns)
 	case "groove":
 		return columnNames(lay.Groove.Columns)
+	case "instrument pool":
+		return columnNames(lay.Pool.Columns)
 	}
 	return nil
+}
+
+// rowJump is how many rows option+up/down moves the cursor in a view of
+// kind; 0 when it doesn't.
+func (e *Editor) rowJump(kind string) int {
+	switch kind {
+	case "song", "live":
+		return 16
+	case "instrument pool":
+		return e.layout().PoolJump
+	}
+	return 0
 }
 
 // columnNames lists the names of a grid's columns.
@@ -267,12 +281,12 @@ func signedDir(d int, neg, pos string) string {
 
 // rowMoves is the chords that move the cursor d rows (negative: up). In the
 // song view OPTION+up/down jumps 16 rows, which saves presses on long trips.
-func rowMoves(d int, jump16 bool) []string {
+func rowMoves(d, jump int) []string {
 	var moves []string
-	if jump16 && abs(d) >= 16 {
-		n := abs(d) / 16
+	if jump > 0 && abs(d) >= jump {
+		n := abs(d) / jump
 		moves = append(moves, fmt.Sprintf("option+%s*%d", signedDir(d, "up", "down"), n))
-		d -= signedStep(d) * 16 * n
+		d -= signedStep(d) * jump * n
 	}
 	if d != 0 {
 		moves = append(moves, fmt.Sprintf("%s*%d", signedDir(d, "up", "down"), abs(d)))
@@ -306,7 +320,7 @@ func (e *Editor) MoveCursor(row *int, column string) (view.View, error) {
 		}
 		var moves []string
 		if row != nil {
-			moves = rowMoves(*row-*v.CursorRow, v.Kind == "song" || v.Kind == "live")
+			moves = rowMoves(*row-*v.CursorRow, e.rowJump(v.Kind))
 		}
 		if column != "" && column != *v.CursorColumn {
 			d := slices.Index(order, column) - slices.Index(order, *v.CursorColumn)

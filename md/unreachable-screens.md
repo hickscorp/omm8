@@ -97,7 +97,7 @@ behind EDIT, against what omm8 reaches:
 | Live mode                                  | shift+left on the song view                        | entered and left by the writes and cues                                                                      |
 | Effect settings (`X`)                      | shift+down from the mixer                          | read and write (`m8_effects`)                                                                                |
 | Scale editor (`SCALE 02`)                  | shift+up from the groove view                      | read; KEY and the notes' EN written (`m8_scale`)                                                             |
-| Instrument pool                            | shift+up from the instrument modulators            | **not reached**                                                                                              |
+| Instrument pool                            | shift+up from the instrument modulators            | read; DRY, MX, DE and RV written (`m8_instrument_pool`)                                                      |
 | EQ editors (instrument `EQ`, mixer `EQ`)   | EDIT on the instrument's `EQ` or the mixer's `EQ`  | **not reached**: sub-views omm8 doesn't open                                                                 |
 | MIDI settings, MIDI mappings               | EDIT on the PROJECT > MIDI rows                    | **not reached**: `m8_midi_map` makes a mapping from the instrument view, but the list of mappings isn't read |
 | Effect help (the effect picker)            | EDIT held, up or down, on an effect command        | reached: the writes pick commands with it                                                                    |

@@ -313,6 +313,50 @@ Labels and values are checked before the first press.`,
 			}))
 		})
 
+	type poolIn struct {
+		Levels map[string]map[string]string `json:"levels,omitempty" jsonschema:"Levels by instrument (hex) then DRY, MX, DE or RV, hex 00-FF, such as {\"03\": {\"DRY\": \"A0\", \"RV\": \"40\"}}; none only reads"`
+		Force  bool                         `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_instrument_pool", `Read every instrument of the song in one call, from the instrument pool:
+its name, DRY (its level), MX, DE and RV (its chorus, delay and reverb
+sends) and EQ (its EQ bank), by instrument number; empty slots are left
+out. With levels, set DRY, MX, DE or RV of instruments first, with
+receipts.
+- NAME and EQ are read only. Nothing here loads, moves or clears an
+  instrument.
+- An empty slot is refused. Levels are checked before the first press.
+- The pool opens from an instrument, which opens from a phrase: the song
+  needs one. Reading pages through all the instruments (00-7F) takes a few
+  seconds.`,
+		func(ctx context.Context, in poolIn) (*mcp.CallToolResult, error) {
+			levels := map[int]map[string]string{}
+			for inst, cols := range in.Levels {
+				n, err := hexArg(inst, "instrument")
+				if err != nil {
+					return failed("%v", err), nil
+				}
+				if _, dup := levels[n]; dup {
+					return failed("instrument %02X is given twice", n), nil
+				}
+				levels[n] = map[string]string{}
+				for c, v := range cols {
+					name := strings.ToUpper(strings.TrimSpace(c))
+					if _, dup := levels[n][name]; dup {
+						return failed("instrument %02X %s is given twice", n, name), nil
+					}
+					levels[n][name] = v
+				}
+			}
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				if len(levels) > 0 {
+					if _, err := ed.SetPool(levels); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadPool()
+			})
+		})
+
 	type projectIn struct {
 		Settings map[string]string `json:"settings,omitempty" jsonschema:"Settings by name, such as {\"TEMPO\": \"92.5\", \"SCALE\": \"01\"}; none only reads"`
 		Force    bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
