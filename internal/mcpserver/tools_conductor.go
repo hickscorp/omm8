@@ -37,6 +37,7 @@ stop at the bars or times given (m8_docs generative 2.5).
   the first step sets it on this track only. It must be unused: it still
   holds a new project's 06 06 (m8_read groove shows it), or it is this
   conductor's already; any other is refused before anything is written.
+  It is written last, one press a tick: 96 ticks add about 5 s.
 - A fade writes one VMV a bar from 'from' to 'to'. VMV and TSP change the
   whole song: the player's too.
 - Without stop, the timeline plays again after its bars (or the track

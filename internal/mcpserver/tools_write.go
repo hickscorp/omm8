@@ -716,7 +716,7 @@ its place. Answers the new number.
 		})
 
 	type grooveIn struct {
-		Number string   `json:"number" jsonschema:"Groove 00-FF (hex)"`
+		Number string   `json:"number" jsonschema:"Groove 00-1F (hex)"`
 		Ticks  []string `json:"ticks" jsonschema:"Ticks per step (hex), 1 to 16 steps, such as [\"08\",\"04\"] for a swing; 00 skips a step"`
 		Force  bool     `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
@@ -725,6 +725,8 @@ after them are emptied (the groove loops there). Idempotent.
 - The default groove is 06 06: 6 ticks a step, 24 a beat. ["08","04"]
   swings at the same tempo.
 - The groove view opens from a phrase: the song needs one.
+- Each tick of change is one press (about 0.05 s): 06 to 60 takes about
+  5 s. A write that fails puts back the rows it had set.
 - Rows are written one at a time, so a groove in use plays half-written
   for a moment. On a playing song, write an unused groove number, then
   switch to it with m8_project GROOVE (it applies at once).`,

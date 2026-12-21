@@ -357,6 +357,10 @@ type Editing struct {
 	// TempoBigStep is the edit+up/down step of the project's TEMPO, whose
 	// beats per minute and hundredths are decimal.
 	TempoBigStep int
+	// GrooveSwing: edit+up/down on a groove's ticks moves the swing (one
+	// tick from the next row to this one, or back), not the value by
+	// BigStep: a groove's ticks step with edit+left/right only.
+	GrooveSwing bool
 }
 
 // Safety lists what EDIT must not trigger without the user's consent.
@@ -639,6 +643,9 @@ var firmware6 = Firmware{
 		MaxVolume:      0x7F, // phrase and table volumes stop there (Model:02, firmware 6.6.5)
 		NoteInsertStep: true, // Model:02, firmware 6.6.5
 		TempoBigStep:   10,   // the tempo is decimal: edit+up adds 10 (6.6.5)
+		// On groove 1E (06 06), edit+up on row 0 made it 07 05 (6.6.5),
+		// as the manual says (p. 26): a step of 16 is out of reach.
+		GrooveSwing: true,
 	},
 	FX:           fx6,
 	SongFX:       songFX6(),
