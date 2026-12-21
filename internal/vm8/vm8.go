@@ -171,8 +171,9 @@ type M8 struct {
 	// Instruments are the instruments, by number (instrument.go).
 	Instruments [128]Instrument
 	losing      *losePrompt // LOSE CHANGES TO INSTRUMENT? shows
-	message     string      // the message at the bottom (ASSIGNED MIDIMAP), shown a moment from messageAt
+	message     string      // the message at the bottom (ASSIGNED MIDIMAP), shown messageFor from messageAt
 	messageAt   time.Time
+	messageKind string // the view it shows on
 
 	// Pool is the instrument pool, by instrument (pool.go).
 	Pool                      [128]PoolSlot
@@ -389,7 +390,6 @@ func (m *M8) setButtons(b wire.Buttons) {
 	down := b &^ was
 	if down != 0 {
 		m.presses++
-		m.message = "" // a press redraws the bottom of the screen
 		if m.DropPresses[b] > 0 {
 			m.DropPresses[b]--
 			m.buttons = was // dropped
@@ -982,10 +982,10 @@ func (m *M8) screen() [][]cell {
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
-	if !slices.Contains(m.lay.NoTrackDisplay, kind) { // the mappings fill the screen; the EQ editors leave it blank
+	if !slices.Contains(m.lay.NoTrackDisplay, kind) && kind != "prompt" { // the mappings fill the screen; the EQ editors and a prompt leave it blank
 		m.drawTrackDisplay(put)
 	}
-	if !isEQ(kind) && kind != "midi mapping" { // the EQ editors and the mappings have no view map
+	if !isEQ(kind) && kind != "midi mapping" && kind != "prompt" { // the EQ editors, the mappings and a prompt have no view map
 		m.drawViewMap(g, put)
 	}
 	return g

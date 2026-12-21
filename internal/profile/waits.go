@@ -113,6 +113,11 @@ type Waits struct {
 	MapMessage time.Duration
 	MapSettle  Settle
 	MapFollow  time.Duration
+
+	// MapMessageGone: the MIDIMAP message is gone within MapMessageGone of
+	// showing. It stays whatever is pressed, so a mapping waits out one
+	// still shown: it would confirm the next.
+	MapMessageGone time.Duration
 }
 
 // Settle is a wait for the screen to be still: no text drawn for Quiet,
@@ -209,4 +214,7 @@ var frameWaits = Waits{
 	MapMessage: time.Second,
 	MapSettle:  Settle{Quiet: 50 * time.Millisecond, Limit: 500 * time.Millisecond},
 	MapFollow:  500 * time.Millisecond,
+
+	// Seen on 6.6.5: the MIDIMAP message stays about 4 s.
+	MapMessageGone: 5 * time.Second,
 }

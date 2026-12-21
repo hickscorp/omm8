@@ -3,6 +3,7 @@ package vm8
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"omm8/internal/profile"
 	"omm8/internal/wire"
@@ -132,5 +133,60 @@ func TestPlayFromEmptyRow(t *testing.T) {
 	}
 	if lines := strings.Split(m.Text(), "\n"); !strings.Contains(lines[m.lay.GridTop], ">") || !strings.Contains(lines[m.lay.GridTop+2], ">") {
 		t.Fatalf("no play markers on rows 00 and 02:\n%s", m.Text())
+	}
+}
+
+// TestLosePromptLayout checks LOSE CHANGES TO INSTRUMENT? against the M8's
+// screen (6.6.5, device pass): rows 10 and 12 from column 2 on an
+// otherwise blank screen, the cursor on OK.
+func TestLosePromptLayout(t *testing.T) {
+	m := newOn("instrument")
+	m.Do(func(m *M8) {
+		m.setType(1)
+		m.Instruments[m.inst].Edited = true
+	})
+	m.UserPress(wire.Edit | wire.Right)
+	want := make([]string, 24)
+	want[10], want[12] = "  LOSE CHANGES TO INSTRUMENT?", "  OK CANCEL"
+	if got := m.Text(); got != strings.Join(want, "\n") {
+		t.Fatalf("prompt screen:\n%s", got)
+	}
+	var cur [3]int
+	m.Do(func(m *M8) {
+		g := m.screen()
+		for c := range g[12] {
+			if g[12][c].bg == cursor {
+				cur[0], cur[2] = 12, cur[2]+1
+				if cur[2] == 1 {
+					cur[1] = c
+				}
+			}
+		}
+	})
+	if cur != [3]int{12, 2, 2} {
+		t.Fatalf("cursor at row %d column %d, %d wide; want OK at 12, 2", cur[0], cur[1], cur[2])
+	}
+}
+
+// TestMapMessageStays checks ASSIGNED MIDIMAP: it stays about 4 s, and a
+// press doesn't clear it (6.6.5, device pass).
+func TestMapMessageStays(t *testing.T) {
+	m := newOn("instrument")
+	m.Do(func(m *M8) {
+		m.setType(1)
+		m.instAt = 2 // a value
+		m.buttons = wire.Option
+	})
+	if err := m.CC(1, 20, 64); err != nil {
+		t.Fatal(err)
+	}
+	m.Do(func(m *M8) { m.buttons = 0 })
+	m.UserPress(wire.Down)
+	if !strings.Contains(m.Text(), MapMessage) {
+		t.Fatalf("a press cleared the message:\n%s", m.Text())
+	}
+	m.Do(func(m *M8) { m.messageAt = m.messageAt.Add(-4 * time.Second) })
+	if strings.Contains(m.Text(), MapMessage) {
+		t.Fatalf("the message outstayed 4 s:\n%s", m.Text())
 	}
 }
