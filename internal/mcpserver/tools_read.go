@@ -69,8 +69,8 @@ acting, and often while the user plays.
   counts the rest). omm8_changes: how many cells omm8 changed (its
   answers listed them).
 - known: the numbers omm8 has seen, by kind. midi_maps: the CCs omm8 mapped.
-- batches: m8_batch's background batches, running or recently ended (one
-  that failed, with why).
+- batches: m8_batch's background batches running, and those that ended
+  since your last m8_state or wait_s (one that failed, with why).
 - unplayed: chains omm8 put in the song that their track hasn't played
   since: "row 04 track 2: not played; played 00-01 x3 since" (rows seen
   in the song view), or "not observed" (no song view since). Gone once

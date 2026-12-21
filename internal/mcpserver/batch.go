@@ -22,8 +22,16 @@ import (
 const (
 	maxBatchSteps = 256
 	maxBatchMS    = 600_000 // at_ms and wait_ms: ten minutes
-	keptBatches   = 5       // finished background batches m8_state shows
+	keptBatches   = 5       // ended background batches kept to be reported
 	maxWaitS      = 300     // wait_s: five minutes
+)
+
+// m8_state and wait_s show an ended batch once to each reader, for keptFor
+// at most, with the first shownFailures steps that didn't succeed: the
+// answer stays small over a long session.
+const (
+	keptFor       = 5 * time.Minute
+	shownFailures = 3
 )
 
 // BatchStep is one step of m8_batch as agents give it.
@@ -63,6 +71,7 @@ type batchRun struct {
 	stopSteps       context.CancelFunc // cancels the step under way too
 	finished        chan struct{}
 	answer          string
+	reported        map[string]bool // the readers m8_state or wait_s showed it to, ended
 }
 
 // stepGrace is how long m8_batch stop=true lets a step under way finish
@@ -84,7 +93,7 @@ func (b *batches) start(ctx context.Context, n int) (r *batchRun, stepCtx, waitC
 	stepCtx, stopSteps := context.WithCancel(ctx)
 	waitCtx, stopWaits := context.WithCancel(stepCtx)
 	r = &batchRun{id: b.next, steps: n, started: time.Now(), stopWaits: stopWaits, stopSteps: stopSteps,
-		finished: make(chan struct{})}
+		finished: make(chan struct{}), reported: map[string]bool{}}
 	b.running[r.id] = r
 	b.wg.Add(1)
 	return r, stepCtx, waitCtx, nil
@@ -107,6 +116,7 @@ func (b *batches) end(r *batchRun, answer string) {
 	if len(b.ended) > keptBatches {
 		b.ended = b.ended[len(b.ended)-keptBatches:]
 	}
+	b.prune(r.ended)
 	b.mu.Unlock()
 	close(r.finished)
 	b.wg.Done()
@@ -172,19 +182,38 @@ func (b *batches) stopAll(ctx context.Context) string {
 }
 
 // wait waits up to d for the background batches running to end, and
-// answers how each did: the answer of one that didn't succeed (as m8_state
-// gives it), first, with its status; one still running, with its progress.
-func (b *batches) wait(ctx context.Context, d time.Duration) string {
+// answers how each did, and how the batches did that ended since reader's
+// last m8_state or wait_s (a short batch ends before the next call): the
+// answer of one that didn't succeed (as m8_state gives it), first, with its
+// status; one still running, with its progress.
+func (b *batches) wait(ctx context.Context, d time.Duration, reader string) string {
 	b.mu.Lock()
+	b.prune(time.Now())
 	runs := b.runningRuns()
+	var ended []batchRun
+	for _, r := range b.ended {
+		if !r.reported[reader] {
+			r.reported[reader] = true // the map is the kept batch's
+			ended = append(ended, r)
+		}
+	}
 	b.mu.Unlock()
-	if len(runs) == 0 {
+	if len(runs) == 0 && len(ended) == 0 {
 		return "ok: no batch was running"
+	}
+	var head string
+	var out []string
+	endedLine := func(r batchRun) {
+		if status := batchStatus(r.answer); status != "" && head == "" {
+			head = fmt.Sprintf("%s: batch %d did not succeed", status, r.id)
+		}
+		out = append(out, fmt.Sprintf("batch %d ended: %s", r.id, endedAnswer(r.answer)))
+	}
+	for _, r := range ended {
+		endedLine(r)
 	}
 	wctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	var head string
-	var out []string
 	for _, r := range runs {
 		select {
 		case <-r.finished:
@@ -194,10 +223,8 @@ func (b *batches) wait(ctx context.Context, d time.Duration) string {
 		if r.ended.IsZero() {
 			out = append(out, fmt.Sprintf("batch %d still runs after %v: %d of %d steps done", r.id, d, r.done, r.steps))
 		} else {
-			if status := batchStatus(r.answer); status != "" && head == "" {
-				head = fmt.Sprintf("%s: batch %d did not succeed", status, r.id)
-			}
-			out = append(out, fmt.Sprintf("batch %d ended: %s", r.id, endedAnswer(r.answer)))
+			r.reported[reader] = true
+			endedLine(*r)
 		}
 		b.mu.Unlock()
 	}
@@ -205,6 +232,12 @@ func (b *batches) wait(ctx context.Context, d time.Duration) string {
 		head = "ok"
 	}
 	return head + "\n" + strings.Join(out, "\n")
+}
+
+// prune lets go of the batches that ended more than keptFor before now.
+// b.mu is held.
+func (b *batches) prune(now time.Time) {
+	b.ended = slices.DeleteFunc(b.ended, func(r batchRun) bool { return now.Sub(r.ended) > keptFor })
 }
 
 // close stops every batch for good, cancelling the steps under way, and
@@ -219,13 +252,19 @@ func (b *batches) close() {
 	b.wg.Wait()
 }
 
-// report is m8_state's batches: the running ones and the last to end, or
-// nil when there are none.
-func (b *batches) report(now time.Time) []map[string]any {
+// report is m8_state's batches for reader: the running ones, and those
+// that ended since its last m8_state or wait_s (each shown once), or nil
+// when there are none.
+func (b *batches) report(now time.Time, reader string) []map[string]any {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.prune(now)
 	var out []map[string]any
 	for _, r := range b.ended {
+		if r.reported[reader] {
+			continue
+		}
+		r.reported[reader] = true
 		out = append(out, map[string]any{"id": r.id, "steps": r.steps, "done": r.done, "running": false,
 			"answer": endedAnswer(r.answer), "ended_s_ago": roundTenth(now.Sub(r.ended))})
 	}
@@ -261,10 +300,11 @@ func batchStatus(answer string) string {
 var stepHead = regexp.MustCompile(`\n-- step \d+: \S+ at \d+ ms\n`)
 
 // failedPart is a batch answer (runBatch) cut down for m8_state: its
-// status line and the answers of the steps that didn't succeed, or of the
-// last step to run when none failed (a batch stopped or cancelled), each
-// clipped on its own, so that the answers of the steps that went well (an
-// instrument's every parameter) can't push out why one failed.
+// status line and the answers of the first shownFailures steps that didn't
+// succeed (then how many more), or of the last step to run when none
+// failed (a batch stopped or cancelled), each clipped on its own, so that
+// the answers of the steps that went well (an instrument's every
+// parameter) can't push out why one failed.
 func failedPart(answer string) string {
 	heads := stepHead.FindAllStringIndex(answer, -1)
 	if len(heads) == 0 {
@@ -272,6 +312,7 @@ func failedPart(answer string) string {
 	}
 	out := []string{clip(answer[:heads[0][0]], 500)}
 	var blocks []string
+	failures := 0
 	for i, h := range heads {
 		end := len(answer)
 		if i+1 < len(heads) {
@@ -279,8 +320,13 @@ func failedPart(answer string) string {
 		}
 		blocks = append(blocks, answer[h[0]+1:end])
 		if batchStatus(answer[h[1]:end]) != "" {
-			out = append(out, clip(blocks[i], 1500))
+			if failures++; failures <= shownFailures {
+				out = append(out, clip(blocks[i], 1500))
+			}
 		}
+	}
+	if failures > shownFailures {
+		out = append(out, fmt.Sprintf("… and %d more steps that did not succeed", failures-shownFailures))
 	}
 	if len(out) == 1 {
 		out = append(out, clip(blocks[len(blocks)-1], 1500))
@@ -454,9 +500,10 @@ ranges) as each step runs.
   "args": {"chords": "down"}, "expect": "cursor: row 8"} before an EDIT.
 - Each step takes turns with the user as its own call would.
 - background=true answers at once and runs the steps on their own;
-  m8_state shows the batches running and the last ones to end. wait_s=N,
-  alone, waits up to N seconds (1-300) for them to end and answers how
-  each did, with why one failed. stop=true stops them before their next
+  m8_state shows the batches running, and once each one that ended.
+  wait_s=N, alone, waits up to N seconds (1-300) for them to end and
+  answers how each did, the ones that ended since your last m8_state or
+  wait_s too, with why one failed. stop=true stops them before their next
   step (a step under way gets 3 s to finish), then runs steps, if any.
   m8_state can't run in the background.`,
 		func(ctx context.Context, in batchIn) (*mcp.CallToolResult, error) {
@@ -471,7 +518,7 @@ ranges) as each step runs.
 				case in.WaitS < 1 || in.WaitS > maxWaitS:
 					return failed("wait_s must be 1-%d, got %d. Nothing was run.", maxWaitS, in.WaitS), nil
 				}
-				return text(s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second)), nil
+				return text(s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second, s.reader(ctx))), nil
 			}
 			var stopped string
 			if in.Stop {

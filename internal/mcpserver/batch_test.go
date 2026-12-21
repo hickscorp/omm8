@@ -284,3 +284,60 @@ func TestBatchStopCancelsEveryStep(t *testing.T) {
 		t.Fatalf("after %v: %s", took, out)
 	}
 }
+
+// wait_s answers how a batch did that ended before it was called, even
+// failed, and only once.
+func TestBatchWaitEnded(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs", "expect": "no such text zzz"}, {"tool": "m8_docs"},
+	}})
+	time.Sleep(300 * time.Millisecond)
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 5}); !strings.HasPrefix(out,
+		"FAILED: batch 1 did not succeed\nbatch 1 ended: FAILED: step 1 of 2 (m8_docs)") {
+		t.Fatalf("ended before wait_s: %s", out)
+	}
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 5}); out != "ok: no batch was running" {
+		t.Fatalf("again: %s", out)
+	}
+}
+
+// m8_state shows an ended batch once, with its first failed steps only.
+func TestBatchStateEndedOnce(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	var steps []map[string]any
+	for range 20 {
+		steps = append(steps, map[string]any{"tool": "m8_docs", "expect": "no such text zzz"})
+	}
+	call(t, cs, "m8_batch", map[string]any{"background": true, "keep_going": true, "steps": steps})
+	out := call(t, cs, "m8_batch", map[string]any{"wait_s": 30})
+	if n := strings.Count(out, "-- step "); n != shownFailures || !strings.Contains(out, "… and 17 more steps that did not succeed") {
+		t.Fatalf("%d steps shown:\n%s", n, out)
+	}
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_docs", "expect": "no such text zzz"},
+	}})
+	time.Sleep(300 * time.Millisecond)
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"id":2`) || strings.Contains(out, `"id":1`) {
+		t.Fatalf("first m8_state: %s", out)
+	}
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"batches": null`) {
+		t.Fatalf("second m8_state: %s", out)
+	}
+}
+
+// An ended batch is dropped after keptFor, reported or not.
+func TestBatchEndedExpires(t *testing.T) {
+	var b batches
+	r, _, _, err := b.start(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.end(r, "FAILED: step 1 of 1")
+	if got := b.report(time.Now().Add(keptFor+time.Second), "agent"); got != nil {
+		t.Errorf("kept: %v", got)
+	}
+}
+
