@@ -46,17 +46,24 @@ func (m *M8) mappingsKey(b, was wire.Buttons) bool {
 }
 
 // mapMove moves the cursor by dr rows and dc columns, scrolling to keep it
-// on screen.
+// on screen (scrollList).
 func (m *M8) mapMove(dr, dc int) {
 	m.mapRow = clamp(m.mapRow+dr, 0, len(m.Mappings)-1)
 	m.mapCol = clamp(m.mapCol+dc, 0, mappingCols-1)
-	rows := m.lay.GridRows
-	if m.mapRow < m.mapTop {
-		m.mapTop = m.mapRow
+	m.mapTop = scrollList(m.mapTop, m.mapRow, dr, m.lay.GridRows, len(m.Mappings)-1)
+}
+
+// scrollList is the first row a list (the pool, the mappings) shows once
+// its cursor moved by dr rows to row. A cursor that leaves the screen
+// scrolls it as far as it moved: a row, or the 8 of option+up/down, which
+// the midi-mappings recording shows (cursor 16, first row 8). rows show,
+// of 0 to last.
+func scrollList(top, row, dr, rows, last int) int {
+	if row < top || row >= top+rows {
+		top += dr
 	}
-	if m.mapRow >= m.mapTop+rows {
-		m.mapTop = m.mapRow - rows + 1
-	}
+	top = clamp(top, row-rows+1, row)
+	return clamp(top, 0, max(0, last-rows+1))
 }
 
 // drawMappings draws the mappings, and returns the cursor.
@@ -71,7 +78,7 @@ func (m *M8) drawMappings(put putFunc) (curRow, curCol, curW int) {
 		row := m.lay.GridTop + i
 		put(row, m.lay.Song.RowCol, fmt.Sprintf("%02X", n), white, black)
 		mp := m.Mappings[n]
-		texts := []string{"--", "---", "--", "--", "--", "--"}
+		texts := []string{"--", "---", "--", "--", "--", ""} // DEST blank, as on the M8
 		if mp.Dest != "" {
 			texts = []string{fmt.Sprintf("%02d", mp.Channel), fmt.Sprintf("%03d", mp.CC), "--", hex(mp.Min), hex(mp.Max), mp.Dest}
 			if mp.Value != empty {

@@ -38,17 +38,11 @@ func (s *PoolSlot) poolLevel(c int) *int {
 }
 
 // poolMove moves the pool's cursor by dr rows and dc columns, scrolling
-// to keep it on screen.
+// to keep it on screen (scrollList).
 func (m *M8) poolMove(dr, dc int) {
 	m.poolRow = clamp(m.poolRow+dr, 0, m.lastOf("instrument"))
 	m.poolCol = clamp(m.poolCol+dc, 0, len(m.lay.Lists["instrument pool"].Columns)-1)
-	rows := m.lay.GridRows
-	if m.poolRow < m.poolTop {
-		m.poolTop = m.poolRow
-	}
-	if m.poolRow >= m.poolTop+rows {
-		m.poolTop = m.poolRow - rows + 1
-	}
+	m.poolTop = scrollList(m.poolTop, m.poolRow, dr, m.lay.GridRows, m.lastOf("instrument"))
 }
 
 // poolAdjust is edit+direction in the pool.

@@ -550,7 +550,7 @@ func (m *M8) navigate(dir wire.Buttons) {
 	case dir == wire.Down && m.kind == "inst. mods":
 		m.kind = "instrument"
 	case dir == wire.Up && m.kind == "inst. mods":
-		m.kind, m.poolRow, m.poolCol = "instrument pool", m.inst, 0
+		m.kind, m.poolRow = "instrument pool", m.inst // the column stays from the last visit
 		m.poolMove(0, 0)
 	case dir == wire.Down && m.kind == "instrument pool":
 		m.kind = "inst. mods"
@@ -606,6 +606,9 @@ func (m *M8) at() (*int, string) {
 		return m.tableAt()
 	case "instrument":
 		return nil, "instrument"
+	case "phrase":
+	default:
+		return nil, m.kind // the MIDI mappings, and any view without cells: EDIT does nothing
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
