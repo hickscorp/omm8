@@ -62,7 +62,8 @@ acting, and often while the user plays.
   elsewhere, the screen line); prompt (an open question)
   and message (the M8's message line).
 - playing, playing_tracks; song_play_rows (song view: the row each
-  playing track is on); play_row (chain, phrase or table view);
+  playing track is on); song_cued_rows (live view: the row cued on each
+  track, until it starts at the quantize point); play_row (chain, phrase or table view);
   track_notes (the track display: a keyjazz note stays shown after it
   ends, and a note the user auditions reads as playing). playing and
   track_notes are null (unknown) under a prompt and on the views without

@@ -242,8 +242,11 @@ type UI struct {
 	CursorText   *string
 	Playing      []int
 	SongPlayRows map[int]int
-	PlayRow      *int
-	NowPlaying   map[int]string
+	// SongCued is the song row cued on each track in live mode, until the
+	// cue starts: its marker blinks beside the playing one (cueMarks).
+	SongCued   map[int]int
+	PlayRow    *int
+	NowPlaying map[int]string
 	// Held are the notes of NowPlaying that a keyjazz omm8 played left
 	// shown: they no longer sound (HoldNotes).
 	Held    map[int]string
@@ -285,6 +288,7 @@ type Model struct {
 	marks       map[string]int    // per reader: the last seq ChangesSince returned
 	songView    SongView          // the last song view seen
 	unplayed    map[Key]*unplayed // chains omm8 put in the song, until played (WroteChain)
+	cues        map[int]cue       // each track's cued song row in live mode, while its marker blinks (cueMarks)
 	shared      map[Key]Entry     // a chain's or phrase's shared mark ("^" or ""), by Key{Kind, Number}, as last seen
 	noteHolds   map[int]noteHold  // MIDI notes omm8 sent, by track, until the track display shows them (ExpectNote)
 	unsure      map[Key]string    // project values a screen still being drawn showed, until another reading agrees (ObserveDrawing)
@@ -690,17 +694,21 @@ func (m *Model) updateUI(v view.View, now time.Time) {
 		}
 	}
 	// Copy the playback maps: the view's belong to the caller.
+	song := v.Kind == "song" || v.Kind == "live"
 	ui.Playing = append([]int(nil), v.PlayingTracks...)
-	ui.SongPlayRows = maps.Clone(v.SongPlayRows)
+	ui.SongPlayRows, ui.SongCued = maps.Clone(v.SongPlayRows), nil
+	if song {
+		ui.SongPlayRows, ui.SongCued = m.cueMarks(v, now)
+	}
 	ui.NowPlaying = map[int]string{}
 	maps.Copy(ui.NowPlaying, v.NowPlaying)
 	ui.PlayRow, ui.Prompt, ui.Message, ui.Seen = v.PlayRow, v.Prompt, v.Message, now
-	if v.Kind == "song" || v.Kind == "live" {
+	if song {
 		live := v.Kind == "live"
 		ui.Live = &live
 		if v.Prompt == nil {
-			m.songView = SongView{maps.Clone(v.SongPlayRows), slices.Clone(v.PlayingTracks), now}
-			m.notePlayed(v.SongPlayRows)
+			m.songView = SongView{maps.Clone(ui.SongPlayRows), slices.Clone(v.PlayingTracks), now}
+			m.notePlayed(ui.SongPlayRows)
 		}
 	}
 	if v.Prompt == nil { // a prompt hides the track display
@@ -1128,6 +1136,7 @@ func (m *Model) UI() UI {
 	ui := m.ui
 	ui.Playing = slices.Clone(m.ui.Playing)
 	ui.SongPlayRows = maps.Clone(m.ui.SongPlayRows)
+	ui.SongCued = maps.Clone(m.ui.SongCued)
 	ui.NowPlaying = maps.Clone(m.ui.NowPlaying)
 	ui.Held = maps.Clone(m.ui.Held)
 	return ui

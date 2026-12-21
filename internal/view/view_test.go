@@ -212,3 +212,41 @@ func TestSummary(t *testing.T) {
 		}
 	}
 }
+
+// TestCuedRowMarkers reads a live view with a cue pending, as the M8
+// draws it (Model:02, firmware 6.6.5): tracks 1 and 2 play row 22 and
+// have row 20 cued, whose markers blink beside the playing ones in the
+// same colour. Their play rows can't be told from one screen.
+func TestCuedRowMarkers(t *testing.T) {
+	p := profile.Fallback()
+	s := raster.NewScreen(raster.ConfigFor(p))
+	cell := p.Hardware.Fonts[0].Cell
+	fg := wire.Color{R: 0xF8, G: 0xC8}
+	for row, text := range map[int]string{
+		3: " LIVE (SHIFT+LEFT TO EXIT)",
+		5: "    1  2  3  4  5  6  7  8        T>075",
+		6: " 20>01>02 -- -- -- -- -- --",
+		7: " 21 01 02 -- -- -- -- -- --",
+		8: " 22>01>02 -- -- -- -- -->--",
+		9: " 23 01 02 -- -- -- -- -- --",
+	} {
+		for i, ch := range []byte(text) {
+			if ch != ' ' {
+				s.Apply(wire.DrawChar{Char: ch, X: i * cell.X, Y: row * cell.Y, FG: fg})
+			}
+		}
+	}
+	v := view.Parse(s)
+	if v.Kind != "live" {
+		t.Fatalf("kind %q", v.Kind)
+	}
+	if got, want := fmt.Sprint(v.SongMarks), "map[1:[32 34] 2:[32 34]]"; got != want {
+		t.Errorf("SongMarks = %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(v.SongPlayRows), "map[8:34]"; got != want {
+		t.Errorf("SongPlayRows = %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(v.PlayingTracks), "[1 2 8]"; got != want {
+		t.Errorf("PlayingTracks = %s, want %s", got, want)
+	}
+}

@@ -90,7 +90,11 @@ When the producer says `new section`, or one block has looped for minutes:
 2. **Write it** in the next block while the current one plays.
 3. **Announce it** with its chords and when ("B in 2 bars: Db Eb Ab C").
 4. **Cue it**, then check `m8_state`: `playing`, `live`, the new block. If
-   playback stopped, `m8_play` that row and say so.
+   playback stopped, `m8_play` that row and say so. Until the quantize
+   point (the end of the playing chain) `song_cued_rows` shows the cue
+   and the tracks stay where they were; then they go down from the cued
+   row. A cue to the top replays the intro before the rows you added: wait
+   for them before deciding the song is stuck.
 
 Transitions go in the last bar of the block before. The key and tempo
 change only if the user said so.

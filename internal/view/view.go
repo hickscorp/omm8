@@ -55,6 +55,11 @@ type View struct {
 	// SongPlayRows is the song row each playing track's marker is on (track
 	// 1-8 -> song row), for the rows on screen.
 	SongPlayRows map[int]int `json:"song_play_rows,omitempty"`
+	// SongMarks are the song rows of tracks with more than one marker, in
+	// order: in live mode a cued row's marker blinks beside the playing
+	// one's, in the same colour, until the cue starts. Those tracks are
+	// not in SongPlayRows: one screen can't tell which marker plays.
+	SongMarks map[int][]int `json:"song_marks,omitempty"`
 	// PlayRow is the playing row of a chain, phrase or table.
 	PlayRow *int `json:"play_row"`
 	// MapLevel is where the view sits in the view map: -1 above the main
@@ -327,17 +332,18 @@ func readSong(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layou
 	for t := range cols {
 		cols[t] = profile.Column{Name: fmt.Sprintf("track%d", t+1), Col: sl.TrackCol + sl.TrackStride*t, Width: sl.TrackWidth}
 	}
+	marks := map[int][]int{} // track -> the song rows with its marker
 	for i, l := range grid {
 		row := Row{Row: v.FirstRow + i, Tracks: []string{}}
 		for t, col := range cols {
-			// A '>' just left of a track's cell marks it as playing.
-			if l.cell(col.Col-1, 1) == ">" && !slices.Contains(v.PlayingTracks, t+1) {
-				v.PlayingTracks = append(v.PlayingTracks, t+1)
+			// A '>' just left of a track's cell marks it as playing, or the
+			// row as cued in live mode (md/protocol-notes.md).
+			if l.cell(col.Col-1, 1) == ">" {
+				if !slices.Contains(v.PlayingTracks, t+1) {
+					v.PlayingTracks = append(v.PlayingTracks, t+1)
+				}
 				if firstOK {
-					if v.SongPlayRows == nil {
-						v.SongPlayRows = map[int]int{}
-					}
-					v.SongPlayRows[t+1] = v.FirstRow + i
+					marks[t+1] = append(marks[t+1], v.FirstRow+i)
 				}
 			}
 			row.Tracks = append(row.Tracks, l.cell(col.Col, col.Width))
@@ -347,6 +353,21 @@ func readSong(v *View, grid []line, cursor *raster.Highlight, lay *profile.Layou
 		if n, ok := HexValue(l.cell(sl.RowCol, sl.RowWidth)); firstOK && ok && n == v.FirstRow+i {
 			v.Rows = append(v.Rows, row)
 		}
+	}
+	// One marker is the playing row. Two or more are the playing row and a
+	// cued one, drawn alike: the model tells them apart (SongMarks).
+	for t, rows := range marks {
+		if len(rows) == 1 {
+			if v.SongPlayRows == nil {
+				v.SongPlayRows = map[int]int{}
+			}
+			v.SongPlayRows[t] = rows[0]
+			continue
+		}
+		if v.SongMarks == nil {
+			v.SongMarks = map[int][]int{}
+		}
+		v.SongMarks[t] = rows
 	}
 	gridCursor(v, cursor, lay, profile.Grid{Columns: cols})
 	if v.CursorRow != nil {

@@ -160,6 +160,7 @@ func (s *Server) state(reader string) string {
 		"playing_tracks":    playing,
 		"play_row":          ui.PlayRow,
 		"song_play_rows":    songPlayRows(ui.SongPlayRows),
+		"song_cued_rows":    songPlayRows(ui.SongCued),
 		"track_notes":       notes,
 		"prompt":            ui.Prompt,
 		"message":           message,

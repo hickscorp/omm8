@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- In live mode, a cue waiting for its quantize point no longer reads as playback: its row's marker blinks beside the playing one, and `song_play_rows` (and `m8_listen`'s timeline) flipped between the two, while `unplayed` counted every blink as a loop ("played 00-01 x45"), which made a song restarted with `m8_midi_cue` look stuck on its intro. `m8_state` gives the playing rows, and the pending cue as `song_cued_rows`; `m8_midi_cue`'s description and the skills say the tracks then go down from the cued row.
+
 ## 0.4.0 - 2026-12-21
 
 - omm8 now has a license: the [PolyForm Noncommercial License 1.0.0](LICENSE), free for any noncommercial use. The release downloads include `THIRD_PARTY_LICENSES`, the license texts of Go and of each library built into omm8.

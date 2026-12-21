@@ -201,7 +201,9 @@ whatever the M8 shows: safe while the user edits.
 (default 11), its number the row.
 - In live mode the row starts at the next quantize point (LIVE QUANTIZE,
   m8_project), and playback starts if stopped: the way to restart or
-  change section in time.
+  change section in time. Until then m8_state song_cued_rows shows the
+  cue, and the tracks play on where they were; then each goes down its
+  column from the cued row.
 - Outside live mode a cue starts or stops playback instead, so omm8 first
   enters live mode (the song view; m8_state says live), unless
   enter_live=false.`,
