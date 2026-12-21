@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"omm8/internal/vm8"
 )
 
 func TestBatch(t *testing.T) {
@@ -167,7 +169,8 @@ func TestBatchBackground(t *testing.T) {
 // cursor back), and ends the batch before its next step.
 func TestBatchStopLetsTheStepFinish(t *testing.T) {
 	t.Parallel()
-	cs, _, _ := client(t)
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) { m.KeyjazzTrack = 1 })
 	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
 		{"tool": "m8_keyjazz", "args": map[string]any{"note": 60, "duration_ms": 700}},
 		{"tool": "m8_docs"},

@@ -117,6 +117,10 @@ type M8 struct {
 	// not play, as keyjazz or a MIDI note would. Stopping playback clears
 	// it, as on the M8 (fw 6.6.5).
 	Preview map[int]string
+	// KeyjazzTrack is the track (1-8) a keyjazz note (K) shows on, as a
+	// Preview that stays after its note off; 0 shows none, as when the M8
+	// played nothing.
+	KeyjazzTrack int
 	// StartRows has tracks (1-8) start playing on another song row than the
 	// cursor's when PLAY is pressed, as the M8 did with tracks empty on the
 	// cursor's row: their play markers are then off screen.
@@ -280,6 +284,12 @@ func (m *M8) Write(b []byte) (int, error) {
 		if m.AfterPress != nil {
 			m.AfterPress(m)
 		}
+		m.redraw()
+	case len(b) == 3 && b[0] == 'K' && b[1] < 0x80 && m.KeyjazzTrack > 0:
+		if m.Preview == nil {
+			m.Preview = map[int]string{}
+		}
+		m.Preview[m.KeyjazzTrack] = view.NoteName(int(b[1]))
 		m.redraw()
 	}
 	return len(b), nil

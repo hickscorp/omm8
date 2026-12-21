@@ -3,11 +3,16 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"omm8/internal/device"
+	"omm8/internal/model"
 	"omm8/internal/observer"
 	"omm8/internal/safety"
 )
@@ -111,6 +116,8 @@ its note column: the M8 would write the note there.
 - duration_ms is up to 5000 (5 s): the M8 is held for the whole note,
   and every other tool waits meanwhile. m8_midi_note plays longer notes
   without holding it.
+- Answers the note the track display shows ("track 2 C-5"), or FAILED
+  when none appeared there: the M8 sometimes plays nothing.
 - A sustaining instrument may ring on after duration_ms, though omm8 sent
   the note off: m8_stop does nothing on a stopped song, and only starting
   then stopping the song ends it (m8_play, m8_stop: the song sounds
@@ -125,15 +132,16 @@ its note column: the M8 would write the note there.
 			if bad != nil {
 				return bad, nil
 			}
-			var refused string
+			var answer string
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
-				fw := c.Profile().Firmware
-				if err := safety.Keyjazz(c, &fw); err != nil {
-					refused = "REFUSED: " + err.Error()
+				p := c.Profile()
+				if err := safety.Keyjazz(c, &p.Firmware); err != nil {
+					answer = "REFUSED: " + err.Error()
 					return nil
 				}
 				obs.ObserveNow()
 				before := s.model.UI()
+				start := time.Now()
 				if err := c.Keyjazz(uint8(in.Note), uint8(velocity)); err != nil {
 					return err
 				}
@@ -144,16 +152,19 @@ its note column: the M8 would write the note there.
 				if err := c.KeyjazzOff(); err != nil {
 					return err
 				}
-				// The note stays in the track display: held, not playing.
+				// The note stays in the track display: held, not playing. It
+				// shows within the profile's Note of its start: look until then.
 				c.WaitSettled(context.WithoutCancel(ctx), 50*time.Millisecond, 300*time.Millisecond)
 				obs.ObserveNow()
+				for len(newNotes(before, s.model.UI())) == 0 && time.Since(start) < p.Hardware.Waits.Note && ctx.Err() == nil {
+					time.Sleep(50 * time.Millisecond)
+					obs.ObserveNow()
+				}
 				s.model.HoldNotes(before)
+				answer = keyjazzHeard(before, s.model.UI(), p.Firmware.Layout.NoTrackDisplay)
 				return nil
 			})
-			if refused != "" {
-				return text(refused), err
-			}
-			return text("ok"), err
+			return text(answer), err
 		})
 
 	tool(ts, "m8_redraw", "Ask the M8 to redraw its whole screen: when m8_screen looks stale or garbled.",
@@ -169,4 +180,40 @@ its note column: the M8 would write the note there.
 			})
 			return text(out), err
 		})
+}
+
+// newNotes are the notes the track display shows after and did not show
+// before, by track.
+func newNotes(before, after model.UI) map[int]string {
+	out := map[int]string{}
+	for t, n := range after.NowPlaying {
+		if n != "" && before.NowPlaying[t] != n {
+			out[t] = n
+		}
+	}
+	return out
+}
+
+// keyjazzHeard is m8_keyjazz's answer, from the track display before the
+// note and after it: the note it shows, or that none appeared. It can't
+// tell where the track display isn't shown (blind views, a prompt), nor
+// while the song plays.
+func keyjazzHeard(before, after model.UI, blind []string) string {
+	shown := newNotes(before, after)
+	var notes []string
+	for _, t := range slices.Sorted(maps.Keys(shown)) {
+		notes = append(notes, fmt.Sprintf("track %d %s", t, shown[t]))
+	}
+	playing := func(ui model.UI) bool { return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0 }
+	switch {
+	case after.Prompt != nil || slices.Contains(blind, after.Kind):
+		return "ok: the note was sent; the track display isn't shown here, so whether the M8 played it was not checked"
+	case playing(before):
+		return "ok: the note was sent; the song plays, so the track display can't tell it apart"
+	case len(notes) > 0:
+		return "ok: the track display shows " + strings.Join(notes, ", ")
+	case len(after.NowPlaying) > 0:
+		return "ok: the note was sent; the track display shows what it showed before (the same note, or none)"
+	}
+	return "FAILED: the note was sent, but no note appeared in the track display: the M8 played nothing. Play it again"
 }

@@ -58,3 +58,23 @@ func TestMIDINoteIsNoPlayback(t *testing.T) {
 		t.Fatalf("after the note: %s", out)
 	}
 }
+
+// m8_keyjazz answers the note the track display shows, or that none
+// appeared: the M8 sometimes plays nothing.
+func TestKeyjazzSaysWhatShowed(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	if out := call(t, cs, "m8_keyjazz", map[string]any{"note": 60, "duration_ms": 0}); !strings.HasPrefix(out, "FAILED: the note was sent, but no note appeared") {
+		t.Fatalf("nothing shown: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) { m.KeyjazzTrack = 2 })
+	if out := call(t, cs, "m8_keyjazz", map[string]any{"note": 60, "duration_ms": 0}); out != "ok: the track display shows track 2 C-5" {
+		t.Fatalf("shown: %s", out)
+	}
+	if out := call(t, cs, "m8_keyjazz", map[string]any{"note": 60, "duration_ms": 0}); !strings.HasPrefix(out, "ok: the note was sent; the track display shows what it showed before") {
+		t.Fatalf("the same note again: %s", out)
+	}
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"playing": false`) {
+		t.Fatalf("state: %s", out)
+	}
+}
