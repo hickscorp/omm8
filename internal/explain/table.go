@@ -6,6 +6,7 @@ package explain
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -513,6 +514,9 @@ func (in TableIn) duration(n, tic int, rules Rules) string {
 	}
 	t := n * tic
 	s := fmt.Sprintf("%d ticks", t)
+	if t == 1 {
+		s = "1 tick"
+	}
 	if rules.TicksPerBeat == 0 {
 		return s
 	}
@@ -521,7 +525,7 @@ func (in TableIn) duration(n, tic int, rules Rules) string {
 	if beats == 1 {
 		unit = " beat"
 	}
-	s += " (" + strconv.FormatFloat(beats, 'f', -1, 64) + unit
+	s += " (" + beatsText(beats) + unit
 	if in.Tempo > 0 {
 		s += fmt.Sprintf(", %.2f s at %s BPM", beats*60/in.Tempo, strconv.FormatFloat(in.Tempo, 'f', -1, 64))
 	} else {
@@ -613,4 +617,10 @@ func above(rows []map[string]string, r, col int) *cell {
 		}
 	}
 	return nil
+}
+
+// beatsText is a number of beats with at most 3 decimals and no trailing
+// zeros: "4", "0.25", "0.042" (a tick at 24 a beat).
+func beatsText(beats float64) string {
+	return strconv.FormatFloat(math.Round(beats*1000)/1000, 'f', -1, 64)
 }

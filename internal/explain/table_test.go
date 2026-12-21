@@ -119,6 +119,9 @@ func TestSpeed(t *testing.T) {
 		{TableIn{Instrument: true}, "its instrument's TBL.TIC, not seen yet (m8_read the instrument)"},
 		{TableIn{Instrument: true, TIC: "06", Tempo: 120}, "its instrument's TBL.TIC 06: a row every 6 ticks (0.25 beats, 0.12 s at 120 BPM)"},
 		{TableIn{Instrument: true, TIC: "00"}, "its instrument's TBL.TIC 00: a row each time a note triggers the instrument"},
+		// Beats with at most 3 decimals (the M8 counts 24 ticks a beat).
+		{TableIn{Instrument: true, TIC: "01", Tempo: 120}, "its instrument's TBL.TIC 01: a row every 1 tick (0.042 beats, 0.02 s at 120 BPM)"},
+		{TableIn{Instrument: true, TIC: "10", Tempo: 120}, "its instrument's TBL.TIC 10: a row every 16 ticks (0.667 beats, 0.33 s at 120 BPM)"},
 		{TableIn{Rows: table("F: TICFF")}, "TICFF on row F: a row every 5 ms (200 Hz), whatever the tempo"},
 		{TableIn{Rows: table("0: TIC06 TIC0C"), Tempo: 120}, "FX1: TIC06 on row 0: a row every 6 ticks (0.25 beats, 0.12 s at 120 BPM); FX2: TIC0C on row 0: a row every 12 ticks (0.5 beats, 0.25 s at 120 BPM)"},
 		{TableIn{Rows: table("0: TIC06", "8: TIC0C")}, "TIC06 on row 0, TIC0C on row 8: its speed changes as it plays, so no times are given"},
