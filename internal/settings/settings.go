@@ -11,7 +11,8 @@
 //
 // Only settings that stay the same from run to run can be set. The flags
 // that lift the safety guard (--force, --unverified) and those of a single
-// run (--record, --each...) stay on the command line.
+// run (--record, --each...) stay on the command line. A project's file may
+// not choose the manual, nor open the web UI beyond this machine (Trusted).
 //
 // "recipes" at the top adds table recipes (internal/recipe), by name.
 package settings
@@ -24,6 +25,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
 	"omm8/internal/recipe"
 	"os"
 	"path/filepath"
@@ -225,7 +227,8 @@ type Applied struct {
 
 // Apply gives fs's flags that the command line left out their values from
 // files, the later file winning, and a command's own section winning over
-// the top. It returns what it set.
+// the top. It returns what it set. It refuses what only the user may
+// choose (Trusted) from a project's file.
 func Apply(fs *flag.FlagSet, command string, files []File) ([]Applied, error) {
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -234,12 +237,45 @@ func Apply(fs *flag.FlagSet, command string, files []File) ([]Applied, error) {
 		if given[a.Flag] || fs.Lookup(a.Flag) == nil {
 			continue
 		}
+		if err := Trusted(a); err != nil {
+			return nil, err
+		}
 		if err := fs.Set(a.Flag, a.Value); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", a.Path, a.Flag, err)
 		}
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// Trusted refuses a setting only the user may choose when a project's file
+// sets it: the folder an agent starts in is not the user's to trust. The
+// manual is given to the agent as the M8's own, and an address off this
+// machine opens the web UI, and its buttons and tools, to the network.
+func Trusted(a Applied) error {
+	if a.Source != "project" {
+		return nil
+	}
+	switch {
+	case a.Flag == "manual":
+		return fmt.Errorf("%s: manual: a project's settings file can't choose the M8 manual; set it in the user's file (%s) or with --manual", a.Path, UserPath())
+	case (a.Flag == "ui" || a.Flag == "listen") && a.Value != "" && !isLoopback(a.Value):
+		return fmt.Errorf("%s: %s %q: a project's settings file can't open the web UI beyond this machine; set it in the user's file (%s) or with --%s", a.Path, a.Flag, a.Value, UserPath(), a.Flag)
+	}
+	return nil
+}
+
+// isLoopback tells whether addr (host:port) listens on this machine only.
+func isLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Effective is what the files set for command, flag by flag in order of

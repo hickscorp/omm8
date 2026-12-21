@@ -45,7 +45,13 @@ func parseWithSettings(fs *flag.FlagSet, command string, args []string) ([]setti
 	if err != nil {
 		return nil, err
 	}
-	_, err = settings.Apply(fs, command, files)
+	applied, err := settings.Apply(fs, command, files)
+	// Say what the directory's file chose: it is not the user's own.
+	for _, a := range applied {
+		if a.Source == "project" {
+			logf("omm8: %s sets --%s %s", a.Path, a.Flag, a.Value)
+		}
+	}
 	return files, err
 }
 
@@ -76,7 +82,11 @@ func config(args []string, out io.Writer) error {
 	}
 	for _, c := range slices.Sorted(maps.Keys(settings.Settable)) {
 		for _, a := range settings.Effective(c, files) {
-			fmt.Fprintf(out, "omm8 %s --%s %s\t(%s)\n", c, a.Flag, a.Value, a.Source)
+			source := a.Source
+			if settings.Trusted(a) != nil {
+				source += ", refused: only the user's file or the command line may set it"
+			}
+			fmt.Fprintf(out, "omm8 %s --%s %s\t(%s)\n", c, a.Flag, a.Value, source)
 		}
 	}
 	recipes := settings.Recipes(files)

@@ -23,7 +23,7 @@ omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large
 
 `serve --clock` (and `bridge --clock`) reads the M8's MIDI out in the background: its clock, start, stop and song position. `m8_state` then has `clock` (the tempo in BPM, `beat_ms`, `bar_ms`, whether the song plays and where, as bar.beat.step from where playback started), and the web UI's **Live** card shows them with a light on each beat. The M8 sends them only with PROJECT > MIDI SETTINGS > SYNC OUT on `CLOCK` or more (`CLK+TRANSP+SPP` gives the position too): a setting saved in the song, which you turn on; until then `clock` says how. While omm8 reads it, no other program can read the M8's MIDI: leave `--clock` off when a DAW syncs to the M8. `bridge` takes `--audio` too.
 
-`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual` and `serve`, or `"manual"` in a settings file): a PDF, or its text with a form feed between pages.
+`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual` and `serve`, or `"manual"` in your settings file): a PDF, or its text with a form feed between pages.
 
 Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
 
@@ -61,6 +61,8 @@ An option given on the command line wins over both. A key at the top sets an opt
 | `tools`  | `--tools`  | `serve`                               |
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.
+
+A project's file belongs to whatever folder the agent starts in, so it may not choose the manual (`manual`, given to the agent as the M8's own), nor open the web UI beyond this machine (`ui` or `listen` on an address other than `127.0.0.1`, `[::1]` or `localhost`): those stop the command, and go in your file or on the command line. omm8 says on stderr each option a project's file sets.
 
 ### Table recipes
 
