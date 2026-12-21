@@ -22,7 +22,8 @@ func (e *Editor) EQNames() []string {
 }
 
 // OpenEQ opens the EQ editor called name: its button's view, the cursor
-// on the button, then EDIT.
+// on the button, then EDIT. On the way to the mix's, the mixer's track row
+// moves the song's track column: ReadEQ puts it back.
 func (e *Editor) OpenEQ(name string) (view.View, error) {
 	b, ok := e.prof.Firmware.Nav.EQ[name]
 	if !ok {
@@ -35,7 +36,11 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 	var err error
 	switch b.View {
 	case "mixer":
-		v, err = e.GotoMixer()
+		var song *view.Position
+		v, song, err = e.reach("mixer", "the mixer")
+		if e.trackWas == nil {
+			e.trackWas = song
+		}
 	case e.prof.Firmware.Nav.Effects.Kind:
 		v, err = e.GotoEffects()
 	default:
@@ -67,19 +72,45 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 }
 
 // ReadEQ returns the values of EQ name, by band and parameter ("LOW
-// GAIN").
+// GAIN"). It ends the EQ's action: the song's track column, which the
+// mixer's track row moved on the way, is put back, as SetMixer does.
 func (e *Editor) ReadEQ(name string) (map[string]string, error) {
+	values, err := e.readEQ(name)
+	e.eqTrackBack(err)
+	return values, err
+}
+
+// readEQ is ReadEQ without the track put back.
+func (e *Editor) readEQ(name string) (map[string]string, error) {
 	if _, err := e.OpenEQ(name); err != nil {
 		return nil, err
 	}
 	return e.placedValues(e.prof.Firmware.Nav.EQ[name].Kind)
 }
 
+// eqTrackBack puts back the song's track column OpenEQ moved (trackWas).
+func (e *Editor) eqTrackBack(err error) {
+	song := e.trackWas
+	e.trackWas = nil
+	e.putTrackBack(song, err)
+}
+
 // SetEQ sets values of EQ name by band and parameter: "LOW GAIN": "-3",
 // "MID FREQ": "800", "HIGH TYPE": "HI.CUT". Numbers are reached, or the
 // nearest the M8 has (past the end of their range, an error); TYPE and
-// MODE are names. Everything is checked before the first press.
+// MODE are names. Everything is checked before the first press. It leaves
+// the EQ open for ReadEQ, which puts back the song's track column; after
+// a failure it puts it back itself.
 func (e *Editor) SetEQ(name string, params map[string]string) (view.View, error) {
+	v, err := e.setEQ(name, params)
+	if err != nil {
+		e.eqTrackBack(err)
+	}
+	return v, err
+}
+
+// setEQ is SetEQ without the track put back.
+func (e *Editor) setEQ(name string, params map[string]string) (view.View, error) {
 	b, ok := e.prof.Firmware.Nav.EQ[name]
 	if !ok {
 		return e.View(), errorf("no EQ %s; there are %s", quote(name), strings.Join(e.EQNames(), ", "))

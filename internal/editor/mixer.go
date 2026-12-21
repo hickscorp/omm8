@@ -52,8 +52,14 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 			break
 		}
 	}
-	// Put the song's track column back, after a failure too; but not when
-	// the user took the cursor, nor when the action was cancelled.
+	e.putTrackBack(song, err)
+	return v, err
+}
+
+// putTrackBack puts the song's track column back where it was (song)
+// before the mixer's track row moved it, after a failure too (err); but
+// not when the user took the cursor, nor when the action was cancelled.
+func (e *Editor) putTrackBack(song *view.Position, err error) {
 	if song != nil && song.Row >= 0 && !IsInterference(err) && e.ctx.Err() == nil {
 		w, gerr := e.GotoView("song")
 		if gerr == nil && w.CursorColumn != nil && *w.CursorColumn != song.Column {
@@ -61,7 +67,6 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 			e.MoveCursor(&row, song.Column)
 		}
 	}
-	return v, err
 }
 
 // ReadMixer returns the mixer's parameters by label.

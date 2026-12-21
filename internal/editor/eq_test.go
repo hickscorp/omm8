@@ -45,3 +45,27 @@ func TestSetEQPastItsRange(t *testing.T) {
 		t.Fatalf("past the range: %v (presses %v)", err, ed.Log)
 	}
 }
+
+// The mixer's track row is the song's track column: reading the mix's EQ
+// walks it, and puts it back (features-14).
+func TestReadEQPutsTheTrackBack(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	row := 0
+	if _, err := ed.MoveCursor(&row, "track3"); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	if _, err := ed.SetEQ("MIX", map[string]string{"LOW GAIN": "1"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.ReadEQ("MIX"); err != nil {
+		r.fail(t, ed, err)
+	}
+	if v := ed.View(); v.Kind != "song" || v.CursorColumn == nil || *v.CursorColumn != "track3" {
+		t.Fatalf("song cursor after the mix's EQ: %s (presses %v)", v.Summary(), ed.Log)
+	}
+}

@@ -96,6 +96,9 @@ type Editor struct {
 	// while other tracks had one, when omm8 wrote their song cells.
 	stillTracks map[int]bool
 	at          *view.Position // where the editor last put the cursor
+	// trackWas is the song cursor before the mixer's track row moved
+	// its track, on the way to the mix's EQ: ReadEQ puts it back.
+	trackWas *view.Position
 	// instrumentWas is the instrument the instrument view showed before
 	// omm8 stepped the table view through other instruments' tables
 	// (which makes them current) to reach a table above them: Restore
