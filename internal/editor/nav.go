@@ -570,15 +570,23 @@ func (e *Editor) gotoProjectItem(label, item string) (view.View, error) {
 	if !reached {
 		return v, errorf("could not reach the %q row", label)
 	}
-	for range 6 {
-		if v.CursorText != nil && strings.TrimSpace(*v.CursorText) == item {
-			return v, nil
-		}
-		if v, err = e.Press("right"); err != nil {
-			return v, err
-		}
-		if v.CursorRow == nil || *v.CursorRow != target {
-			break
+	// The item may be on either side of the cursor: left to the row's
+	// start (where the cursor stops moving), then right to its end.
+	for _, chord := range []string{"left", "right"} {
+		for range 6 {
+			at := cursorValue(v)
+			if at == item {
+				return v, nil
+			}
+			if v, err = e.Press(chord); err != nil {
+				return v, err
+			}
+			if v.CursorRow == nil || *v.CursorRow != target {
+				return v, errorf("the cursor left the %q row looking for %q (%s)", label, item, v.Summary())
+			}
+			if cursorValue(v) == at {
+				break
+			}
 		}
 	}
 	return v, errorf("no %q on the %q row", item, label)

@@ -19,6 +19,11 @@ func TestLoad(t *testing.T) {
 		m.Songs["/DEMOS/DEMO1.m8s"] = true
 	})
 	ed := r.editor()
+	// A save first leaves the cursor on SAVE, right of LOAD.
+	r.m8.Do(func(m *vm8.M8) { copy(m.Project.Name[:], "8") })
+	if _, err := ed.Save("/SONGS", false); err != nil {
+		r.fail(t, ed, err)
+	}
 	loaded, err := ed.Load("/demos/demo1")
 	if err != nil || loaded != (Loaded{Path: "/DEMOS/DEMO1.M8S", Name: "DEMO1"}) {
 		t.Fatalf("loaded %+v, %v", loaded, err)
@@ -28,7 +33,7 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("loaded %+v, %v", loaded, err)
 	}
 	for _, c := range []struct{ file, want string }{
-		{"/SONGS/NOPE.m8s", "no song NOPE.m8s in /SONGS (it has: JAM.M8S)"},
+		{"/SONGS/NOPE.m8s", "no song NOPE.m8s in /SONGS (it has: 8.M8S, JAM.M8S)"},
 		{"/NOPE/JAM.m8s", "no directory NOPE in / (it has: DEMOS, SONGS)"},
 		{"/", "no song in"},
 	} {
