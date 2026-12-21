@@ -91,6 +91,7 @@
     "retrigs",
     "REVLOOP",
     "RISEFALL",
+    "RNDFF",
     "RNLF",
     "RNLFF",
     "rslave",
