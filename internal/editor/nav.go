@@ -733,8 +733,18 @@ func (e *Editor) reach(kind, name string) (view.View, *view.Position, error) {
 	}
 	song := v.Position()
 	e.at = nil
-	if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, e.waits().Moved); err != nil {
-		return v, nil, err
+	// Three tries: a press can be dropped during playback, and the song
+	// view then stays.
+	for range 3 {
+		if v, err = e.pressUntil(chord, func(w view.View) bool { return w.Kind == kind }, e.waits().Moved); err != nil {
+			return v, nil, err
+		}
+		if v.Kind == kind {
+			break
+		}
+		if v = e.knownView(e.waits().Known); v.Kind != song.Kind && v.Kind != kind {
+			break // somewhere else: not a dropped press
+		}
 	}
 	if v.Kind != kind {
 		return v, nil, errorf("could not open %s (%s)", name, v.Summary())
