@@ -236,16 +236,38 @@ func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step stri
 		if err != nil {
 			return nil, err
 		}
-		var ticks []int
-		for r := range 16 {
-			n, err := strconv.ParseUint(g.Rows[fmt.Sprintf("%X", r)]["ticks"], 16, 8)
-			if err != nil {
-				break // the groove ends at its first empty row
-			}
-			ticks = append(ticks, int(n))
-		}
-		return nil, nil2(ed.SetGroove(0, ticks))
+		return nil, nil2(ed.SetGroove(0, grooveTicks(g)))
 	})
+
+	// The last groove, when it holds a new project's ticks, written far
+	// from them (06 to 18 is no single edit+left/right step, and edit+up
+	// moves the swing there), read back, and put back.
+	if conn, _, err := tu.dev.Conn(ctx); err == nil {
+		fw := conn.Profile().Firmware
+		number, fresh := fw.Nav.Last["groove"], fw.NewGroove
+		var ticks []int
+		do("read the last groove", func(ed *editor.Editor) (any, error) {
+			if err := fromPhrase(ed); err != nil {
+				return nil, err
+			}
+			g, err := ed.ReadGrid("groove", number)
+			ticks = grooveTicks(g)
+			return nil, err
+		})
+		if slices.Equal(ticks, fresh) && len(fresh) == 2 {
+			undo = append(undo, func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetGroove(number, fresh)) })
+			far := []int{fresh[0] + 0x12, fresh[1]}
+			do("write the last groove far", func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetGroove(number, far)) })
+			got := do("read the last groove back", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("groove", number) })
+			if g := grooveTicks(got.Value.(editor.Grid)); !slices.Equal(g, far) {
+				t.Errorf("groove %02X reads %02X, not %02X", number, g, far)
+			}
+			do("put the last groove back", func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetGroove(number, fresh)) })
+			undo = undo[:len(undo)-1]
+		} else {
+			t.Logf("groove %02X holds %02X, not a new project's: not written", number, ticks)
+		}
+	}
 
 	do("empty it all", func(ed *editor.Editor) (any, error) {
 		if _, err := ed.SetPhrase(phrase, nil, true, false); err != nil {
@@ -338,6 +360,19 @@ func emptySongCell(ed *editor.Editor, row, track int) error {
 		return err
 	}
 	return nil2(ed.SetSong(map[editor.SongCell]*int{{Row: row, Track: track}: nil}))
+}
+
+// grooveTicks are a groove's ticks, up to its first empty row.
+func grooveTicks(g editor.Grid) []int {
+	var ticks []int
+	for r := range 16 {
+		n, err := strconv.ParseUint(g.Rows[fmt.Sprintf("%X", r)]["ticks"], 16, 8)
+		if err != nil {
+			break // the groove ends at its first empty row
+		}
+		ticks = append(ticks, int(n))
+	}
+	return ticks
 }
 
 // nil2 keeps only the error of a two-valued call.

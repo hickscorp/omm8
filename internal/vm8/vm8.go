@@ -817,6 +817,11 @@ func (m *M8) adjust(dir wire.Buttons) {
 	case "inst. mods":
 		m.modAdjust(dr, dc)
 		return
+	case "groove":
+		if dr != 0 && m.prof.Firmware.Edit.GrooveSwing {
+			m.swing(-dr)
+			return
+		}
 	}
 	p, col := m.at()
 	if p == nil {
@@ -1369,6 +1374,24 @@ var (
 	ColorLabel     = labelColor
 	ColorRowAccent = rowAccent
 )
+
+// swing is edit+up (d 1) or edit+down (d -1) on a groove's ticks: a tick
+// moves from the next row to the cursor's, or back, as the manual says
+// (p. 26). Seen on 6.6.5 on row 0 of a two-step groove only: 06 06 gave
+// 07 05, and further edit+up down to 00 on row 1. The cursor's last row
+// pairs with the row above, and an empty row changes nothing (guesses).
+func (m *M8) swing(d int) {
+	g := &m.Grooves[m.groove]
+	r, other := m.grooveRow, m.grooveRow+1
+	if other == len(g) {
+		other = r - 1
+	}
+	a, b := &g[r], &g[other]
+	if *a == empty || *b == empty || *a+d < 0 || *a+d > 0xFF || *b-d < 0 || *b-d > 0xFF {
+		return
+	}
+	*a, *b = *a+d, *b-d
+}
 
 // drawGroove draws the groove view's ticks, and returns its cursor.
 func (m *M8) drawGroove(put putFunc) (curRow, curCol, curW int) {
