@@ -48,3 +48,16 @@ func TestGotoHalfPosition(t *testing.T) {
 		}
 	}
 }
+
+// A sweep is bounded, and its length can't be negative: its changes count
+// as omm8's while it runs.
+func TestSweepLength(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	for _, ms := range []int{-1, 1_000_000_000} {
+		out := call(t, cs, "m8_midi_cc", map[string]any{"cc": 1, "value": 10, "from_value": 0, "duration_ms": ms})
+		if !strings.HasPrefix(out, "FAILED: duration_ms must be 0-300000") {
+			t.Errorf("%d ms: %s", ms, out)
+		}
+	}
+}

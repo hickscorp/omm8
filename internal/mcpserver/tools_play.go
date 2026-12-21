@@ -87,7 +87,7 @@ forgets its mappings when it restarts: map again to tell it.`,
 		CC         int  `json:"cc" jsonschema:"CC 0-119"`
 		Value      int  `json:"value" jsonschema:"0-127"`
 		FromValue  *int `json:"from_value,omitempty" jsonschema:"Start of a sweep"`
-		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep"`
+		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep, up to 300000 (5 min)"`
 		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
 	}
 	tool(ts, "m8_midi_cc", `Send MIDI CC `+"`cc` = `value`"+` (0-127) to the M8. A mapped CC sets its
@@ -101,6 +101,7 @@ the background (a new sweep on the same CC replaces it).`,
 				outOfRange("cc", in.CC, 0, 119),
 				outOfRange("value", in.Value, 0, 127),
 				outOfRange("channel", channel, 1, 16),
+				outOfRange("duration_ms", in.DurationMS, 0, maxSweepMS),
 			)
 			if bad == nil && in.FromValue != nil {
 				bad = outOfRange("from_value", *in.FromValue, 0, 127)
@@ -309,6 +310,10 @@ func (s *Server) midiOut() (midi.Out, error) {
 
 // maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
 const maxNoteMS = 60_000
+
+// maxSweepMS bounds a CC sweep: its changes count as omm8's while it
+// runs, and a player's edit of that parameter would go unseen.
+const maxSweepMS = 300_000
 
 // noteOff sends off after d, or when the server closes, whichever is first.
 func (s *Server) noteOff(d time.Duration, off func()) {
