@@ -122,7 +122,10 @@ func parse(b []byte) (map[string]map[string]string, map[string]recipe.Recipe, er
 			}
 			continue
 		}
-		if flags, ok := Settable[key]; ok {
+		// "manual" names a command and a flag: an object is the command's
+		// section, anything else the flag.
+		_, isFlag := topKind(key)
+		if flags, ok := Settable[key]; ok && (isObject(raw) || !isFlag) {
 			var section map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &section); err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", key, err)
@@ -151,6 +154,14 @@ func parse(b []byte) (map[string]map[string]string, map[string]recipe.Recipe, er
 		set(out, "", key, v)
 	}
 	return out, recipes, nil
+}
+
+// isObject tells whether raw is a JSON object.
+func isObject(raw json.RawMessage) bool {
+	if b := bytes.TrimSpace(raw); len(b) > 0 {
+		return b[0] == '{'
+	}
+	return false
 }
 
 // set records value v of flag name for command.

@@ -116,3 +116,20 @@ func TestRecipes(t *testing.T) {
 		t.Errorf("recipes beside flags: %+v", got)
 	}
 }
+
+// "manual" is both a command and a flag: a string at the top is the flag,
+// for serve and manual; an object, the manual command's section.
+func TestManualAtTheTop(t *testing.T) {
+	files, err := Load(write(t, "user.json", `{"manual": "/m8/manual.pdf"}`), write(t, "project.json", `{"manual": {"manual": "/m8/other.pdf"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[string]string{"serve": "/m8/manual.pdf", "manual": "/m8/other.pdf"} {
+		if got := Effective(c, files); len(got) != 1 || got[0].Value != want {
+			t.Errorf("%s: %+v, want manual %s", c, got, want)
+		}
+	}
+	if _, err := Load(write(t, "c.json", `{"serve": "x"}`), ""); err == nil || !strings.Contains(err.Error(), "serve: json") {
+		t.Errorf("serve as a string: %v, want a JSON error", err)
+	}
+}
