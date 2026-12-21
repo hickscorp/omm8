@@ -98,7 +98,7 @@ Major: replace `03` by `04`. Dominant 7th: 00 04 07 0A. Sus4: 00 05 07 0C. 3-not
 
 ### 7.2 Octave bounce
 
-`TABLE TIC` `06` (one bounce per 16th) or `03`. N: rows 00,02,04,...,0E = `00`; rows 01,03,...,0F = `0C`. For a 2-octave sweep use 00 0C 18 0C. Good on bass at C-1/C-2.
+`TABLE TIC` `06` (one bounce per 16th) or `03`. N: rows 00,02,04,...,0E = `00`; rows 01,03,...,0F = `0C`. For a 2-octave sweep use 00 0C 18 0C. Good on a WavSynth bass at C-3/C-4 (its C-1 and C-2 are under 20 Hz).
 
 ### 7.3 Drum roll / retrigger
 
@@ -112,7 +112,7 @@ The simplest roll is `RET` on a single row in FX1 (works in a phrase or table; `
 
 ### 7.4 Pitch envelope kick / tom zap
 
-Phrase note low (e.g. C-1 or C-2). `TABLE TIC` `01`:
+Phrase note low: C-3 or C-4 on a WavSynth (its C-1 and C-2 are under 20 Hz); on other engines, check the pitch with `m8_listen`. `TABLE TIC` `01`:
 
 | Row | N   | FX1     |
 | --- | --- | ------- |

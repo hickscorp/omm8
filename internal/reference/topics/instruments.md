@@ -186,8 +186,8 @@ Each track plays one note at a time [p. 5]. Options, from cheapest:
 
 Names of destinations come from the modulator DEST list on the device; look for the parameter name given. "mod1" = first modulator slot (modulation.md).
 
-- Sub bass (Wavsynth): SHAPE SAW or PULSE 50%; FILTER LOW-PASS, CUTOFF ~30-50, RES ~20; mod1 AHD to CUTOFF with short DEC (ATK 00); TRANSP. ON; notes C-1 to C-2.
-- Wide pad (Hypersynth): chord bank with a minor/major 7th voicing; SWARM ~30, WIDTH FF, SUBOSC ~90; FILTER LOW-PASS CUTOFF ~70; mod1 ADSR to volume with long ATK/REL; REV send ~60.
+- Sub bass (Wavsynth): SHAPE SAW or PULSE 50%; FILTER LOW-PASS, CUTOFF ~30-50, RES ~20; mod1 AHD to CUTOFF with short DEC (ATK 00); TRANSP. ON; notes C-3 to C-4 (about 33-65 Hz: a WavSynth sounds two octaves below its note names, so C-1 and C-2 are under 20 Hz).
+- Wide pad (Hypersynth): chord bank with a minor/major 7th voicing; SWARM ~0C (28 is out of tune), WIDTH FF, SUBOSC ~90; FILTER LOW-PASS CUTOFF ~70; mod1 ADSR to volume with long ATK/REL; REV send ~60.
 - Pluck (Macrosynth): SHAPE PLUCKED, TIMBRE ~50 (damping), COLOR ~80; or Wavsynth SAW with AHD on CUTOFF and a short volume AHD.
 - Kick: Macrosynth KICK (TIMBRE = decay, COLOR = tone, note = tune) at C-1/C-2; or any synth with a table pitch drop (tables.md cookbook 3); TRANSP. OFF.
 - Snare / hat: Macrosynth SNARE (COLOR = snappy) / CYMBAL with short AHD on volume; TRANSP. OFF.

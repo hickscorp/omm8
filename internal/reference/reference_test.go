@@ -24,6 +24,10 @@ func TestRetractedAdvice(t *testing.T) {
 	for _, c := range []struct{ topic, text, why string }{
 		{"live-performance", "Before a risky edit, snapshot", "recall replaces the whole song, the player's edits included"},
 		{"live-performance", "Take one before experimenting", "recall replaces the whole song, the player's edits included"},
+		{"instruments", "notes C-1 to C-2", "a WavSynth sounds two octaves below its note names: C-1 to C-2 is under 20 Hz"},
+		{"tables", "Good on bass at C-1/C-2", "a WavSynth bass there is under 20 Hz"},
+		{"tables", "(e.g. C-1 or C-2)", "a WavSynth note there is under 20 Hz"},
+		{"instruments", "SWARM ~30", "SWARM 28 is out of tune"},
 	} {
 		text, ok := Topic(c.topic)
 		if !ok {
