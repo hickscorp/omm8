@@ -258,3 +258,51 @@ func TestEffectSettings(t *testing.T) {
 		t.Error("edit+option allowed: it deletes on grids only")
 	}
 }
+
+// The player's buttons reach the M8 with omm8's, so the guard counts them:
+// DOWN while the player holds EDIT is an EDIT chord.
+func TestCheckConnCountsThePlayer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p := profile.Fallback()
+	p.Firmware.Versions.To = wire.Version{Major: 9, Minor: 9, Patch: 9}
+	c, err := device.New(vm8.New(p), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fw := c.Profile().Firmware
+	if err := CheckConn(ctx, c, wire.Down, 1, &fw); err != nil {
+		t.Fatalf("down alone: %v", err)
+	}
+	c.SetPlayerButtons(wire.Edit)
+	if err := CheckConn(ctx, c, wire.Down, 1, &fw); err == nil {
+		t.Fatal("down with the player's EDIT passed on an unmeasured M8")
+	}
+}
+
+// SHIFT+EDIT on the mixer and the project view recalls the song snapshot,
+// which replaces the whole song (manual p. 31, 39): refused. On a phrase
+// it pastes, as before.
+func TestSnapshotRecall(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	for _, v := range []view.View{
+		{Kind: "mixer", CursorText: ptr("E0"), CursorColumn: ptr("MIX")},
+		{Kind: "project", CursorText: ptr("120.00"), CursorColumn: ptr("TEMPO")},
+		{Kind: "project", CursorText: ptr("A"), CursorColumn: ptr("NAME")},
+	} {
+		if err := Check(v, wire.Shift|wire.Edit, 1, &fw); err == nil || !strings.Contains(err.Error(), "snapshot") {
+			t.Errorf("shift+edit on %s %s: %v", v.Kind, *v.CursorColumn, err)
+		}
+		if err := Check(v, wire.Edit|wire.Up, 1, &fw); err != nil && v.Kind == "mixer" {
+			t.Errorf("edit+up on the mixer: %v", err)
+		}
+	}
+	phrase := view.View{Kind: "phrase", CursorText: ptr("C-4"), CursorColumn: ptr("note")}
+	if err := Check(phrase, wire.Shift|wire.Edit, 1, &fw); err != nil {
+		t.Errorf("shift+edit on a phrase: %v", err)
+	}
+}

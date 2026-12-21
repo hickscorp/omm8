@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -84,7 +85,11 @@ func (e *Editor) setName(label, name string) (view.View, error) {
 			return e.View(), err
 		}
 		was := f.shown()
-		if err := e.typeChar(name[i]); err != nil {
+		orig := byte(0) // an empty place has no character to go back to
+		if i < len(nameText(was)) {
+			orig = was[i]
+		}
+		if err := e.typeChar(name[i], orig); err != nil {
 			// Letting go wrote the character under the picker's cursor: on
 			// a place that was empty, delete it again.
 			if i >= len(nameText(was)) {
@@ -188,17 +193,26 @@ func (e *Editor) cursorAny() (place, bool) {
 	return p, found
 }
 
-// typeChar writes c over the name's character under the cursor with the
-// character picker, which moves the cursor to the next character.
-func (e *Editor) typeChar(c byte) error {
-	cp := e.layout().CharPicker
-	tr, tc := -1, -1
+// charKey is where c is among the character picker's keys.
+func charKey(cp profile.CharPicker, c byte) (row, col int, ok bool) {
+	row, col = -1, -1
 	for r, keys := range cp.Keys {
 		if i := strings.IndexByte(keys, c); i >= 0 {
-			tr, tc = r, i
+			row, col = r, i
 		}
 	}
-	if tr < 0 {
+	return row, col, row >= 0
+}
+
+// typeChar writes c over the name's character under the cursor with the
+// character picker, which moves the cursor to the next character. orig is
+// the character that was there, 0 for an empty place: when the picker
+// can't reach c, it goes back to orig before letting go, which writes the
+// character under its cursor.
+func (e *Editor) typeChar(c, orig byte) error {
+	cp := e.layout().CharPicker
+	tr, tc, ok := charKey(cp, c)
+	if !ok {
 		return errorf("the character picker has no %q", c)
 	}
 	if err := e.holdEdit("the character picker"); err != nil {
@@ -209,6 +223,9 @@ func (e *Editor) typeChar(c byte) error {
 		return errorf("the character picker did not open (%s)", p.Summary())
 	}
 	err := e.pickChar(cp, tr, tc)
+	if br, bc, ok := charKey(cp, orig); err != nil && ok {
+		e.pickCharBack(cp, br, bc)
+	}
 	if rerr := e.releaseEdit(); err == nil {
 		err = rerr
 	}
@@ -219,6 +236,21 @@ func (e *Editor) typeChar(c byte) error {
 		err = qerr
 	}
 	return err
+}
+
+// pickCharBack moves the open character picker back to row tr, column tc
+// of its keys, the character that was there, before EDIT is let go. It
+// runs even when the call was cancelled, for a few seconds at most; the
+// name read afterwards says whether it got there.
+func (e *Editor) pickCharBack(cp profile.CharPicker, tr, tc int) {
+	ctx := e.ctx
+	defer func() { e.ctx = ctx }()
+	var cancel context.CancelFunc
+	e.ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), e.waits().PickerBack)
+	defer cancel()
+	if e.View().Kind == "charpicker" {
+		_ = e.pickChar(cp, tr, tc)
+	}
 }
 
 // pickChar moves the open character picker's cursor to row tr, column tc
@@ -259,10 +291,10 @@ func (e *Editor) pickChar(cp profile.CharPicker, tr, tc int) error {
 		if err := e.heldPress(dir, 1); err != nil {
 			return err
 		}
-		if now, _ := e.cursorAny(); now == here {
-			if stuck++; stuck > 2 {
-				return errorf("the character picker's cursor doesn't move toward %q", cp.Keys[tr][tc])
-			}
+		if now, _ := e.cursorAny(); now != here {
+			stuck = 0 // only presses dropped in a row mean it can't move
+		} else if stuck++; stuck > 2 {
+			return errorf("the character picker's cursor doesn't move toward %q", cp.Keys[tr][tc])
 		}
 	}
 	return errorf("could not reach %q in the character picker", cp.Keys[tr][tc])

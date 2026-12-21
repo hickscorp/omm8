@@ -302,10 +302,10 @@ func TestButtonsUnion(t *testing.T) {
 		defer f.mu.Unlock()
 		return f.buttons[len(f.buttons)-1]
 	}
-	c.SetPlayerButtons(wire.Shift)
 	c.SetButtons(wire.Edit)
+	c.SetPlayerButtons(wire.Shift)
 	if b := last(); b != wire.Shift|wire.Edit {
-		t.Fatalf("omm8's EDIT: sent %s", b)
+		t.Fatalf("the player's SHIFT: sent %s", b)
 	}
 	c.SetPlayerButtons(0)
 	if b := last(); b != wire.Edit {

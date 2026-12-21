@@ -299,6 +299,11 @@ func (e *Editor) pressedEdit(chord wire.Buttons) {
 // itself, and waits for the screen to settle. It still keeps out of the
 // double-tap window.
 func (e *Editor) pressUnchecked(chord wire.Buttons) error {
+	if (chord|e.conn.Held())&wire.Edit != 0 {
+		if err := e.measured(); err != nil {
+			return err
+		}
+	}
 	if err := e.waitDoubleTap(chord); err != nil {
 		return err
 	}
@@ -313,15 +318,36 @@ func (e *Editor) pressUnchecked(chord wire.Buttons) error {
 	return err
 }
 
+// measured refuses EDIT on an M8 omm8 never measured, as the safety guard
+// does, for the presses that go past the guard (pressUnchecked, holdEdit)
+// and before saving or loading starts: allowed or not, EDIT then writes
+// where a misread screen says.
+func (e *Editor) measured() error {
+	if err := safety.Unmeasured(e.conn); err != nil {
+		return &Error{err.Error()}
+	}
+	return nil
+}
+
 // holdEdit holds EDIT down, out of the double-tap window, for a picker
 // (the effect picker, the character picker). what names it in the log.
-// releaseEdit must follow.
+// releaseEdit must follow when it succeeds; when it fails, nothing is left
+// held.
 func (e *Editor) holdEdit(what string) error {
+	if err := e.measured(); err != nil {
+		return err
+	}
 	if err := e.waitDoubleTap(wire.Edit); err != nil {
 		return err
 	}
 	e.Log = append(e.Log, "edit~ ("+what+")")
-	return e.conn.Hold(e.ctx, wire.Edit, 0)
+	if err := e.conn.Hold(e.ctx, wire.Edit, 0); err != nil {
+		// A cancel just as EDIT went down keeps it down: let go, or the
+		// player's arrows would change values.
+		_ = e.releaseEdit()
+		return err
+	}
+	return nil
 }
 
 // releaseEdit lets go of EDIT (and anything held with it), even when the
@@ -610,10 +636,13 @@ func (e *Editor) receiptFor(key model.Key, before string) *Receipt {
 	return r
 }
 
-// IsInterference tells whether err means the user is using the M8.
+// IsInterference tells whether err means the user is using the M8: an
+// *Interference, or a press the connection did not send because the
+// player holds a button (*device.PlayerHeldError).
 func IsInterference(err error) bool {
 	var i *Interference
-	return errors.As(err, &i)
+	var held *device.PlayerHeldError
+	return errors.As(err, &i) || errors.As(err, &held)
 }
 
 // quote shows s in quotes for messages.

@@ -82,6 +82,10 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 		return &Error{Reason: fmt.Sprintf("refusing %s on a view omm8 doesn't know (%s): in file browsers and "+
 			"settings EDIT loads, deletes or changes things", b, v.Summary()), unread: true}
 	}
+	if b&(wire.Shift|wire.Edit) == wire.Shift|wire.Edit && slices.Contains(sf.SnapshotRecall, v.Kind) {
+		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it recalls the song snapshot, which replaces "+
+			"the whole song, the user's changes since included. Only when the user asks for it (allow_dangerous)", b, v.Kind)}
+	}
 	// The effect picker opens from a grid cell, and refuses nothing more.
 	grid := slices.Contains(gridKinds, v.Kind) || v.Kind == "picker"
 	// On a name, edit+option deletes the character under the cursor.
@@ -115,14 +119,15 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 }
 
 // CheckConn checks a press against the connection's screen, counting the
-// buttons it holds. A refusal because the screen was half drawn is checked
-// again once the screen has settled.
+// buttons it holds and those the player holds, which the M8 gets with it.
+// A refusal because the screen was half drawn is checked again once the
+// screen has settled.
 func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, fw *profile.Firmware) error {
-	b |= c.Held()
+	b |= c.Held() | c.PlayerHeld()
 	if b&wire.Edit == 0 {
 		return nil
 	}
-	if err := unmeasured(c); err != nil {
+	if err := Unmeasured(c); err != nil {
 		return err
 	}
 	check := func() (err error) {
@@ -164,7 +169,7 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 		// allow_dangerous lifts the guard on what EDIT does, not on where:
 		// an unmeasured M8's screen may be misread.
 		if (t.Chord|c.Held())&wire.Edit != 0 {
-			if err := unmeasured(c); err != nil {
+			if err := Unmeasured(c); err != nil {
 				c.Release(context.WithoutCancel(ctx))
 				return err
 			}
@@ -218,10 +223,10 @@ func CheckKeyjazz(v view.View, fw *profile.Firmware) error {
 		"move the cursor off the %s column, or to another view, to only hear it", v.Kind, col, col)}
 }
 
-// unmeasured refuses EDIT on an M8 whose profile was never measured, unless
+// Unmeasured refuses EDIT on an M8 whose profile was never measured, unless
 // omm8 was started with --unverified: its screen may be misread, and EDIT
 // would then write where nobody meant.
-func unmeasured(c *device.Conn) error {
+func Unmeasured(c *device.Conn) error {
 	p := c.Profile()
 	if p.Verified() || c.Unverified() {
 		return nil
