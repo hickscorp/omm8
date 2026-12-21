@@ -150,6 +150,36 @@ func Normalize(text string) string {
 	return t
 }
 
+// value is screen text as the model keeps it for k: song and grid cells
+// as Normalize has them ("" when empty), other values trimmed ("--" stays:
+// a scale's note that is off).
+func (k Key) value(text string) string {
+	switch k.Kind {
+	case Song, Chain, Phrase, Table, Groove:
+		return Normalize(text)
+	}
+	return strings.TrimSpace(text)
+}
+
+// twin is the other key of a value two views show: a column of the
+// instrument pool and the instrument's own parameter (DRY, MFX...). The
+// caller holds the lock.
+func (m *Model) twin(k Key) (Key, bool) {
+	switch k.Kind {
+	case Pool:
+		if l, ok := m.poolInst[k.Column]; ok {
+			return InstrumentKey(k.Number, l), true
+		}
+	case Instrument:
+		for c, l := range m.poolInst {
+			if l == k.Column {
+				return PoolKey(k.Number, c), true
+			}
+		}
+	}
+	return Key{}, false
+}
+
 // Change is a cell seen with a new value.
 // Entries are kept in order by seq, which ChangesSince and ChangesAfter use
 // as a bookmark.
@@ -209,6 +239,7 @@ type Model struct {
 	placed   map[string][]string // the names of the placed views' cells, by kind (the layout's Placed)
 	project  []string            // the project's settings (the layout's Project)
 	first    string              // what an instrument draws first (the layout's InstrumentFirst)
+	poolInst map[string]string   // the instrument parameter of each pool column (the layout's Lists[Pool].Instrument)
 
 	cells       map[Key]Entry
 	ui          UI
@@ -272,6 +303,7 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 	}
 	m.project = slices.Clone(lay.Project)
 	m.first = lay.InstrumentFirst
+	m.poolInst = maps.Clone(lay.Lists[Pool].Instrument)
 	m.formats = map[string]*regexp.Regexp{}
 	for k, f := range lay.CellFormats {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
@@ -334,12 +366,17 @@ func (m *Model) EndAction(grace time.Duration) {
 
 // Wrote records that omm8 wrote value into k (seen later, the change is
 // omm8's). Grid cells take the value at once: it was checked on screen.
+// A value another view shows too (the pool's DRY is the instrument's) is
+// omm8's there as well.
 func (m *Model) Wrote(k Key, value string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.written[k] = strings.TrimSpace(value)
+	m.written[k] = k.value(value)
 	if k.Kind != Instrument {
-		m.cells[k] = Entry{Normalize(value), m.now()}
+		m.cells[k] = Entry{k.value(value), m.now()}
+	}
+	if t, ok := m.twin(k); ok {
+		m.written[t] = t.value(value)
 	}
 }
 
@@ -352,16 +389,18 @@ func (m *Model) RawPresses(d time.Duration) {
 }
 
 // source says who changed cell k at time now: "omm8" when raw presses are
-// on, or when k (or its row or instrument) is a target of the editor's
-// current action; "user" otherwise. The caller holds the lock.
+// on, or when k (or its row or instrument, or its twin in another view)
+// is a target of the editor's current action; "user" otherwise. The
+// caller holds the lock.
 func (m *Model) source(k Key, now time.Time) string {
 	if !now.After(m.rawUntil) {
 		return "omm8"
 	}
 	g := k.group()
+	twin, hasTwin := m.twin(k)
 	for _, set := range []map[Key]time.Time{m.targets, m.windows} {
 		for t, until := range set {
-			if !until.Before(now) && (t == k || t.group() == g) {
+			if !until.Before(now) && (t == k || t.group() == g || hasTwin && t == twin) {
 				return "omm8"
 			}
 		}
@@ -414,7 +453,7 @@ func (m *Model) put(k Key, value string, now time.Time) (source string) {
 	delete(m.written, k)
 	if had && old.Value != value {
 		src := m.source(k, now)
-		if wrote && Normalize(mine) == value {
+		if wrote && mine == value {
 			src = "omm8"
 		}
 		m.seq++

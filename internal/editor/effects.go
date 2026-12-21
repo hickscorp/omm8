@@ -225,7 +225,9 @@ func (e *Editor) SetScale(number int, params map[string]string) (view.View, erro
 			return v, errorf("%s never showed %s", l, target)
 		}
 	}
-	return e.View(), nil
+	// Record the scale while the action runs: a note turned off shows --
+	// in its OFFSET and CENTS too, omm8's doing as much as its EN.
+	return e.Observe()
 }
 
 // ReadScale returns scale number's values by label.

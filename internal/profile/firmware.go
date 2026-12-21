@@ -137,6 +137,10 @@ type Grid struct {
 type List struct {
 	Grid
 	Jump, Last int
+	// Instrument names the instrument's own parameter a column shows, by
+	// column, where the list shows it too (the pool's levels and sends
+	// are the instrument's DRY, MFX, DEL, REV and EQ [p. 23]).
+	Instrument map[string]string
 }
 
 // Column is a named grid column.
@@ -330,6 +334,7 @@ func (f Firmware) clone() Firmware {
 	l.Lists = maps.Clone(l.Lists)
 	for k, list := range l.Lists {
 		list.Columns = slices.Clone(list.Columns)
+		list.Instrument = maps.Clone(list.Instrument)
 		l.Lists[k] = list
 	}
 	l.EQTypes, l.EQModes = slices.Clone(l.EQTypes), slices.Clone(l.EQModes)
@@ -403,7 +408,7 @@ var firmware6 = Firmware{
 		// destination ("I00:CUTOFF"), which the cursor doesn't reach.
 		// option+up/down moves 8, as in the pool.
 		Lists: map[string]List{
-			"instrument pool": {Grid: Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}}, Jump: 8, Last: 0x7F},
+			"instrument pool": {Grid: Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}}, Jump: 8, Last: 0x7F, Instrument: map[string]string{"DRY": "DRY", "MX": "MFX", "DE": "DEL", "RV": "REV", "EQ": "EQ"}},
 			"midi mapping":    {Grid: Grid{Columns: []Column{{"CH", 4, 2}, {"CTL", 7, 3}, {"V", 11, 2}, {"MIN", 14, 2}, {"MAX", 17, 2}, {"DEST", 20, 13}}}, Jump: 8, Last: 0x7F},
 		},
 		PlayMarkerCol: 2,

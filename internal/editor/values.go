@@ -403,11 +403,21 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 		return v, err
 	}
 	target := strings.ToUpper(strings.TrimSpace(value))
+	var v view.View
+	var err error
 	if hex2.MatchString(target) {
 		n, _ := hex(target)
-		return e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
+		v, err = e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
+	} else {
+		v, err = e.cycleTo(label, target)
 	}
-	return e.cycleTo(label, target)
+	// The model was told the cursor's text: a named value can show more
+	// ("01PHASER" for a cursor on 01). Record the view while the action
+	// runs, so the value it shows is omm8's too.
+	if err == nil && strings.TrimSpace(e.params()[label].Value) != cursorValue(v) {
+		return e.Observe()
+	}
+	return v, err
 }
 
 // multiCellErr refuses a parameter whose value is several cells side by

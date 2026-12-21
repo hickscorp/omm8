@@ -569,3 +569,81 @@ func TestUserPastePastTheScreen(t *testing.T) {
 		}
 	}
 }
+
+// scaleView is scale 3 with every placed value of the layout, from values
+// (by label) or a plain default.
+func scaleView(values map[string]string) view.View {
+	v := view.View{Kind: Scale, Number: ptr(3), Params: map[string]string{}}
+	for _, c := range profile.Fallback().Firmware.Layout.Placed[Scale] {
+		value := "00"
+		switch {
+		case c.Name == "KEY":
+			value = "C"
+		case strings.HasSuffix(c.Name, " EN"):
+			value = "ON"
+		case c.Name == "TUNE":
+			value = "440."
+		case c.Name == "NAME":
+			value = "MINOR-----------"
+		}
+		if x, ok := values[c.Name]; ok {
+			value = x
+		}
+		v.Params[c.Name] = value
+	}
+	return v
+}
+
+// omm8's own scale write, seen after its action ended, stays omm8's: the
+// model keeps "--" as the screen shows it, as omm8 wrote it (reading-3).
+func TestOwnScaleWrite(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	m.Observe(scaleView(nil), at(1), false)
+	m.Expect(ScaleKey(3, "D EN"))
+	m.Wrote(ScaleKey(3, "D EN"), "--")
+	m.EndAction(0)
+	m.Observe(scaleView(map[string]string{"D EN": "--"}), at(9), false)
+	for _, c := range m.ChangesSince("test") {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's write taken for the player's: %+v", c)
+		}
+	}
+	if e, _ := m.Get(ScaleKey(3, "D EN")); e.Value != "--" {
+		t.Fatalf("D EN %q", e.Value)
+	}
+	if at, _ := m.UserActive(); !at.IsZero() {
+		t.Fatalf("player active at %v", at)
+	}
+}
+
+// A pool level is the instrument's own: omm8's write to the pool, seen on
+// the instrument view, is omm8's, during its action and after (arch-4).
+func TestPoolWriteIsTheInstruments(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	inst := view.View{Kind: Instrument, Number: ptr(3), Params: map[string]string{"TYPE": "WAVSYNTH", "DRY": "C0", "MFX": "00"}}
+	m.Observe(inst, at(1), false)
+	m.SetUp(3)
+	m.Expect(PoolKey(3, "DRY"))
+	m.Wrote(PoolKey(3, "DRY"), "80")
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "DRY": "80", "MFX": "00"}
+	m.Observe(inst, at(2), false)
+	m.Expect(PoolKey(3, "MX"))
+	m.Wrote(PoolKey(3, "MX"), "40")
+	m.EndAction(0)
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "DRY": "80", "MFX": "40"}
+	m.Observe(inst, at(9), false)
+	cs := m.ChangesSince("test")
+	if len(cs) != 2 {
+		t.Fatalf("changes %+v", cs)
+	}
+	for _, c := range cs {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's pool write taken for the player's: %+v", c)
+		}
+	}
+	if !m.OwnInstrument(3) {
+		t.Fatal("omm8's pool write ended its ownership of the instrument")
+	}
+}
