@@ -222,6 +222,13 @@ func TestDescriptionsFollowTheCode(t *testing.T) {
 			t.Errorf("m8_state's description lacks %q, which it answers", want)
 		}
 	}
+	// A view change right after another is dropped while stopped too
+	// (protocol-notes.md, Button timing).
+	for name, text := range map[string]string{"m8_press": desc["m8_press"], "Instructions": Instructions} {
+		if !strings.Contains(text, "even when stopped") {
+			t.Errorf("%s says presses are dropped only during playback", name)
+		}
+	}
 	// The cursor goes back only when the user used the M8 lately (turns.Recent).
 	for name, text := range map[string]string{"m8_read": desc["m8_read"], "Instructions": Instructions} {
 		if !strings.Contains(text, "in the last two minutes") {
