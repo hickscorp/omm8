@@ -1,9 +1,14 @@
-// Package midi sends MIDI to the M8 over USB.
+// Package midi sends MIDI to the M8 over USB, and reads the clock the M8
+// sends back (clock.go).
 //
 // USB MIDI does what the M8's MIDI sockets do: notes (track input, song
 // row cues), CCs (mapped to instrument and mixer parameters), program
 // changes, clock and transport. None of it moves the cursor, so it does
 // not get in the way of someone editing on the device.
+//
+// It opens the M8's ALSA raw MIDI device, which takes one program each
+// way: while omm8 holds it, a DAW can't open it, and the other way round
+// (a busy port fails at once, with EBUSY).
 package midi
 
 import (

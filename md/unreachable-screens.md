@@ -1,9 +1,9 @@
 # Unreachable screens
 
 A design for reaching the M8 screens and numbered things that omm8 can't
-open, starting with tables 80 to FF. Tables 80 to FF are built (branch
-`feature/unreachable-screens`); the inventory of the rest is below; the
-tools for generative tables are not built.
+open, starting with tables 80 to FF. Tables 80 to FF are built, and so are
+the tools for generative tables that came after them; the inventory of the
+rest is below.
 
 ## The gap
 
@@ -76,8 +76,8 @@ Not checked yet:
 - **Putting the user back.** `Restore` puts a user left on table 80 back
   there (tested on the virtual M8).
 - **Moving the instrument.** The steps change the current instrument, so the
-  editor keeps the one it started from, and `Restore` steps the instrument
-  view back to it before it puts the cursor back.
+  editor keeps the one it started from, and `Restore`, when it puts the
+  player back, steps the instrument view back to it first.
 
 ### 2. An inventory of what else is out of reach
 
@@ -89,10 +89,10 @@ behind EDIT, against what omm8 reaches:
 | ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Song, chain, phrase                        | the main row (shift+left/right)                    | read and write (`m8_read`, `m8_set_*`, `m8_write_phrase`, `m8_goto`)                 |
 | Instrument 00-7F                           | the main row                                       | read and write (`m8_read`, `m8_instrument`)                                          |
-| Table 00-FF                                | the main row; option+arrows step the number        | read and write (`m8_read`, `m8_set_table`), 80-FF since this branch                  |
+| Table 00-FF                                | the main row; option+arrows step the number        | read and write (`m8_read`, `m8_set_table`)                                           |
 | Instrument modulators (`INST. MODS`)       | shift+up from the instrument or table view         | read and write (`m8_read` instrument `mods`, `m8_instrument`)                        |
-| Groove 00-FF                               | shift+up from the phrase view                      | read and write (`m8_read`, `m8_groove`)                                              |
-| Project                                    | shift+up from the song or chain view               | its settings (`m8_project`) and SAVE (`m8_save`)                                     |
+| Groove 00-1F                               | shift+up from the phrase view                      | read and write (`m8_read`, `m8_groove`)                                              |
+| Project                                    | shift+up from the song or chain view               | its settings (`m8_project`), SAVE (`m8_save`) and LOAD (`m8_load`)                   |
 | Mixer                                      | shift+down from any view of the main row           | read and write (`m8_mixer`)                                                          |
 | Live mode                                  | shift+left on the song view                        | entered and left by the writes and cues                                              |
 | Effect settings (`X`)                      | shift+down from the mixer                          | read and write (`m8_effects`)                                                        |
@@ -106,10 +106,8 @@ behind EDIT, against what omm8 reaches:
 | Theme, system settings, render, file views | EDIT on PROJECT items (dangerous ones are guarded) | **not reached on purpose**: dangerous, only by `m8_press` with `allow_dangerous`     |
 
 Nothing is above the project view, and nothing below the effect settings.
-None of the views out of reach is small enough to build without being asked
-for; they go under _Next_ in [DEVELOPMENT.md](../DEVELOPMENT.md): the
-effect settings and the scale editor first, since a song's sound and key
-depend on them.
+What is still out of reach is under _Next_ in
+[DEVELOPMENT.md](../DEVELOPMENT.md).
 
 ### 3. Docs and tests (done)
 
@@ -124,67 +122,29 @@ depend on them.
   [mcp-tools.md](mcp-tools.md) and the `tables` topic of `m8_docs`: tables
   80 to FF, reached by number. A line in [CHANGELOG.md](../CHANGELOG.md).
 
-## Then: tools for generative tables
+## Tools for generative tables (built)
 
-Once tables 80 to FF are reachable, omm8 can help agents write generative
+Once tables 80 to FF were reachable, omm8 could help agents write generative
 music: songs whose phrases hold few notes, and whose tables roll dice (`RNL`,
-`RND`, `CHA`) and run alongside the voices (`TBX`). The M8's demo
-`GEN_FLUTEALCHEMY` is built that way. These ideas go roughly from the
-cheapest to the largest; each is its own step, built when the user asks.
+`RND`, `CHA`) and run alongside the voices (`TBX`), as the M8's demo
+`GEN_FLUTEALCHEMY` does. Ideas 1 to 6 are built:
 
-1. **A free table, picked for you.** `table: "auto"` in `m8_set_table` takes
-   a table above 7F that no `TBL` or `TBX` omm8 has seen uses, as `m8_clone`
-   takes a free chain, and answers its number.
-2. **A `generative` topic in `m8_docs`.** The patterns, each with its rows:
-   `RNL` and `RND` beside the command they randomize; `CHA` for "sometimes";
-   `TIC` on the last row; a `HOP` loop; `TSP` in a table for key changes;
-   `VMV` with `REP` for a fade; a groove of one long step for a conductor
-   track; a phrase that loops on itself above an empty song row. Only
-   documentation, and every table an agent writes gets better.
-3. **Receipts that explain.** A table write answers, beside its receipts, what
-   the table does: how long its loop lasts at the current tempo, the chance
-   of each row, the range each `RNL` or `RND` covers (`TSPFA` with `RNL06`:
-   transposes the whole song every 4 s, 75% of the time). It flags the
-   commands that act on the whole song (`TSP`, `VMV`, `DJC`): in a table the
-   player shares, they change the player's song too. A pure function of the
-   rows and the tempo: no device time.
-4. **Recipes, written declaratively.** `m8_table_recipe` writes a named
-   pattern with a few settings: `vibrato` (chance, speed and depth at most),
-   `transpose` (range, chance, every how many bars), `drift` (a modulator's
-   rate), `gate`, `octave`. It expands to rows, writes them as `m8_set_table`
-   would, and answers the rows, so the agent sees them and can edit them.
-5. **A conductor timeline.** Events in bars or seconds ("start table 81 at
-   0:08, fade from 1:36 over 32 s, end at 2:08") become a groove of one long
-   step, a conductor phrase (`TBX`, `VMV` and `REP`, `SNG`) and an ending
-   phrase (`RMX`, `OFF`, `HOPFF`). Built on `m8_groove` and
-   `m8_write_phrase`.
-6. **A generative map in `m8_read`.** A song read with `generative` lists
-   where the randomness and the control are: loops (`HOP`), random and chance
-   commands, aux tables and who starts them, conductor tracks (long grooves),
-   commands on the whole song. That is what a person needs to explain a song
-   like `GEN_FLUTEALCHEMY`, and today it takes a read of every chain, phrase
-   and table.
-7. **Listening to the results.** With `m8_listen`
-   ([listening.md](listening.md)), play a generative song several times and
-   report how loudness and key vary between runs, whether a `REP` fade
-   bottoms out or wraps, and whether some roll of the dice clips.
+1. **A free table, picked for you:** `table: "auto"` in `m8_set_table` and
+   `m8_table_recipe` takes an empty table above 7F that no `TBX` or `TBL`
+   omm8 has seen plays.
+2. **A `generative` topic in `m8_docs`:** the patterns, each with its rows.
+3. **Receipts that explain:** a table write answers what the table does
+   (`internal/explain`): its loop at the current tempo, each row's chance,
+   the range of each `RNL` or `RND`, and the commands that act on the whole
+   song.
+4. **Recipes:** `m8_table_recipe` writes `vibrato`, `transpose`, `drift`,
+   `gate` or `octave` from a few settings, and answers the rows.
+5. **A conductor timeline:** `m8_conductor` turns events in bars or seconds
+   into a groove of one long step and a conductor track.
+6. **A generative map:** `m8_read` of the song with `generative=true` lists
+   where the randomness and the control are.
+7. **Listening to the results**, with `m8_listen` ([listening.md](listening.md)):
+   play a generative song several times and report how it varies. Not built.
 
-Ideas 2 and 3 come first: cheap, almost no device time, and they make every
-table an agent writes easier to understand.
-
-## Working on it
-
-- Branch `feature/unreachable-screens`, in its own worktree.
-- Other sessions use the M8 too. Before any use of the device, ask them for
-  a gap, wait for each to answer, and tell them when it is over.
-- `GEN_FLUTEALCHEMY` stays unchanged: reading it is fine, writing to it is
-  not. Every write, `make device` included, happens in a new song, after the
-  user agrees to start one. Don't load or save unless the user asks.
-- Done when `make build lint test race` pass, `make device` passes on the
-  M8, and reading table 81 of `GEN_FLUTEALCHEMY` gives the rows below.
-
-| Row | FX1     | FX2     | FX3     |
-| --- | ------- | ------- | ------- |
-| 0   | `TSPFA` | `RNL06` | `CHAC0` |
-| 1   | `HOP00` | `HOP00` | `HOP00` |
-| F   | `TIC60` | `TIC60` | `TIC60` |
+What was taken from the manual and not yet played on the M8 is in
+[backlog.md](backlog.md#to-check-on-the-m8).

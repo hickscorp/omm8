@@ -24,18 +24,19 @@ Docker and plain Podman work too, with the changes in [md/dev-container.md](md/d
 ## The loop
 
 ```sh
-make build lint test   # bin/omm8 (static, no cgo), vet and gofmt, the tests
+make build lint test   # bin/omm8 (static, no cgo), vet, gofmt, staticcheck and shellcheck, the tests
 make race              # the tests under the race detector
 make device            # the editor on the real M8 (writes, then empties, a free song row at the end of track 1, and table FF when empty)
 make golden            # rewrite the golden files, after a deliberate change to the reading
 make md                # format the Markdown (Prettier) and check its spelling (cSpell)
+make md-check          # the same checks, changing nothing (as CI does)
 ```
 
-- **Before saying a change works:** `make build lint test`, and `make race` when it touches goroutines (device, observer, turns, the UI, the bridge). `make device` when it changes how omm8 drives the M8.
+- **Before saying a change works:** `make build lint test`, and `make race` when it touches goroutines (device, observer, turns, the UI, the bridge, mcpserver, audio, midi). `make device` when it changes how omm8 drives the M8.
 - **Tests need no M8:** a virtual M8 (`internal/vm8`) and real sessions in [testdata/recordings/](testdata/recordings/) with golden files of what omm8 reads from them. Record a new session with `--record F` (`omm8 serve`, `bridge` or `press`) and look at it with `omm8 replay --steps F` ([md/architecture.md](md/architecture.md#testing)).
 - **After editing Markdown:** `make md`. New words go in [cspell.json](cspell.json).
 - **Changelog:** a change that agents, players or scripts would notice adds a line under _Unreleased_ in [CHANGELOG.md](CHANGELOG.md), in the same commit.
-- **Commits:** at meaningful milestones, with a plain message.
+- **Branches and commits:** one branch per change, pushed to `origin`, never committed on `main`: the user merges ([memory/feature-branches.md](memory/feature-branches.md)). Commit at meaningful milestones, with a plain message. Tag only when the user asks.
 
 ### Trying a change on the M8
 
@@ -52,7 +53,7 @@ make md                # format the Markdown (Prettier) and check its spelling (
 
 ## Tooling
 
-[md/tools.md](md/tools.md) lists the helpers: tycmd and the firmware (`tools/fetch.sh`, then `tools/m8.sh list|reset|flash`), the M8 manual the reference is written from, recording and measuring the M8's audio, and long MCP sessions through a FIFO. Downloads are pinned in [tools/pins.sh](tools/pins.sh) and gitignored.
+[md/tools.md](md/tools.md) lists the helpers: tycmd and the firmware (`tools/fetch.sh`, then `tools/m8.sh list|reset|flash`), the M8 manual the reference is written from, recording and measuring the M8's audio, and long MCP sessions through a FIFO. Downloads are pinned in [tools/pins.sh](tools/pins.sh) and gitignored. `make lint` runs staticcheck as a Go tool pinned in `go.mod` (`go tool staticcheck`), and shellcheck from the dev container.
 
 ## Agents working on omm8
 
@@ -86,11 +87,11 @@ The [README](README.md) and the pages it links to are for people who use a relea
 
 ## Next
 
-- m8c tried on the device (MIDI has been, on the Model:02), and the rest of [md/architecture.md](md/architecture.md#left-to-do).
+- m8c tried on the device (MIDI has been, on the Model:02), the rest of [md/architecture.md](md/architecture.md#left-to-do), and what the last review left in [md/backlog.md](md/backlog.md).
 - Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
-- Cloning shared phrases, instrument names, mutes and solos, live-mode control; a scale's offsets, TUNE and NAME, once seen edited on the M8.
+- Instrument names, mutes and solos, live-mode control; a scale's offsets, TUNE and NAME, once seen edited on the M8.
 - Speed: the waits after presses are already short; the M8 takes about one step per 43-50 ms, so what costs is long trips ([md/protocol-notes.md](md/protocol-notes.md)). Left to try: 25 ms holds (about a tenth faster), checked for dropped presses during playback.
-- Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings, the scale editor, the instrument pool, the mixer's and effects' EQs and the MIDI mappings are reached (`m8_effects`, `m8_scale`, `m8_instrument_pool`, `m8_eq`, `m8_midi_mappings`); later the MIDI settings and the instruments' EQ banks. Then tools for writing generative tables.
+- Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings, the scale editor, the instrument pool, the mixer's and effects' EQs and the MIDI mappings are reached (`m8_effects`, `m8_scale`, `m8_instrument_pool`, `m8_eq`, `m8_midi_mappings`); later the MIDI settings and the instruments' EQ banks.
 - Listening, what is left ([md/listening.md](md/listening.md#status)): a rough pitch per segment, then the raw ALSA fallback if someone needs it.
 - Remote omm8: MCP over HTTP with token auth, so agents on any computer reach an M8 plugged into a Raspberry Pi on the network; named sessions, watch, play and edit roles, and a turn the agents pass between them for jams ([md/remote.md](md/remote.md)).
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).

@@ -15,4 +15,4 @@ metadata:
 
 **Why:** a shared live instrument only works if the agent never fights the player for the cursor and never trusts a model the screen contradicts.
 
-**How to apply:** keep new features within the shared-M8 model ([md/sharing-the-m8.md](../md/sharing-the-m8.md)); what is left to do is in md/architecture.md, "Left to do". See [[repo-audiences]] and AGENTS.md.
+**How to apply:** keep new features within the shared-M8 model ([md/sharing-the-m8.md](../md/sharing-the-m8.md)); what is left to do is in md/architecture.md, "Left to do", and md/backlog.md. See [[repo-audiences]] and AGENTS.md.

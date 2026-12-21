@@ -1,6 +1,10 @@
 // Package vm8 is a virtual M8 for tests: a transport.Port that speaks the
-// remote display protocol and edits a small project (song, chains,
-// phrases) with the M8's own button gestures.
+// remote display protocol and edits a project with the M8's own button
+// gestures: the song (live mode and selections included), chains,
+// phrases, grooves, tables, instruments and their modulators (instrument.go,
+// a stand-in for the M8's engines), the project, the mixer, the effect
+// settings, scales, the EQ editors, the instrument pool, the MIDI mappings
+// and the file browsers, one file each.
 //
 // It is not an emulator. It draws its screens from the profile's layout,
 // so the editor can be tested offline against what the parser expects:

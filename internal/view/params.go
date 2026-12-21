@@ -1,5 +1,6 @@
 // Parameter screens (instruments, project, mixer...) have no grid: this file
 // finds the labels and values on them.
+
 package view
 
 import (

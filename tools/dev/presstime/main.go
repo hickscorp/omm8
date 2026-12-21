@@ -1,6 +1,6 @@
-// presstime reads omm8 recordings and says where the time between presses
-// goes: per pair of chords, how long from one press to the next, how long
-// the M8 drew after a press, and how long omm8 waited once it stopped.
+// Command presstime reads omm8 recordings and says where the time between
+// presses goes: per pair of chords, how long from one press to the next,
+// how long the M8 drew after a press, and how long omm8 waited once it stopped.
 // With -runs, it prints each recording's presses as runs of the same chord
 // ("down×15"), a line per pause over 300 ms.
 //

@@ -8,17 +8,15 @@ harsh, and could fix the cause in the song.
 
 Built: `m8_listen`, and the rolling buffer of `omm8 serve --audio` (see [Status](#status)).
 
-## What exists
+## Developer helpers
 
 - [tools/dev/record_m8.sh](../tools/dev/record_m8.sh) records the M8's USB
   audio input from the host's PipeWire with `parecord` (44.1 kHz, 24-bit,
   stereo).
-- [tools/dev/audiostats](../tools/dev/audiostats/main.go) prints, second by
-  second, the RMS level (dBFS), the spectral centroid and the loudest
-  frequency, decoded with ffmpeg. It has a pure-Go FFT of about 30 lines.
+- [tools/dev/audiostats](../tools/dev/audiostats/main.go) measures a
+  recording as `m8_listen` does, with `internal/audio`, decoded with ffmpeg.
 
-Both are developer helpers: they need `parecord` and ffmpeg, and agents can't
-reach them through MCP.
+They need `parecord` and ffmpeg. Agents use `m8_listen` instead.
 
 ## Fit with the design
 
@@ -63,7 +61,7 @@ Per window of 50 to 100 ms, computed while the audio streams in, per channel:
 - **Stereo:** balance and correlation, which catch a dead channel or phase
   cancellation.
 
-Move the FFT from `audiostats` into `internal/`. `gonum.org/v1/gonum/dsp/fourier`
+The FFT is omm8's own (`internal/audio/fft.go`). `gonum.org/v1/gonum/dsp/fourier`
 is pure Go and faster, but it's a large dependency for something we already
 have; add it only if we need its windows or filters. The rest is arithmetic.
 
@@ -77,7 +75,7 @@ at the step level.
 
 ## Tools
 
-- **`m8_listen {seconds, start_playback?, song_row?, silence_db?, silence_min_s?}`** records a bounded window and
+- **`m8_listen {seconds, start_playback?, song_row?, recent?, silence_db?, silence_min_s?, force?}`** records a bounded window and
   returns a compact summary: peak and RMS dBFS, clipping events, silent spans,
   band energies over time, each with its song position. A summary, never
   samples, so it fits in the agent's context.
@@ -129,6 +127,9 @@ stamps and `start_playback`.
   can record at once. With `start_playback`, a song already playing is never
   restarted, and the playback a listen started stops only when the last
   overlapping listen ends (`listeners` in `listen.go`).
+- **The host's input level:** the host's volume and mute of the M8's input
+  apply before omm8 hears it. `m8_listen` and `m8_state`'s `audio` say so
+  when it isn't at 100% (with the offset in dB) or is muted.
 - **Choices:** a clip is a run of 3 samples at -0.01 dBFS or above on one
   rail. With `start_playback`, the seconds count from just before PLAY. In a
   view that shows no position, a window gets the last position seen and its
