@@ -689,3 +689,41 @@ func TestHalfDrawnPlacedView(t *testing.T) {
 		t.Fatalf("changes from a half-drawn groove: %+v", cs)
 	}
 }
+
+// A scale's KEY is the project's (manual p. 28): one cell, whichever scale
+// shows it, and omm8's KEY write seen in the project's SCALE, after its
+// action ended, is omm8's too (dev-write-1, dev-write-5).
+func TestKeyIsTheProjects(t *testing.T) {
+	if got := ScaleKey(0x0F, "KEY").Name(); got != "project KEY" {
+		t.Fatalf("KEY is named %q", got)
+	}
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	project := view.View{Kind: Project, Params: map[string]string{"SCALE": "02C MINOR", "TEMPO": "120.00"}}
+	m.Observe(project, at(1), false)
+	m.Observe(scaleView(nil), at(1), false)
+	m.Expect(ScaleKey(3, "KEY"))
+	m.Wrote(ScaleKey(3, "KEY"), "C#")
+	m.EndAction(0)
+	other := scaleView(map[string]string{"KEY": "C#"})
+	other.Number = ptr(0x0F)
+	m.Observe(other, at(9), false)
+	project.Params["SCALE"] = "12C#MINOR"
+	m.Observe(project, at(10), false)
+	for _, c := range m.ChangesSince("test") {
+		if c.Source != "omm8" || strings.HasPrefix(c.Cell, "scale") {
+			t.Fatalf("omm8's KEY write seen as %+v", c)
+		}
+	}
+	if at, _ := m.UserActive(); !at.IsZero() {
+		t.Fatalf("player active at %v", at)
+	}
+	if v, _ := m.Get(ProjectKey("KEY")); v.Value != "C#" {
+		t.Fatalf("KEY %q", v.Value)
+	}
+	// The player's own KEY change, later, is theirs.
+	m.Observe(scaleView(map[string]string{"KEY": "D"}), at(20), false)
+	if cs := m.ChangesSince("test"); len(cs) != 1 || cs[0].Source != "user" {
+		t.Fatalf("the player's KEY change: %+v", cs)
+	}
+}

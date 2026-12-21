@@ -188,10 +188,11 @@ func (e *Editor) OpenScale(number int) (view.View, error) {
 // them.
 var scaleKeys = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
 
-// SetScale sets a scale's KEY ("F#") and which notes are on ("C EN":
-// "ON" or "--"), each checked on screen. A scale is the project's (manual
-// p. 28): every part of the song that uses it changes. Offsets, TUNE and
-// NAME are read only for now.
+// SetScale sets which notes of a scale are on ("C EN": "ON" or "--") and
+// the KEY ("F#"), each checked on screen. A scale is the project's (manual
+// p. 28): every part of the song that uses it changes. KEY is the
+// project's key, which every scale shows: its receipt is the project's
+// (model.ScaleKey). Offsets, TUNE and NAME are read only for now.
 func (e *Editor) SetScale(number int, params map[string]string) (view.View, error) {
 	labels, err := e.checkNames("scale", "a scale", params)
 	if err != nil {

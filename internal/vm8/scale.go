@@ -87,8 +87,11 @@ func (m *M8) scaleAdjust(dc int) {
 	s := &m.Scales[m.scale]
 	col := min(m.scaleCol, len(scaleStops(m.scaleRow))-1)
 	switch {
-	case m.scaleRow == 0:
-		s.Key = clamp(s.Key+dc, 0, 11)
+	case m.scaleRow == 0: // the project's key, which every scale shows (manual p. 28)
+		key := clamp(s.Key+dc, 0, 11)
+		for i := range m.Scales {
+			m.Scales[i].Key = key
+		}
 	case m.scaleRow <= 12 && col == 0 && dc != 0:
 		s.On[m.scaleRow-1] = dc > 0
 	}
