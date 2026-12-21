@@ -86,7 +86,8 @@ nothing, so it can run while the user plays.
 - start_playback=true starts the song at song_row (default 00) if it
   isn't playing (a press, taking turns with the user), and stops it
   after listening (after the last m8_listen recording it). A song already
-  playing is never restarted. Otherwise it listens to whatever plays.
+  playing is never restarted, and the view is left as it was. Otherwise
+  it listens to whatever plays.
 - peak_dbfs and rms_dbfs: [left, right]. mix: the mixer's MIX volume as
   last seen; the USB level follows it, so judge levels against it.
 - clipping: runs of samples at full scale (the mix distorts), with when

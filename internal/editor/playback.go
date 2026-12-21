@@ -130,13 +130,31 @@ func (e *Editor) Stop() (view.View, error) {
 // recording starts counting there). It answers true once it pressed PLAY,
 // after an error too: the song may play where the screen doesn't show it,
 // and Stop presses nothing on a stopped song.
+//
+// A song already playing shows in the track display of most views: then
+// Start doesn't move. Elsewhere (the EQs, or a display empty between
+// notes) it looks in the song view, and when the song plays already it
+// puts the player's view back, as it was: it changed nothing.
 func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
+	if v := e.View(); e.plays(v) {
+		return false, v, nil
+	}
+	back := e.Where()
 	v, err := e.toSong()
-	if err != nil || e.plays(v) {
+	if err != nil {
 		return false, v, err
 	}
-	if v, err = e.MoveCursor(&songRow, ""); err != nil || e.plays(v) {
-		return false, v, err
+	if !e.plays(v) {
+		v, err = e.MoveCursor(&songRow, "")
+		if err != nil {
+			return false, v, err
+		}
+	}
+	if e.plays(v) {
+		// Best effort: the song plays as the player left it, and a failed
+		// way back (the player took the cursor) is no reason not to listen.
+		_ = e.Restore(back)
+		return false, e.View(), nil
 	}
 	at := v
 	before()

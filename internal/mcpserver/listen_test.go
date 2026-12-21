@@ -453,3 +453,63 @@ func TestListenOnABlindView(t *testing.T) {
 		t.Errorf("with the clock, timeline at = %v", at)
 	}
 }
+
+// start_playback on a song already playing presses nothing and leaves the
+// player's view: on the mixer, whose track display shows the song plays,
+// it doesn't even look at the song view, and the timeline and the notes
+// agree that the screen showed no position (device pass 2, bug C).
+func TestListenAlreadyPlayingLeavesTheMixer(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	s.turns.Recent = 0 // the player is away: turns doesn't put the view back
+	m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48 })
+	call(t, cs, "m8_play", map[string]any{})
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "shift+down"}); !strings.Contains(out, "MIXER") {
+		t.Fatalf("not on the mixer: %s", out)
+	}
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1, "start_playback": true}))
+	if v["playback"] != "already playing: not started again" {
+		t.Errorf("playback = %v", v["playback"])
+	}
+	if kind := s.model.UI().Kind; kind != "mixer" {
+		t.Errorf("left on the %s view", kind)
+	}
+	for _, a := range timelineAt(v) {
+		if a != playingUnseen {
+			t.Errorf("timeline at = %v, notes %v", timelineAt(v), v["notes"])
+		}
+	}
+	if !m8.Playing() {
+		t.Error("the user's song was stopped")
+	}
+}
+
+// On a view that doesn't show whether the song plays (the mix EQ),
+// start_playback looks at the song view, and when the song plays already
+// it puts the player's view back.
+func TestListenAlreadyPlayingLeavesABlindView(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	s.turns.Recent = 0 // the player is away: turns doesn't put the view back
+	m8.Song[0][0] = 0x01
+	call(t, cs, "m8_play", map[string]any{})
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	call(t, cs, "m8_press", map[string]any{"chords": "edit"}) // the mixer ignores its first press
+	call(t, cs, "m8_press", map[string]any{"chords": "right*6"})
+	call(t, cs, "m8_press", map[string]any{"chords": "up"})
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "edit"}); !strings.Contains(out, "MIX EQ") {
+		t.Fatalf("not on the mix EQ: %s", out)
+	}
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1, "start_playback": true}))
+	if v["playback"] != "already playing: not started again" {
+		t.Errorf("playback = %v", v["playback"])
+	}
+	if kind := s.model.UI().Kind; kind != "mix eq" {
+		t.Errorf("left on the %s view", kind)
+	}
+	if !m8.Playing() {
+		t.Error("the user's song was stopped")
+	}
+}
