@@ -304,3 +304,48 @@ func TestListensOverlap(t *testing.T) {
 		t.Errorf("second: %.300s", second)
 	}
 }
+
+// quietAudio is a recording whose input the host turned down.
+type quietAudio struct {
+	*fakeAudio
+	volume float64
+	muted  bool
+}
+
+func (q quietAudio) HostInput() (float64, bool, bool) { return q.volume, q.muted, true }
+
+// The host's volume and mute of the M8's input come before omm8 hears it:
+// the answer says so when it isn't 100% and unmuted.
+func TestListenHostVolume(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		volume float64
+		muted  bool
+		want   string
+	}{
+		{0.6, false, "the M8's input is at 60% on this computer (PipeWire or PulseAudio), not 100%: every level reads -13.3 dB off"},
+		{1, true, "the M8's input is muted on this computer"},
+		{1, false, ""},
+	} {
+		cs, _, s := client(t)
+		withAudio(s, sine440, sine440)
+		open := s.openAudio
+		s.openAudio = func(dev profile.Audio, write func([]float32)) (audioIn, error) {
+			rec, err := open(dev, write)
+			if err != nil {
+				return nil, err
+			}
+			return quietAudio{rec.(*fakeAudio), c.volume, c.muted}, nil
+		}
+		out := call(t, cs, "m8_listen", map[string]any{"seconds": 1})
+		if c.want == "" {
+			if strings.Contains(out, "on this computer") {
+				t.Errorf("at 100%%: %s", out)
+			}
+			continue
+		}
+		if !strings.Contains(out, c.want) {
+			t.Errorf("volume %v muted %v: %s", c.volume, c.muted, out)
+		}
+	}
+}

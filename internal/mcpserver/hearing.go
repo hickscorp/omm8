@@ -33,6 +33,7 @@ type hearing struct {
 	mu      sync.Mutex
 	on      bool
 	source  string
+	host    string // hostInputNote of the recording, if any
 	rate    int
 	status  string // why it isn't recording; "" while it records
 	windows []stamped
@@ -104,7 +105,7 @@ func (s *Server) hearOnce(ctx context.Context, h *hearing) error {
 	defer rec.Close()
 	h.mu.Lock()
 	// Windows from before a gap would pass for the last seconds.
-	h.source, h.rate, h.status, h.windows = rec.Name(), dev.Rate, "", nil
+	h.source, h.host, h.rate, h.status, h.windows = rec.Name(), hostInputNote(rec), dev.Rate, "", nil
 	h.mu.Unlock()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -180,7 +181,7 @@ func (h *hearing) recent(d time.Duration) (ws []audio.Window, where positions, r
 func (s *Server) hearingState() any {
 	h := &s.hear
 	h.mu.Lock()
-	on, status := h.on, h.status
+	on, status, host := h.on, h.status, h.host
 	h.mu.Unlock()
 	if !on {
 		return nil
@@ -204,11 +205,15 @@ func (s *Server) hearingState() any {
 	for _, sp := range sum.Silences {
 		silences = append(silences, map[string]any{"from_s_ago": ago(sp.Start), "to_s_ago": ago(sp.End), "channels": sp.Channels})
 	}
-	return map[string]any{
+	st := map[string]any{
 		"last_s":    math.Round(sum.Duration.Seconds()*10) / 10,
 		"peak_dbfs": []float64{db(sum.Peak[0]), db(sum.Peak[1])},
 		"rms_dbfs":  []float64{db(sum.RMS[0]), db(sum.RMS[1])},
 		"clipping":  clips,
 		"silences":  silences,
 	}
+	if host != "" {
+		st["note"] = host
+	}
+	return st
 }

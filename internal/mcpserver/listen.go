@@ -30,6 +30,32 @@ type audioIn interface {
 	Close() error
 }
 
+// hostInput is a recording that knows the input's volume and mute on the
+// host (audio.Capture).
+type hostInput interface {
+	HostInput() (volume float64, muted, ok bool)
+}
+
+// hostInputNote says when the host's volume or mute of the M8's input
+// skews what rec measures, or is "": the recording gets the samples after
+// them, so levels read low and clipping goes unseen.
+func hostInputNote(rec audioIn) string {
+	h, ok := rec.(hostInput)
+	if !ok {
+		return ""
+	}
+	volume, muted, ok := h.HostInput()
+	switch {
+	case !ok || !muted && math.Abs(volume-1) < 0.005:
+		return ""
+	case muted || volume == 0:
+		return "the M8's input is muted on this computer (PipeWire or PulseAudio): it reads as silence. Unmute it (pavucontrol, or pactl set-source-mute)"
+	}
+	// PipeWire and PulseAudio scale by the cube of the volume.
+	return fmt.Sprintf("the M8's input is at %.0f%% on this computer (PipeWire or PulseAudio), not 100%%: every level reads %.1f dB off "+
+		"and clipping can go unseen. Set it to 100%% (pavucontrol, or pactl set-source-volume)", volume*100, 60*math.Log10(volume))
+}
+
 // openAudioDevice records the M8's audio input.
 func openAudioDevice(dev profile.Audio, write func([]float32)) (audioIn, error) {
 	return audio.Open(dev, write)
@@ -131,10 +157,14 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 			return "FAILED: " + err.Error()
 		}
 		s.hear.mu.Lock()
-		source := s.hear.source
+		source, host := s.hear.source, s.hear.host
 		s.hear.mu.Unlock()
+		var notes []string
+		if host != "" {
+			notes = append(notes, host)
+		}
 		sum := audio.Summarize(ws, rate, opts)
-		return "ok\n" + compactJSON(listenReport(sum, where, s.mix(), source, "recorded in the background: the last seconds", nil))
+		return "ok\n" + compactJSON(listenReport(sum, where, s.mix(), source, "recorded in the background: the last seconds", notes))
 	}
 
 	var notes []string
@@ -170,6 +200,9 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 		return "FAILED: " + err.Error()
 	}
 	defer rec.Close()
+	if n := hostInputNote(rec); n != "" {
+		notes = append(notes, n)
+	}
 
 	// Watch the screen's positions while listening.
 	var mu sync.Mutex

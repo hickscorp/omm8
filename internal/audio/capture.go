@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jfreymuth/pulse"
+	"github.com/jfreymuth/pulse/proto"
 
 	"omm8/internal/profile"
 )
@@ -22,6 +23,11 @@ type Capture struct {
 
 	client *pulse.Client
 	stream *pulse.RecordStream
+
+	// The input's volume and mute on the host when recording began: see
+	// HostInput.
+	hostVolume        float64
+	hostMuted, hostOK bool
 
 	mu     sync.Mutex
 	write  func([]float32)
@@ -47,6 +53,7 @@ func Open(dev profile.Audio, write func(p []float32)) (*Capture, error) {
 		return nil, err
 	}
 	c := &Capture{Source: src.Name(), Rate: dev.Rate, Channels: dev.Channels, client: client, write: write}
+	c.hostVolume, c.hostMuted, c.hostOK = hostInput(client, src)
 	layout := pulse.RecordMono
 	if dev.Channels == 2 {
 		layout = pulse.RecordStereo
@@ -129,3 +136,25 @@ func (c *Capture) Close() error {
 
 // Name is the input's description.
 func (c *Capture) Name() string { return c.Source }
+
+// HostInput is the input's volume on the host (PipeWire or PulseAudio)
+// when recording began, 1 being 100% (its lowest channel's), and whether
+// it was muted; ok is false when they could not be read. The recording
+// gets the samples after them: below 100%, every level reads low.
+func (c *Capture) HostInput() (volume float64, muted, ok bool) {
+	return c.hostVolume, c.hostMuted, c.hostOK
+}
+
+// hostInput reads src's volume and mute.
+func hostInput(c *pulse.Client, src *pulse.Source) (volume float64, muted, ok bool) {
+	var info proto.GetSourceInfoReply
+	if err := c.RawRequest(&proto.GetSourceInfo{SourceIndex: proto.Undefined, SourceName: src.ID()}, &info); err != nil ||
+		len(info.ChannelVolumes) == 0 {
+		return 0, false, false
+	}
+	volume = info.ChannelVolumes[0].Norm()
+	for _, v := range info.ChannelVolumes[1:] {
+		volume = min(volume, v.Norm())
+	}
+	return volume, info.Mute, true
+}
