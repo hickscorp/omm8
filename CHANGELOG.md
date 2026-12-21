@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_song_rows` with `count` below 1 says so, instead of that the rows would go past row FF.
 - `m8_set_song` refuses a song cell given twice, as the other writes refuse a row given twice: it kept the last one.
 - `m8_song_rows` refuses a `tracks` it can't read whole, such as `"1,3"` or `"3abc"`: it read the first number and inserted in that track only.
 - `m8_press` with `allow_dangerous` (and `omm8 press --force`) still refuses EDIT on an M8 omm8 has not measured, unless omm8 runs with `--unverified`: `allow_dangerous` lifted that guard too.

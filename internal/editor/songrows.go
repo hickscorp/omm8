@@ -36,7 +36,9 @@ func (e *Editor) InsertSongRows(at, from, count, t0, t1 int) (view.View, error) 
 	switch {
 	case at < 0 || at >= songRows:
 		return e.View(), errorf("row %X is not a song row (00-FF)", at)
-	case count < 1 || at+count > songRows:
+	case count < 1:
+		return e.View(), errorf("count must be 1 or more, got %d", count)
+	case at+count > songRows:
 		return e.View(), errorf("%d rows at row %02X would go past row FF", count, at)
 	case from >= 0 && from+count > songRows:
 		return e.View(), errorf("rows %02X to %02X go past row FF", from, from+count-1)
