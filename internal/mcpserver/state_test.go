@@ -102,3 +102,17 @@ func TestStatePlayingWithoutTrackDisplay(t *testing.T) {
 		t.Errorf("on the MIDI mappings: playing %v", got)
 	}
 }
+
+// The cursor's row is in hex too, as the other tools take it.
+func TestStateCursorRowHex(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	call(t, cs, "m8_press", map[string]any{"chords": "down*16"})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"row":16,"row_hex":"10"`) {
+		t.Fatalf("song row 10: %s", out)
+	}
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"view": "mixer"`) || strings.Contains(out, "row_hex") {
+		t.Fatalf("on the mixer, a screen line: %s", out)
+	}
+}

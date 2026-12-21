@@ -157,7 +157,7 @@ func (s *Server) state(reader string) string {
 	s.mu.Unlock()
 	state := map[string]any{
 		"view": ui.Kind, "number": number, "live": ui.Live, "claimed": s.turns.Claimed(),
-		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
+		"cursor":            s.cursorReport(ui),
 		"playing":           isPlaying,
 		"playing_tracks":    playing,
 		"play_row":          ui.PlayRow,
@@ -209,6 +209,25 @@ func songPlayRows(rows map[int]int) map[string]string {
 	out := map[string]string{}
 	for t, r := range rows {
 		out[fmt.Sprint(t)] = fmt.Sprintf("%02X", r)
+	}
+	return out
+}
+
+// cursorReport is m8_state's cursor. row is decimal, as it always was: on
+// the grid and list views row_hex is the same row in hex, as the other
+// tools take it ("10" for song row 16, "F" for a phrase's last step);
+// elsewhere row is the screen line, and there is no row_hex.
+func (s *Server) cursorReport(ui model.UI) map[string]any {
+	out := map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText}
+	if ui.CursorRow == nil {
+		return out
+	}
+	_, list := s.profile().Firmware.Layout.Lists[ui.Kind]
+	switch {
+	case ui.Kind == "chain" || ui.Kind == "phrase" || ui.Kind == "table" || ui.Kind == "groove":
+		out["row_hex"] = fmt.Sprintf("%X", *ui.CursorRow)
+	case ui.Kind == "song" || ui.Kind == "live" || list:
+		out["row_hex"] = fmt.Sprintf("%02X", *ui.CursorRow)
 	}
 	return out
 }

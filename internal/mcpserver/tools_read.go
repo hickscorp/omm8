@@ -55,7 +55,10 @@ func (s *Server) addReadTools(ts toolset) {
 
 	tool(ts, "m8_state", `What omm8 knows now, as JSON, without pressing anything. Call it before
 acting, and often while the user plays.
-- view, number, cursor {row, column, text}; prompt (an open question)
+- view, number, cursor {row, row_hex, column, text}: on the song,
+  chain, phrase, table and groove views and the lists, row_hex is the
+  row in hex, as other tools take it (row is the same in decimal;
+  elsewhere, the screen line); prompt (an open question)
   and message (the M8's message line).
 - playing, playing_tracks; song_play_rows (song view: the row each
   playing track is on); play_row (chain, phrase or table view);
