@@ -134,3 +134,35 @@ func TestClonePasted(t *testing.T) {
 		t.Errorf("a cursor moved down, nothing changed: %v", err)
 	}
 }
+
+// A phrase whose chain plays in two song cells is shared, though the M8
+// marks only the chain: writing it needs allow_shared, and a read says so.
+func TestPhraseSharedThroughChain(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Song[4][0] = 5, 5
+		m.Chains[5][0].Phrase = 1
+	})
+	ed := r.editor()
+	ed.Observe()
+	steps := map[int]Step{0: {Note: ptr("E-4")}}
+	_, err := ed.WritePhraseAt(4, 1, 0, steps, false)
+	if err == nil || !strings.Contains(err.Error(), "chain 05 in song row 00 track 1, song row 04 track 1") {
+		r.fail(t, ed, fmt.Errorf("want a refusal, got %v", err))
+	}
+	if _, err := ed.SetPhrase(1, steps, false, false); err == nil || !strings.Contains(err.Error(), "allow_shared") {
+		r.fail(t, ed, fmt.Errorf("want a refusal, got %v", err))
+	}
+	var note int
+	r.m8.Do(func(m *vm8.M8) { note = m.Phrases[1][0].Note })
+	if note != vm8.Empty {
+		t.Fatalf("phrase 01 written: note %d", note)
+	}
+	g, err := ed.ReadGrid("phrase", 1)
+	if err != nil || !g.Shared {
+		t.Errorf("read %+v, %v: want shared", g, err)
+	}
+	if _, err := ed.WritePhraseAt(4, 1, 0, steps, true); err != nil {
+		r.fail(t, ed, err)
+	}
+}

@@ -200,6 +200,15 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 	if err != nil {
 		return v, err
 	}
+	// A phrase in a chain that plays in several song cells plays in each,
+	// and the M8 marks only the chain.
+	if chain, ok := cursorHex(v); ok && !allowShared {
+		if cells := e.chainCells(v, chain); len(cells) > 1 {
+			return v, errorf("song row %02X track %d holds chain %02X, which plays in %d song cells (chain %02X in %s): "+
+				"writing its phrase changes every one; allow_shared=true does that, or clone the chain in this cell first "+
+				"(m8_clone with deep)", songRow, track, chain, len(cells), chain, strings.Join(cells, ", "))
+		}
+	}
 	scratch := -1
 	if !isHexCell(v.CursorText) && e.songPlaying(v) {
 		if scratch, err = e.FreeSongRow(track, songRow); err != nil {
@@ -491,12 +500,18 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 	if v.Kind != "phrase" {
 		return v, errorf("not in a phrase (%s)", v.Summary())
 	}
+	uses, oneChain := e.phraseUses(deref(v.Number))
+	if v.Shared && !allowShared && !oneChain {
+		return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
+			deref(v.Number), quote(v.Marks), uses)
+	}
+	// The M8 marks a phrase used by several chain rows, not one whose chain
+	// plays in several song cells: the model knows those cells.
+	if where, n := e.phraseSongCells(deref(v.Number)); n > 1 && !allowShared {
+		return v, errorf("phrase %02X plays in %d song cells (%s): editing it changes every one; allow_shared=true does that, "+
+			"or clone the chain in the one cell to change (m8_clone with deep) and write there", deref(v.Number), n, where)
+	}
 	if v.Shared && !allowShared {
-		uses, oneChain := e.phraseUses(deref(v.Number))
-		if !oneChain {
-			return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
-				deref(v.Number), quote(v.Marks), uses)
-		}
 		// The mark says only "used more than once": a phrase repeated in
 		// one chain (a blues chain) is not shared with anything else that
 		// omm8 has seen (bug 48).
@@ -595,6 +610,63 @@ func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
 		}
 	}
 	return "; in " + strings.Join(parts, "; "), len(keys) >= 2 && len(parts) == 1
+}
+
+// chainCells names the song cells holding chain: those on the song view v
+// and those the model knows, in song order.
+func (e *Editor) chainCells(v view.View, chain int) []string {
+	keys := map[model.Key]bool{}
+	for _, r := range v.Rows {
+		for t, c := range r.Tracks {
+			if n, ok := hex(c); ok && n == chain {
+				keys[model.SongKey(r.Row, t+1)] = true
+			}
+		}
+	}
+	if e.model != nil {
+		for _, k := range e.model.SongCells(chain) {
+			keys[k] = true
+		}
+	}
+	sorted := slices.SortedFunc(maps.Keys(keys), func(a, b model.Key) int {
+		if a.Row != b.Row {
+			return a.Row - b.Row
+		}
+		return a.Track - b.Track
+	})
+	var names []string
+	for _, k := range sorted {
+		names = append(names, k.Name())
+	}
+	return names
+}
+
+// phraseSongCells says in which song cells omm8 has seen the chains that
+// hold phrase ("chain 05 in song row 00 track 1, song row 04 track 1"), and
+// how many cells that is.
+func (e *Editor) phraseSongCells(phrase int) (string, int) {
+	if e.model == nil || phrase < 0 {
+		return "", 0
+	}
+	var parts []string
+	n, last := 0, -1
+	for _, k := range e.model.ChainRows(phrase) { // by chain, then row
+		if k.Number == last {
+			continue // a chain holding it on several rows
+		}
+		last = k.Number
+		cells := e.model.SongCells(k.Number)
+		if len(cells) == 0 {
+			continue
+		}
+		var names []string
+		for _, c := range cells {
+			names = append(names, c.Name())
+		}
+		n += len(cells)
+		parts = append(parts, fmt.Sprintf("chain %02X in %s", k.Number, strings.Join(names, ", ")))
+	}
+	return strings.Join(parts, "; "), n
 }
 
 // Clone copies the chain or phrase in the cell under the cursor into a new

@@ -601,7 +601,7 @@ func (e *Editor) ReadGrid(kind string, number int) (Grid, error) {
 	if v.Kind != kind || v.Number == nil || *v.Number != number {
 		return Grid{}, errorf("expected %s %02X on screen, got %s", kind, number, v.Summary())
 	}
-	return Grid{Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+	return Grid{Shared: e.gridShared(v), Rows: GridRows(e.columns(kind), v.Rows)}, nil
 }
 
 // ReadGridAt reads the chain in a song cell, or the phrase on a row of
@@ -621,7 +621,17 @@ func (e *Editor) ReadGridAt(songRow, track int, chainRow *int) (Grid, error) {
 	if v.Kind != kind || v.Number == nil {
 		return Grid{}, errorf("expected a %s on screen, got %s", kind, v.Summary())
 	}
-	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: e.gridShared(v), Rows: GridRows(e.columns(kind), v.Rows)}, nil
+}
+
+// gridShared tells whether the chain, phrase or table v shows is used in
+// several places: its title mark, or for a phrase a chain that holds it
+// in several song cells, which the M8 does not mark.
+func (e *Editor) gridShared(v view.View) bool {
+	if _, n := e.phraseSongCells(deref(v.Number)); v.Kind == "phrase" && n > 1 {
+		return true
+	}
+	return v.Shared
 }
 
 // songPageMissing is the first song row from..to-1 the song view v
