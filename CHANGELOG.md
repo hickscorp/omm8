@@ -68,6 +68,16 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 - `m8_play` no longer answers a bare `ok` when it could not read the song rows after PLAY (the screen still drawing): it reads them again, and otherwise warns that how the tracks loop was not checked, instead of looking as if nothing was wrong.
 - `m8_docs` has a `generative` topic: how to make songs that vary as they play, with the rows of each pattern (random commands beside what they change, chance, looping and aux tables 80-FF, a conductor track on a long groove, an ending), from the M8 demo `GEN_FLUTEALCHEMY`. What it says that the manual doesn't was checked by ear on the M8 (firmware 6.6.5): `TBX` on a track that plays no note, a `TIC` on a row the loop never reaches, `TSP`, a `VMV` fade and `RMX00`; `m8_docs` effects says so too.
 - Settings files give the options of `screen`, `press`, `serve` and `bridge` their defaults: `~/.config/omm8/config.json`, then `.omm8/config.json` in the directory omm8 runs in; an option on the command line wins over both. They can set `port`, `pty`, `ui`, `audio` and `listen`, not `--force`, `--unverified` or `--record`, and an unknown key stops the command. `omm8 config` shows what they set and where it comes from.
+- `m8_eq` started on the mixer itself puts the mixer's cursor back at the end: the walk to its EQ button had moved the song's track column, and nothing put it back.
+- `m8_midi_mappings` puts the project view's cursor back on the item it was on (such as LOAD), even when the cursor isn't walked back (claimed or idle M8), instead of leaving it on MAPPINGS.
+- `m8_scale` reads a note's `OFFSET` with its sign (-01), which it used to drop, and `TUNE` without the stray dot it read after 440.
+- `m8_keyjazz` says plainly that on an instrument that sustains the note rings on until the song plays and stops; audition such instruments with `m8_midi_note`.
+- `m8_set_table` and `m8_table_recipe` say that each new effect command costs about 2 s on the M8 (10 to 15 s for a fresh table).
+- `m8_groove` and `m8_conductor` write groove ticks far from the current ones: on the M8, edit+up/down in the groove view moves the swing, not the value by 16, so such writes failed and scrambled rows 0 and 1. Ticks now step one press a tick (06 to 60 takes about 5 s), and a groove write that fails puts back the rows it had set.
+- `make device` writes the last groove far from 06 06, reads it back and puts it back.
+- `m8_conductor` puts the `HOP00` that ends a timeline shorter than its phrases on the step after the last bar. A `HOP` step takes no time on the M8, so on the last bar it cut that bar: a 20-bar timeline played 19. The last bar can now hold 3 commands.
+- `m8_table_recipe`'s gate and octave put `THO00` on a row of its own (row 2) and a `TIC` in every FX column. On the M8 they did nothing: the `THO` row took no time, and `FX2` ran at its own speed.
+- Table explanations (`m8_set_table`, `m8_table_recipe`, `m8_read` generative) count a `HOP` or `THO` row as no row and say what on it never lasts. They time each FX column by its own `TIC`, and the transpose and volume by `FX1`'s `TIC` (`FX1`'s HOPs move them too). For `RND` they name only the command above it in its column. In phrases, a `HOP` ends the phrase after the step before it.
 
 ## 0.3.2 - 2026-12-21
 
