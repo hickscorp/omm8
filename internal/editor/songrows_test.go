@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -116,6 +117,52 @@ func TestInsertSongRowsDroppedMove(t *testing.T) {
 	}
 	if got := songOf(r.m8); !strings.HasPrefix(got, " 01 02 03\n 04 05 06\n 07 08 --\n -- -- --\n") {
 		t.Fatalf("the song changed:\n%s", got)
+	}
+}
+
+// A blank insert in one track whose shift+option is dropped pastes
+// nothing: the copy buffer holds rows of an earlier copy, wider than the
+// insert, which a paste would put in the tracks beside it.
+func TestInsertSongRowsBlankDroppedSelection(t *testing.T) {
+	for i, clip := range [][][]int{{{0x10, 0x11, 0x12}, {0x13, 0x14, 0x15}}, {{vm8.Empty, 0x11, 0x12}}} {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			r := songRig(t)
+			r.m8.Do(func(m *vm8.M8) {
+				m.Clip = clip
+				m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Option: 1}
+			})
+			ed := r.editor()
+			_, err := ed.InsertSongRows(1, -1, 1, 1, 1)
+			got := songOf(r.m8)
+			want := " 01 02 03\n -- 05 06\n 04 08 --\n 07 -- --\n -- -- --\n -- -- --\n -- -- --\n -- -- --\n"
+			if err == nil && got != want || err != nil && !strings.HasPrefix(got, " 01 02 03\n 04 05 06\n 07 08 --\n -- -- --\n") {
+				t.Fatalf("clip %v: err %v, song:\n%s", clip, err, got)
+			}
+		})
+	}
+}
+
+// A stale paste wider than the insert's tracks is found in the tracks
+// beside them too, and put back there.
+func TestInsertSongRowsStalePasteWider(t *testing.T) {
+	r := songRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0xFE][0] = 0x20 // the empty rows copied must end on row FF
+		m.Clip = [][]int{{0x10, 0x11, 0x12}, {0x13, 0x14, 0x15}}
+		m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Option: 1}
+	})
+	ed := r.editor()
+	_, err := ed.InsertSongRows(1, -1, 1, 1, 1)
+	if err == nil || !strings.Contains(err.Error(), "put back") {
+		t.Fatalf("want the rows put back, got %v", err)
+	}
+	if got := songOf(r.m8); !strings.HasPrefix(got, " 01 02 03\n 04 05 06\n 07 08 --\n -- -- --\n") {
+		t.Fatalf("the song changed:\n%s", got)
+	}
+	var tail [3]int
+	r.m8.Do(func(m *vm8.M8) { tail = [3]int{m.Song[0xFE][0], m.Song[0xFF][0], m.Song[0xFF][1]} })
+	if tail != [3]int{0x20, vm8.Empty, vm8.Empty} {
+		t.Fatalf("rows FE-FF changed: %X", tail)
 	}
 }
 
