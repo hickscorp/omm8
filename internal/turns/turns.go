@@ -229,12 +229,12 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 		}
 	}
 	if busy := t.inTheMiddle(conn, opt.Force); busy != "" {
-		return Result{Status: Busy, Reason: busy + ". Nothing was changed.", Screen: conn.Render()}
+		return Result{Status: Busy, Notes: notes(released), Reason: busy + ". Nothing was changed.", Screen: conn.Render()}
 	}
 	// Modifiers an m8_press left held would turn every move into a change.
 	if conn.Held() != 0 {
 		if err := conn.Release(ctx); err != nil {
-			return Result{Status: Failed, Reason: err.Error()}
+			return Result{Status: Failed, Notes: notes(released), Reason: err.Error()}
 		}
 	}
 	restore, onFailure := t.shouldRestore(opt, claimed)

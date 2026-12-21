@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A write that ends a claim (`m8_claim`) says so even when it answers BUSY for a prompt or a view omm8 doesn't know.
 - Notes played from m8c's keyboard (keyjazz) count as the player using the M8, as its button presses do: a write could start while they played.
 - A write right after a press from the web UI or m8c waits for the player as it should: when it was the first write on its connection, it dated the player's last activity back by a few seconds, and started after 1 s instead of 4.
 - A write during playback no longer empties the player's phrases, or deletes a chain row of theirs, when the M8 misses a double tap (which inserts a chain in use) and then drops the SHIFT+LEFT back to its cell: omm8 checks it is back on the cell before removing the chain, and never empties a chain a missed tap left.
