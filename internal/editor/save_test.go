@@ -143,3 +143,45 @@ func TestSaveCursorMovedBeforeEdit(t *testing.T) {
 		t.Fatalf("left on %s", v.Summary())
 	}
 }
+
+// An EDIT dropped on SAVE TO, or on the overwrite question's OK, saves
+// nothing: the browser or the question is cancelled, and EDIT isn't
+// pressed again there.
+func TestSaveDroppedSaveTo(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	ed.prof.Hardware.Waits.Saved = time.Second
+	for _, overwrite := range []bool{false, true} {
+		r.m8.Do(func(m *vm8.M8) {
+			copy(m.Project.Name[:], "8")
+			if overwrite {
+				m.Songs["/SONGS/8.m8s"] = true
+			}
+			browsing := false
+			m.AfterPress = func(m *vm8.M8) {
+				switch at := m.BrowserEntry(); {
+				case at == "SAVE TO /SONGS" && !overwrite:
+					m.DropPresses = map[wire.Buttons]int{wire.Edit: 1}
+					m.AfterPress = nil
+				case at == "SAVE TO /SONGS":
+					browsing = true
+				case browsing: // the EDIT on SAVE TO opened the question
+					m.DropPresses = map[wire.Buttons]int{wire.Edit: 1}
+					m.AfterPress = nil
+				}
+			}
+		})
+		saved, err := ed.Save("/SONGS", overwrite)
+		if err == nil || !strings.Contains(err.Error(), "nothing saved") || saved.Overwrote {
+			t.Fatalf("overwrite %v: want nothing saved, got %+v, %v", overwrite, saved, err)
+		}
+		r.m8.Do(func(m *vm8.M8) {
+			if m.Saves != 0 || !overwrite && len(m.Songs) != 0 {
+				t.Errorf("overwrite %v: saved %v, %d over", overwrite, m.Songs, m.Saves)
+			}
+		})
+		if v := ed.View(); v.Kind != "project" || v.Prompt != nil {
+			t.Fatalf("overwrite %v: left on %s", overwrite, v.Summary())
+		}
+	}
+}

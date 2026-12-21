@@ -90,9 +90,21 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 		}
 		return saved, err
 	}
+	// A dropped EDIT (presses are, during playback) leaves the browser or the
+	// question as it was, for as long as saving may take: cancel it. EDIT is
+	// not pressed again, since whether the M8 still shows them while a slow
+	// save is under way is unmeasured, and a second EDIT could save twice.
+	dropped := func(w view.View, on string) (Saved, error) {
+		cancel()
+		return Saved{Path: saved.Path}, errorf("the M8 still shows %s after EDIT on %s (a press dropped during playback?): "+
+			"cancelled it, nothing saved; save again", w.Summary(), on)
+	}
 	// The M8 asks before saving over a song, or saves and goes back to the
 	// project view.
 	v = e.waitFor(func(w view.View) bool { return w.Prompt != nil || w.Kind == "project" }, e.waits().Saved)
+	if v.Prompt == nil && v.Kind != "project" && shows(sv.Title)(v) {
+		return dropped(v, quote(strings.TrimSpace(sv.Here)))
+	}
 	if v.Prompt != nil {
 		if !strings.Contains(*v.Prompt, sv.Overwrite) {
 			cancel()
@@ -118,8 +130,11 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 			}
 			return saved, err
 		}
-		saved.Overwrote = true
 		v = e.waitFor(func(w view.View) bool { return w.Prompt == nil && w.Kind == "project" }, e.waits().Saved)
+		if v.Prompt != nil && strings.Contains(*v.Prompt, sv.Overwrite) {
+			return dropped(v, e.layout().Prompt.OK)
+		}
+		saved.Overwrote = true
 	}
 	if v.Kind != "project" {
 		return saved, errorf("after saving, the M8 shows %s, not the project view: check the SD card", v.Summary())
