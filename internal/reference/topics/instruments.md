@@ -189,7 +189,7 @@ Names of destinations come from the modulator DEST list on the device; look for 
 - Sub bass (Wavsynth): SHAPE SAW or PULSE 50%; FILTER LOW-PASS, CUTOFF ~30-50, RES ~20; mod1 AHD to CUTOFF with short DEC (ATK 00); TRANSP. ON; notes C-3 to C-4 (about 33-65 Hz: a WavSynth sounds two octaves below its note names, so C-1 and C-2 are under 20 Hz).
 - Wide pad (Hypersynth): chord bank with a minor/major 7th voicing; SWARM ~0C (28 is out of tune), WIDTH FF, SUBOSC ~90; FILTER LOW-PASS CUTOFF ~70; mod1 ADSR to volume with long ATK/REL; REV send ~60.
 - Pluck (Macrosynth): SHAPE PLUCKED, TIMBRE ~50 (damping), COLOR ~80; or Wavsynth SAW with AHD on CUTOFF and a short volume AHD.
-- Kick: Macrosynth KICK (TIMBRE = decay, COLOR = tone, note = tune) at C-1/C-2; or any synth with a table pitch drop (tables.md cookbook 3); TRANSP. OFF.
+- Kick: Macrosynth KICK (TIMBRE = decay, COLOR = tone, note = tune) at C-3 (loudest at about 38 Hz, measured on the M8; at C-1 and C-2 it measured 22 Hz or lower, below what most speakers play); or any synth with a table pitch drop (tables.md cookbook 3); TRANSP. OFF.
 - Snare / hat: Macrosynth SNARE (COLOR = snappy) / CYMBAL with short AHD on volume; TRANSP. OFF.
 - Bell/keys (FM Synth): ALGO 00 or 01; B RATIO 3.50 with LEV about half, carrier D RATIO 1.00; modulator slot to B LEV with an AHD envelope.
 - Sample one-shot drums: Sampler, `SLICE` of a loop, PLAY FWD, notes from C-1 pick slices; `DETUNE` and `START` for variants.
