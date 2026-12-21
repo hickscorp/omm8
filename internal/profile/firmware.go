@@ -36,8 +36,9 @@ type FXCommand struct{ Name, Help string }
 // Layout is where things are on the screen, in character cells.
 type Layout struct {
 	TitleRow int
-	// Titles maps the first word of a title to its view kind. Any other
-	// title in capitals is read as its lower-cased self.
+	// Titles maps a title, without its number and marks, to its view kind
+	// ("INST. MODS" for "INST. MODS 01"). Any other title in capitals is
+	// read as its lower-cased self.
 	Titles map[string]string
 	// LiveTitle starts the title of the song view in live mode.
 	LiveTitle string

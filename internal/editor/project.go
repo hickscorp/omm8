@@ -6,11 +6,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"omm8/internal/model"
 	"omm8/internal/view"
-	"omm8/internal/wire"
 )
 
 // GotoProject opens the project view, the way the profile says (shift+up
@@ -201,35 +199,4 @@ func (e *Editor) ReadProject() (map[string]string, error) {
 // promptOpen tells whether a prompt is on screen.
 func (e *Editor) promptOpen() bool {
 	return view.PromptText(e.lines(), e.layout().Prompt) != nil
-}
-
-// NewProject is PROJECT > NEW, confirmed: the current song is lost unless
-// saved. Only when the user asked for it.
-func (e *Editor) NewProject() (view.View, error) {
-	if v, err := e.gotoProjectItem("PROJECT", "NEW"); err != nil {
-		return v, err
-	}
-	if err := e.pressUnchecked(wire.Edit); err != nil {
-		return view.View{}, err
-	}
-	deadline := time.Now().Add(e.waits().NewPrompt)
-	for time.Now().Before(deadline) && !e.promptOpen() {
-		if err := sleep(e.ctx, e.waits().Poll); err != nil {
-			return view.View{}, err
-		}
-	}
-	v := e.View()
-	if v.CursorText == nil || strings.TrimSpace(*v.CursorText) != e.layout().Prompt.OK {
-		return v, errorf("expected the NEW prompt with OK selected (%s)", v.Summary())
-	}
-	if err := e.pressUnchecked(wire.Edit); err != nil {
-		return v, err
-	}
-	deadline = time.Now().Add(e.waits().NewDone)
-	for time.Now().Before(deadline) && e.promptOpen() {
-		if err := sleep(e.ctx, e.waits().Poll); err != nil {
-			return v, err
-		}
-	}
-	return e.GotoView("song")
 }
