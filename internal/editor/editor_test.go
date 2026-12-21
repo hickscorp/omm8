@@ -1029,3 +1029,65 @@ func TestPhraseRepeatedInOneChain(t *testing.T) {
 // can also be a preview (keyjazz, a MIDI note): Play and Stop check what
 // PLAY did.
 func songPlays(v view.View) bool { return playing(v) || len(v.NowPlaying) > 0 }
+
+// A missed double tap during playback inserts a chain in use; when the
+// SHIFT+LEFT back to its cell is dropped too, omm8 must not delete
+// anything from where it landed, nor empty that chain's phrases: they are
+// the player's.
+func TestMissedTapThenDroppedShiftLeft(t *testing.T) {
+	r := newRig(t)
+	armed := false
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[5][0].Note = 0, 5, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.MissDoubleTaps = 1
+		m.AfterPress = func(m *vm8.M8) {
+			if !armed && m.MissDoubleTaps == 0 { // once the tap was missed
+				armed = true
+				m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Left: 1}
+			}
+		}
+	})
+	ed := r.editor()
+	// SHIFT+LEFT pressed again gets back to the cell, the chain in use is
+	// taken out, and a new one is made.
+	if _, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Chains[0][0].Phrase != 5 || m.Phrases[5][0].Note != 48 {
+			t.Errorf("the player's chain 00 or phrase 05 was changed: phrase %d, note %d", m.Chains[0][0].Phrase, m.Phrases[5][0].Note)
+		}
+		if c := m.Song[1][1]; c <= 0 { // -1 is empty
+			t.Errorf("song row 01 track 2 holds %d, not a new chain", c)
+		}
+	})
+}
+
+// When omm8 can't get back to the cell at all, it stops, and leaves the
+// chain in use and its phrases as they are.
+func TestMissedTapThenNoWayBack(t *testing.T) {
+	r := newRig(t)
+	armed := false
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[5][0].Note = 0, 5, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.MissDoubleTaps = 1
+		m.AfterPress = func(m *vm8.M8) {
+			if !armed && m.MissDoubleTaps == 0 {
+				armed = true
+				m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Left: 2}
+			}
+		}
+	})
+	ed := r.editor()
+	_, err := ed.WritePhraseAt(1, 2, 0, map[int]Step{0: {Note: ptr("E-4")}}, false)
+	if err == nil || !strings.Contains(err.Error(), "could not go back") || !strings.Contains(err.Error(), "the chain itself is untouched") {
+		t.Fatalf("err: %v", err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Chains[0][0].Phrase != 5 || m.Phrases[5][0].Note != 48 {
+			t.Errorf("the player's chain 00 or phrase 05 was changed: phrase %d, note %d", m.Chains[0][0].Phrase, m.Phrases[5][0].Note)
+		}
+	})
+}

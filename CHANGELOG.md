@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A write during playback no longer empties the player's phrases, or deletes a chain row of theirs, when the M8 misses a double tap (which inserts a chain in use) and then drops the SHIFT+LEFT back to its cell: omm8 checks it is back on the cell before removing the chain, and never empties a chain a missed tap left.
 - `m8_goto` refuses half a position (`song_row` without `track`, or `chain_row` without them or on another view than `phrase`): it went to the view alone and answered ok, somewhere else than asked.
 - `m8_song_rows` with `count` below 1 says so, instead of that the rows would go past row FF.
 - `m8_set_song` refuses a song cell given twice, as the other writes refuse a row given twice: it kept the last one.

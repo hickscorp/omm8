@@ -94,10 +94,26 @@ func (e *Editor) createTap(kind string) (view.View, error) {
 	if empty && !inner.Shared {
 		return inner, nil
 	}
-	if _, err := e.Press("shift+left"); err != nil { // back to the cell, to undo the insert
-		return inner, err
+	// Back to the cell, to undo the insert. Only there: the number is
+	// someone's chain or phrase, and EDIT+OPTION anywhere else (on a chain
+	// row showing the same number) would delete theirs. SHIFT+LEFT again
+	// only while the inner view still shows: on the song view it toggles
+	// live mode.
+	back := inner
+	for range 2 { // presses are sometimes dropped during playback
+		if back, err = e.pressUntil("shift+left", func(w view.View) bool { return w.Position() == cell }, e.waits().Moved); err != nil {
+			return back, err
+		}
+		if back.Position() == cell || back.Kind != kind {
+			break
+		}
 	}
-	back := e.placed(e.View())
+	if back.Position() != cell {
+		return back, &missedTap{errorf("%s %s inserted by EDIT is not new (%s; a missed double tap inserts the last "+
+			"number used), and omm8 could not go back to its cell to remove it (%s): it is still there",
+			kind, number, e.notNew(inner), back.Summary()), false}
+	}
+	back = e.placed(back)
 	for range 2 { // presses are sometimes dropped during playback
 		if back.CursorText == nil || *back.CursorText != number {
 			break
@@ -233,6 +249,13 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 // the project, unused. When the user stepped in, or the call was
 // cancelled, omm8 presses nothing more and says where the chain was left.
 func (e *Editor) scratchErr(err error, scratch, track, songRow int) error {
+	// A missed double tap left a chain in use there, not one omm8 built:
+	// emptying it would empty the player's phrases.
+	var missed *missedTap
+	if errors.As(err, &missed) && !missed.cleared {
+		return fmt.Errorf("%w (song row %02X track %d holds a chain in use, left by the missed double tap: "+
+			"m8_set_song can empty that cell; the chain itself is untouched)", err, scratch, track)
+	}
 	if !IsInterference(err) && e.ctx.Err() == nil {
 		v, oerr := e.OpenSongCell(scratch, track, false)
 		chain, ok := cursorHex(v)
