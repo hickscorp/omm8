@@ -96,10 +96,13 @@ type Editor struct {
 	// while other tracks had one, when omm8 wrote their song cells.
 	stillTracks map[int]bool
 	at          *view.Position // where the editor last put the cursor
-	trail       trail          // what Restore puts back besides the view (nav.go)
-	lastEditTap time.Time      // last lone EDIT
-	lastEditAny time.Time      // last chord with EDIT
-	started     time.Time      // when the action began
+	// trackWas is the song cursor before the mixer's track row moved
+	// its track, on the way to the mix's EQ: ReadEQ puts it back.
+	trackWas    *view.Position
+	trail       trail     // what Restore puts back besides the view (nav.go)
+	lastEditTap time.Time // last lone EDIT
+	lastEditAny time.Time // last chord with EDIT
+	started     time.Time // when the action began
 }
 
 // New returns an editor for one action. model and obs may be nil.

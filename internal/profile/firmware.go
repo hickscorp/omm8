@@ -2,7 +2,10 @@ package profile
 
 import (
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"omm8/internal/wire"
@@ -92,6 +95,9 @@ type Layout struct {
 	// scale's are its note names. They are named here, not read. A kind
 	// without cells is read like the other parameter screens.
 	Placed map[string][]Cell
+	// PlacedLabels are the other labels a placed value may show left of
+	// it on its row, by its name: the value is then named as shown.
+	PlacedLabels map[string][]string
 
 	// EQTypes and EQModes are the names an EQ band's TYPE and MODE take,
 	// in the order the M8 steps through them.
@@ -143,6 +149,10 @@ type Grid struct {
 type List struct {
 	Grid
 	Jump, Last int
+	// Instrument names the instrument's own parameter a column shows, by
+	// column, where the list shows it too (the pool's levels and sends
+	// are the instrument's DRY, MFX, DEL, REV and EQ [p. 23]).
+	Instrument map[string]string
 }
 
 // Column is a named grid column.
@@ -165,6 +175,39 @@ func (g Grid) At(col int) (Column, bool) {
 func (g Grid) Index(name string) int {
 	return slices.IndexFunc(g.Columns, func(c Column) bool { return c.Name == name })
 }
+
+// PlacedDrawn tells whether a value of a placed view (Placed[kind]) is
+// fully drawn: not blank, and in its CellFormats, which are by kind and
+// the last word of the value's name ("scale EN" for "C# EN"), else by kind
+// ("mix eq"). A view caught half drawn shows the one it replaces under
+// its title.
+func (l *Layout) PlacedDrawn(kind, name, value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	format := l.CellFormats[kind]
+	if w := strings.Fields(name); len(w) > 0 && l.CellFormats[kind+" "+w[len(w)-1]] != "" {
+		format = l.CellFormats[kind+" "+w[len(w)-1]]
+	}
+	if format == "" {
+		return true
+	}
+	re, ok := formats.Load(format)
+	if !ok {
+		re, _ = formats.LoadOrStore(format, regexp.MustCompile(`^(?:`+format+`)$`))
+	}
+	return re.(*regexp.Regexp).MatchString(value)
+}
+
+// PlacedNames are the names a placed value may have: its own, then the
+// labels the screen may show for it instead (PlacedLabels).
+func (l *Layout) PlacedNames(name string) []string {
+	return append([]string{name}, l.PlacedLabels[name]...)
+}
+
+// formats are the CellFormats compiled, by pattern.
+var formats sync.Map
 
 // Cell is a named value at a place on the screen.
 type Cell struct {
@@ -339,6 +382,7 @@ func (f Firmware) clone() Firmware {
 	l.Lists = maps.Clone(l.Lists)
 	for k, list := range l.Lists {
 		list.Columns = slices.Clone(list.Columns)
+		list.Instrument = maps.Clone(list.Instrument)
 		l.Lists[k] = list
 	}
 	l.EQTypes, l.EQModes = slices.Clone(l.EQTypes), slices.Clone(l.EQModes)
@@ -347,6 +391,10 @@ func (f Firmware) clone() Firmware {
 	l.Placed = maps.Clone(l.Placed)
 	for k, cells := range l.Placed {
 		l.Placed[k] = slices.Clone(cells)
+	}
+	l.PlacedLabels = maps.Clone(l.PlacedLabels)
+	for k, labels := range l.PlacedLabels {
+		l.PlacedLabels[k] = slices.Clone(labels)
 	}
 	l.Blocks = slices.Clone(l.Blocks)
 	l.NoTrackDisplay = slices.Clone(l.NoTrackDisplay)
@@ -415,7 +463,7 @@ var firmware6 = Firmware{
 		// destination ("I00:CUTOFF"), which the cursor doesn't reach.
 		// option+up/down moves 8, as in the pool.
 		Lists: map[string]List{
-			"instrument pool": {Grid: Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}}, Jump: 8, Last: 0x7F},
+			"instrument pool": {Grid: Grid{Columns: []Column{{"NAME", 4, 12}, {"DRY", 17, 2}, {"MX", 20, 2}, {"DE", 23, 2}, {"RV", 26, 2}, {"EQ", 29, 2}}}, Jump: 8, Last: 0x7F, Instrument: map[string]string{"DRY": "DRY", "MX": "MFX", "DE": "DEL", "RV": "REV", "EQ": "EQ"}},
 			"midi mapping":    {Grid: Grid{Columns: []Column{{"CH", 4, 2}, {"CTL", 7, 3}, {"V", 11, 2}, {"MIN", 14, 2}, {"MAX", 17, 2}, {"DEST", 20, 13}}}, Jump: 8, Last: 0x7F},
 		},
 		PlayMarkerCol: 2,
@@ -481,6 +529,9 @@ var firmware6 = Firmware{
 			// The EQ editors, seen on 6.6.5: the same table on each.
 			"mix eq": eqCells(), "modfx eq": eqCells(), "delay eq": eqCells(), "reverb eq": eqCells(),
 		},
+		// The mixer's first row read SPEAKER VOL on a Model:02 with 6.6.5
+		// (the manual says OUTPUT VOL).
+		PlacedLabels: map[string][]string{"OUTPUT VOL": {"SPEAKER VOL"}},
 		// From the manual [p. 32-33], in its order.
 		EQTypes: []string{"LOWCUT", "LOWSHELF", "BELL", "BANDPASS", "HI.SHELF", "HI.CUT", "ALLPASS"},
 		EQModes: []string{"STEREO", "MID", "SIDE", "LEFT", "RIGHT"},
@@ -509,6 +560,22 @@ var firmware6 = Firmware{
 			"fx":         `[A-Z0-9]{3}|---`,
 			"fx_value":   `[0-9A-F]{2}`,
 			"mixer":      `[0-9A-F]{2}`,
+
+			// A groove's ticks, seen on 6.6.5: 06, or -- past its last step.
+			"ticks": `[0-9A-F]{2}|--`,
+			// The effect settings' values: hex, MOD TYPE a number and a name
+			// (00CHORUS).
+			"effect settings": `[0-9A-F]{2}(?:[A-Z][A-Z0-9 .+-]*)?`,
+			// The scale's values, by the last word of their names (6.6.5):
+			// KEY a note, EN ON or --, OFFSET and CENTS numbers or -- (a note
+			// that is off), TUNE 440. (its hundredths are TUNE CENTS), NAME
+			// any text (MINOR-----------). Negative offsets weren't seen.
+			"scale KEY":    `[A-G]#?`,
+			"scale EN":     `ON|--`,
+			"scale OFFSET": `[-+]?\d{1,2}|--`,
+			"scale CENTS":  `\d{2}|--`,
+			"scale TUNE":   `\d{3,4}\.?`,
+			"scale NAME":   `\S.*`,
 		},
 	},
 	Nav: Navigation{

@@ -22,7 +22,8 @@ func (e *Editor) EQNames() []string {
 }
 
 // OpenEQ opens the EQ editor called name: its button's view, the cursor
-// on the button, then EDIT.
+// on the button, then EDIT. On the way to the mix's, the mixer's track row
+// moves the song's track column: ReadEQ puts it back.
 func (e *Editor) OpenEQ(name string) (view.View, error) {
 	b, ok := e.prof.Firmware.Nav.EQ[name]
 	if !ok {
@@ -35,7 +36,11 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 	var err error
 	switch b.View {
 	case "mixer":
-		v, err = e.GotoMixer()
+		var song *view.Position
+		v, song, err = e.reach("mixer", "the mixer")
+		if e.trackWas == nil {
+			e.trackWas = song
+		}
 	case e.prof.Firmware.Nav.Effects.Kind:
 		v, err = e.GotoEffects()
 	default:
@@ -55,24 +60,57 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 	if v.Kind != b.Kind {
 		return v, errorf("EDIT did not open the %s EQ (%s)", name, v.Summary())
 	}
+	// The values show a frame after the title, and the curve is drawn for
+	// a while after, in the cursor's colour: wait for the values and the
+	// cursor on one, so the view omm8 leaves is the one that stays, not a
+	// move the player seems to make once it is drawn.
+	v = e.waitFor(func(w view.View) bool {
+		return w.Kind == b.Kind && w.CursorColumn != nil && e.placedDrawn(b.Kind) != nil
+	}, e.waits().EQOpen)
 	e.at = nil
 	return v, nil
 }
 
 // ReadEQ returns the values of EQ name, by band and parameter ("LOW
-// GAIN").
+// GAIN"). It ends the EQ's action: the song's track column, which the
+// mixer's track row moved on the way, is put back, as SetMixer does.
 func (e *Editor) ReadEQ(name string) (map[string]string, error) {
+	values, err := e.readEQ(name)
+	e.eqTrackBack(err)
+	return values, err
+}
+
+// readEQ is ReadEQ without the track put back.
+func (e *Editor) readEQ(name string) (map[string]string, error) {
 	if _, err := e.OpenEQ(name); err != nil {
 		return nil, err
 	}
 	return e.placedValues(e.prof.Firmware.Nav.EQ[name].Kind)
 }
 
+// eqTrackBack puts back the song's track column OpenEQ moved (trackWas).
+func (e *Editor) eqTrackBack(err error) {
+	song := e.trackWas
+	e.trackWas = nil
+	e.putTrackBack(song, err)
+}
+
 // SetEQ sets values of EQ name by band and parameter: "LOW GAIN": "-3",
 // "MID FREQ": "800", "HIGH TYPE": "HI.CUT". Numbers are reached, or the
-// nearest the M8 has; TYPE and MODE are names. Everything is checked
-// before the first press.
+// nearest the M8 has (past the end of their range, an error); TYPE and
+// MODE are names. Everything is checked before the first press. It leaves
+// the EQ open for ReadEQ, which puts back the song's track column; after
+// a failure it puts it back itself.
 func (e *Editor) SetEQ(name string, params map[string]string) (view.View, error) {
+	v, err := e.setEQ(name, params)
+	if err != nil {
+		e.eqTrackBack(err)
+	}
+	return v, err
+}
+
+// setEQ is SetEQ without the track put back.
+func (e *Editor) setEQ(name string, params map[string]string) (view.View, error) {
 	b, ok := e.prof.Firmware.Nav.EQ[name]
 	if !ok {
 		return e.View(), errorf("no EQ %s; there are %s", quote(name), strings.Join(e.EQNames(), ", "))
@@ -149,10 +187,12 @@ func eqNumber(s string) (float64, bool) {
 const maxStepPresses = 200
 
 // stepNumberTo steps the decimal value under the cursor (label) toward
-// target: by large steps (edit+up/down) while a large step doesn't pass
-// it, then by small ones (edit+left/right). Where the M8 has no value
-// equal to target, it stops on the nearest. Which way each chord goes is
-// learned from what the first press does.
+// target: by small steps (edit+left/right) first, which tell which way
+// each chord goes; then by large ones (edit+up/down) while one doesn't
+// pass the target, and by small ones again to the end. Where the M8 has no
+// value equal to target, it stops on the nearest. A value that doesn't
+// move for three presses is at the end of its range, or the M8 drops
+// them: more than a small step from target, that is an *Error.
 func (e *Editor) stepNumberTo(label string, target float64) (view.View, error) {
 	read := func() (float64, bool) { return eqNumber(e.params()[label].Value) }
 	v := e.View()
@@ -161,9 +201,31 @@ func (e *Editor) stepNumberTo(label string, target float64) (view.View, error) {
 		return v, errorf("%s shows %s, not a number", label, quote(e.params()[label].Value))
 	}
 	sign := 1.0 // +1: right and up raise the value
-	bigStep := 0.0
-	big := true
+	small, bigStep := 0.0, 0.0
+	big := true // large steps may still be taken
 	var err error
+	// press presses chord, again while the value doesn't move (a press
+	// dropped during playback, or drawn late), up to three times, and
+	// tells how far the value moved.
+	press := func(chord string) (float64, error) {
+		was := cur
+		moved := func(view.View) bool { n, ok := read(); return ok && n != was }
+		for range 3 {
+			if v, err = e.editPress(chord, "setting "+label, nil); err != nil {
+				return 0, err
+			}
+			if v = e.waitFor(moved, e.waits().Cell); !moved(v) {
+				v = e.waitFor(moved, e.waits().LateCell)
+			}
+			if cur, ok = read(); !ok {
+				return 0, errorf("%s shows %s, not a number", label, quote(e.params()[label].Value))
+			}
+			if cur != was {
+				break
+			}
+		}
+		return cur - was, nil
+	}
 	for range maxStepPresses {
 		d := target - cur
 		if math.Abs(d) < 1e-9 {
@@ -171,39 +233,40 @@ func (e *Editor) stepNumberTo(label string, target float64) (view.View, error) {
 		}
 		up := d*sign > 0
 		chord := map[bool]string{true: "edit+right", false: "edit+left"}[up]
-		if big && (bigStep == 0 || math.Abs(d) >= bigStep) {
+		takeBig := big && small > 0 && (bigStep == 0 && math.Abs(d) > 4*small || bigStep > 0 && math.Abs(d) >= bigStep)
+		if takeBig {
 			chord = map[bool]string{true: "edit+up", false: "edit+down"}[up]
-		} else {
-			big = false
+		} else if small > 0 && bigStep > 0 {
+			big = false // by small steps to the end
 		}
 		was := cur
-		if v, err = e.editPress(chord, "setting "+label, nil); err != nil {
+		moved, err := press(chord)
+		if err != nil {
 			return v, err
 		}
-		v = e.waitFor(func(view.View) bool { n, ok := read(); return ok && n != was }, e.waits().Cell)
-		if cur, ok = read(); !ok {
-			return v, errorf("%s shows %s, not a number", label, quote(e.params()[label].Value))
-		}
-		moved := cur - was
 		switch {
-		case moved == 0 && big:
+		case moved == 0 && takeBig:
 			big = false // the end of the range for large steps, or none: go on by one
 			continue
+		case moved == 0 && (small == 0 || math.Abs(d) > small):
+			return v, errorf("%s stuck at %s aiming for %v: the end of its range, or the M8 dropped %s three times",
+				label, quote(e.params()[label].Value), target, chord)
 		case moved == 0:
-			return v, nil // the end of the range: the nearest there is
+			return v, nil // the end of the range, within a step: the nearest there is
 		case (moved > 0) != (d > 0):
 			sign = -sign // the chords go the other way on this M8
 			continue
 		}
-		if strings.HasSuffix(chord, "up") || strings.HasSuffix(chord, "down") {
+		if takeBig {
 			bigStep = math.Abs(moved)
 			continue
 		}
+		small = math.Abs(moved)
 		// A small step that passed the target: keep whichever is nearer.
 		if (target-cur)*(target-was) < 0 {
 			if math.Abs(target-was) < math.Abs(target-cur) {
 				back := map[bool]string{true: "edit+left", false: "edit+right"}[up]
-				if v, err = e.editPress(back, "setting "+label, nil); err != nil {
+				if _, err := press(back); err != nil {
 					return v, err
 				}
 			}

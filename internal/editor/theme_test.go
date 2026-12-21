@@ -75,8 +75,14 @@ func TestThemes(t *testing.T) {
 				"effect settings": func(ed *Editor) error { _, err := ed.ReadEffects(); return err },
 				"scale":           func(ed *Editor) error { _, err := ed.ReadScale(2); return err },
 				"pool":            func(ed *Editor) error { _, err := ed.ReadPool(); return err },
-				"modulators":      func(ed *Editor) error { _, err := ed.ReadMods(0); return err },
-				"groove":          func(ed *Editor) error { _, err := ed.OpenGroove(1); return err },
+				"modulators": func(ed *Editor) error { // opened and left open: GotoView must find the way back
+					if _, err := ed.GotoNumbered("instrument", 0); err != nil {
+						return err
+					}
+					_, err := ed.openMods()
+					return err
+				},
+				"groove": func(ed *Editor) error { _, err := ed.OpenGroove(1); return err },
 			} {
 				ed = r.editor()
 				if err := read(ed); err != nil {

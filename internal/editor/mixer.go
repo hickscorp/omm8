@@ -16,14 +16,15 @@ func (e *Editor) GotoMixer() (view.View, error) {
 }
 
 // SetMixer sets mixer levels by name (hex 00-FF), each checked on screen.
-// The mixer's track row is the song view's track column: when it moved,
-// it is put back.
+// A level the screen shows under another label (SPEAKER VOL for OUTPUT
+// VOL) takes either. The mixer's track row is the song view's track
+// column: when it moved, it is put back.
 func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 	// Every name and value is checked before the first press, so a typo
 	// changes nothing.
 	var names []string
 	for _, c := range e.layout().Placed["mixer"] {
-		names = append(names, c.Name)
+		names = append(names, e.layout().PlacedNames(c.Name)...)
 	}
 	labels := make([]string, 0, len(params))
 	for l, value := range params {
@@ -42,18 +43,48 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 		return v, err
 	}
 	shown := e.params()
+	set := map[string]string{} // by the label shown
 	for _, l := range labels {
-		if _, ok := shown[l]; !ok {
+		name, ok := e.shownName("mixer", l, shown)
+		if !ok {
 			return v, errorf("the mixer shows no %s; it shows %s", quote(l), paramNames(shown))
 		}
+		if _, dup := set[name]; dup {
+			return v, errorf("%s is given twice (as %s too)", name, quote(l))
+		}
+		set[name] = params[l]
 	}
-	for _, l := range labels {
-		if v, err = e.SetParam(l, params[l]); err != nil {
+	for _, l := range slices.Sorted(maps.Keys(set)) {
+		if v, err = e.SetParam(l, set[l]); err != nil {
 			break
 		}
 	}
-	// Put the song's track column back, after a failure too; but not when
-	// the user took the cursor, nor when the action was cancelled.
+	e.putTrackBack(song, err)
+	return v, err
+}
+
+// shownName is the name the screen shows (shown) for the placed value of
+// view kind called label, or by another of its names (PlacedNames).
+func (e *Editor) shownName(kind, label string, shown map[string]view.Param) (string, bool) {
+	if _, ok := shown[label]; ok {
+		return label, true
+	}
+	for _, c := range e.layout().Placed[kind] {
+		if names := e.layout().PlacedNames(c.Name); slices.Contains(names, label) {
+			for _, n := range names {
+				if _, ok := shown[n]; ok {
+					return n, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// putTrackBack puts the song's track column back where it was (song)
+// before the mixer's track row moved it, after a failure too (err); but
+// not when the user took the cursor, nor when the action was cancelled.
+func (e *Editor) putTrackBack(song *view.Position, err error) {
 	if song != nil && song.Row >= 0 && !IsInterference(err) && e.ctx.Err() == nil {
 		w, gerr := e.GotoView("song")
 		if gerr == nil && w.CursorColumn != nil && *w.CursorColumn != song.Column {
@@ -61,7 +92,6 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 			e.MoveCursor(&row, song.Column)
 		}
 	}
-	return v, err
 }
 
 // ReadMixer returns the mixer's parameters by label.

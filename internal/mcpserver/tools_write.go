@@ -230,7 +230,8 @@ under "mods").
 	}
 	tool(ts, "m8_mixer", `Set mixer levels by name (hex 00-FF), then answer every level as it now
 is; without params, only read them.
-- OUTPUT VOL: the M8's output (above F0 is loud). MIX: the song's mix.
+- OUTPUT VOL: the M8's output (above F0 is loud), answered as the M8
+  labels it (SPEAKER VOL on some), set by either name. MIX: the song's mix.
 - TRACK 1 to TRACK 8: the track volumes.
 - MX, DE, RE: the chorus (ModFX), delay and reverb returns.
 - INPUT, USB: the audio inputs; their sends INPUT MX, INPUT DE, INPUT

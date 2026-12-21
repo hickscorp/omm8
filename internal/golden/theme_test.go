@@ -58,8 +58,12 @@ func TestOtherThemes(t *testing.T) {
 			t.Fatal(err)
 		}
 		byRecord := map[int]golden.Frame{}
+		whole := 0 // the frames not half drawn: those compared
 		for _, f := range want.Frames {
 			byRecord[f.Record] = f
+			if !halfDrawn(t, f) {
+				whole++
+			}
 		}
 		for _, th := range themes {
 			t.Run(filepath.Base(rec)+"/"+th.name, func(t *testing.T) {
@@ -83,8 +87,8 @@ func TestOtherThemes(t *testing.T) {
 						}
 					}
 				}
-				if compared < len(want.Frames)*3/4 {
-					t.Errorf("only %d of %d frames to compare", compared, len(want.Frames))
+				if compared < whole*3/4 {
+					t.Errorf("only %d of %d frames to compare", compared, whole)
 				}
 			})
 		}

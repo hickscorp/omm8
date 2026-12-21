@@ -11,6 +11,7 @@
 package raster
 
 import (
+	"cmp"
 	"image"
 	"math"
 	"slices"
@@ -329,8 +330,10 @@ func (s *Screen) cellsIn(m Metrics, b box) []rc {
 // rc is a grid position: row and column.
 type rc struct{ r, c int }
 
-// cursorBoxes returns the pixel boxes framed by corner brackets: at least
-// four bars of one colour, on two columns and two rows.
+// cursorBoxes returns the pixel boxes framed by corner brackets: four bars
+// of one colour at the corners of a rectangle. Other bars of that colour
+// are no cursor: an EQ editor draws its curve in the cursor's colour, with
+// bars of the same size here and there.
 func (s *Screen) cursorBoxes() []box {
 	bar := s.cfg.Cursor.Bar
 	// Group the bars by colour, in the order the colours first appeared.
@@ -342,21 +345,58 @@ func (s *Screen) cursorBoxes() []box {
 		}
 		return true
 	})
-	// Each group that spans two columns and two rows is one cursor.
 	var boxes []box
 	barsByColor.All(func(_ wire.Color, bars []rectKey) bool {
-		xs, ys := map[int]bool{}, map[int]bool{}
-		b := box{math.MaxInt, math.MaxInt, math.MinInt, math.MinInt}
-		for _, k := range bars {
-			xs[k.x], ys[k.y] = true, true
-			b.x0, b.y0 = min(b.x0, k.x), min(b.y0, k.y)
-			b.x1, b.y1 = max(b.x1, k.x+k.w), max(b.y1, k.y+k.h)
-		}
-		if len(bars) >= 4 && len(xs) >= 2 && len(ys) >= 2 {
-			boxes = append(boxes, b)
-		}
+		boxes = append(boxes, bracketed(bars)...)
 		return true
 	})
+	return boxes
+}
+
+// bracketed finds the rectangles whose four corners are bars of one
+// colour, from the top left: each the smallest from its top-left bar, and
+// each bar in one rectangle at most.
+func bracketed(bars []rectKey) []box {
+	sorted := slices.Clone(bars)
+	slices.SortFunc(sorted, func(a, b rectKey) int { return cmp.Or(a.y-b.y, a.x-b.x) })
+	// The bars by place, and by row and column, so a screen with many
+	// bars of one colour is searched quickly.
+	at := map[[2]int]rectKey{}
+	byY, byX := map[int][]rectKey{}, map[int][]rectKey{}
+	for _, k := range sorted {
+		at[[2]int{k.x, k.y}] = k
+		byY[k.y] = append(byY[k.y], k)
+		byX[k.x] = append(byX[k.x], k)
+	}
+	used := map[[2]int]bool{}
+	var boxes []box
+	for _, tl := range sorted {
+		if used[[2]int{tl.x, tl.y}] {
+			continue
+		}
+		best := box{x1: math.MaxInt, y1: math.MaxInt}
+		var corners [][2]int
+		for _, tr := range byY[tl.y] {
+			if tr.x <= tl.x || used[[2]int{tr.x, tr.y}] {
+				continue
+			}
+			for _, bl := range byX[tl.x] {
+				br, ok := at[[2]int{tr.x, bl.y}]
+				if bl.y <= tl.y || !ok || used[[2]int{bl.x, bl.y}] || used[[2]int{br.x, br.y}] {
+					continue
+				}
+				if b := (box{tl.x, tl.y, br.x + br.w, br.y + br.h}); b.x1 < best.x1 || b.x1 == best.x1 && b.y1 < best.y1 {
+					best, corners = b, [][2]int{{tl.x, tl.y}, {tr.x, tr.y}, {bl.x, bl.y}, {br.x, br.y}}
+				}
+			}
+		}
+		if corners != nil {
+			for _, c := range corners {
+				used[c] = true
+			}
+			boxes = append(boxes, best)
+		}
+	}
 	return boxes
 }
 

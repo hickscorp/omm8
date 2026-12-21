@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"omm8/internal/golden"
 	"omm8/internal/profile"
+	"omm8/internal/raster"
 	"omm8/internal/view"
 )
 
@@ -567,5 +569,123 @@ func TestUserPastePastTheScreen(t *testing.T) {
 		if c.Cell == SongKey(0x10, 1).Name() {
 			t.Fatalf("a change made up from a forgotten value: %+v", c)
 		}
+	}
+}
+
+// scaleView is scale 3 with every placed value of the layout, from values
+// (by label) or a plain default.
+func scaleView(values map[string]string) view.View {
+	v := view.View{Kind: Scale, Number: ptr(3), Params: map[string]string{}}
+	for _, c := range profile.Fallback().Firmware.Layout.Placed[Scale] {
+		value := "00"
+		switch {
+		case c.Name == "KEY":
+			value = "C"
+		case strings.HasSuffix(c.Name, " EN"):
+			value = "ON"
+		case c.Name == "TUNE":
+			value = "440."
+		case c.Name == "NAME":
+			value = "MINOR-----------"
+		}
+		if x, ok := values[c.Name]; ok {
+			value = x
+		}
+		v.Params[c.Name] = value
+	}
+	return v
+}
+
+// omm8's own scale write, seen after its action ended, stays omm8's: the
+// model keeps "--" as the screen shows it, as omm8 wrote it (reading-3).
+func TestOwnScaleWrite(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	m.Observe(scaleView(nil), at(1), false)
+	m.Expect(ScaleKey(3, "D EN"))
+	m.Wrote(ScaleKey(3, "D EN"), "--")
+	m.EndAction(0)
+	m.Observe(scaleView(map[string]string{"D EN": "--"}), at(9), false)
+	for _, c := range m.ChangesSince("test") {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's write taken for the player's: %+v", c)
+		}
+	}
+	if e, _ := m.Get(ScaleKey(3, "D EN")); e.Value != "--" {
+		t.Fatalf("D EN %q", e.Value)
+	}
+	if at, _ := m.UserActive(); !at.IsZero() {
+		t.Fatalf("player active at %v", at)
+	}
+}
+
+// A pool level is the instrument's own: omm8's write to the pool, seen on
+// the instrument view, is omm8's, during its action and after (arch-4).
+func TestPoolWriteIsTheInstruments(t *testing.T) {
+	m := newModel()
+	m.now = func() time.Time { return at(2) }
+	inst := view.View{Kind: Instrument, Number: ptr(3), Params: map[string]string{"TYPE": "WAVSYNTH", "DRY": "C0", "MFX": "00"}}
+	m.Observe(inst, at(1), false)
+	m.SetUp(3)
+	m.Expect(PoolKey(3, "DRY"))
+	m.Wrote(PoolKey(3, "DRY"), "80")
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "DRY": "80", "MFX": "00"}
+	m.Observe(inst, at(2), false)
+	m.Expect(PoolKey(3, "MX"))
+	m.Wrote(PoolKey(3, "MX"), "40")
+	m.EndAction(0)
+	inst.Params = map[string]string{"TYPE": "WAVSYNTH", "DRY": "80", "MFX": "40"}
+	m.Observe(inst, at(9), false)
+	cs := m.ChangesSince("test")
+	if len(cs) != 2 {
+		t.Fatalf("changes %+v", cs)
+	}
+	for _, c := range cs {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's pool write taken for the player's: %+v", c)
+		}
+	}
+	if !m.OwnInstrument(3) {
+		t.Fatal("omm8's pool write ended its ownership of the instrument")
+	}
+}
+
+// The effect settings caught half drawn, their title over the mixer's
+// body (effects-and-scale.bin, record 758, after 781 whole), are no change
+// (reading-5). Nor is a groove's ticks cell caught half drawn.
+func TestHalfDrawnPlacedView(t *testing.T) {
+	views := map[int]view.View{}
+	_, _, err := golden.Replay("../../testdata/recordings/model02/effects-and-scale.golden.json", func(f golden.Frame, s *raster.Screen) {
+		if f.Record == 758 || f.Record == 781 {
+			views[f.Record] = view.Parse(s)
+		}
+	})
+	if err != nil || len(views) != 2 {
+		t.Fatalf("%d views: %v", len(views), err)
+	}
+	m := newModel()
+	m.Observe(views[781], at(1), false)
+	m.Observe(views[758], at(5), false)
+	if cs := m.ChangesSince("test"); len(cs) != 0 {
+		t.Fatalf("changes from a half-drawn view: %+v", cs)
+	}
+	if e, _ := m.Get(EffectsKey("DELAY TIME L")); e.Value != "30" {
+		t.Fatalf("DELAY TIME L %q", e.Value)
+	}
+	groove := func(first string) view.View {
+		v := view.View{Kind: Groove, Number: ptr(0)}
+		for r := range 16 {
+			ticks := "--"
+			if r == 0 {
+				ticks = first
+			}
+			v.Rows = append(v.Rows, view.Row{Row: r, Cells: map[string]string{"ticks": ticks}})
+		}
+		return v
+	}
+	m.Observe(groove("06"), at(6), false)
+	m.Observe(groove("C-"), at(7), false)
+	if cs := m.ChangesSince("test"); len(cs) != 0 {
+		t.Fatalf("changes from a half-drawn groove: %+v", cs)
 	}
 }

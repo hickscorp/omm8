@@ -121,9 +121,20 @@ func (e *Editor) adjust(read reader, target, big, top int, format func(int) stri
 		if cur == 0 && !probed && e.prof.Firmware.Edit.ProbeEmptyZero {
 			// "00" may be an empty cell (chain and table transposes): there
 			// the first press inserts the last value used, plus the step.
+			// Any value is the probe's, but one that didn't move is a
+			// press dropped: editPress waits for it and presses again.
 			probed = true
-			if v, err = e.editPress("edit+right", "setting it to "+format(target), nil); err != nil {
+			moved := func(before, after string) string {
+				if after == before {
+					return "dropped"
+				}
+				return ""
+			}
+			if v, err = e.editPress("edit+right", "setting it to "+format(target), moved); err != nil {
 				return v, err
+			}
+			if now, _ := read(v); now == 0 {
+				return v, errorf("value stuck at %s aiming for %s: the M8 dropped edit+right three times", format(0), format(target))
 			}
 			continue
 		}
@@ -209,7 +220,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 	var err error
 	if note == "" {
 		if text != "" && text != "---" {
-			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+			if v, err = e.clearNote(text); err != nil {
 				return v, err
 			}
 			if text == "OFF" { // a note-off brings no volume or instrument to clear
@@ -224,7 +235,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 			return v, nil
 		}
 		if text != "" && text != "---" {
-			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+			if v, err = e.clearNote(text); err != nil {
 				return v, err
 			}
 		}
@@ -256,7 +267,121 @@ func (e *Editor) setNote(note string) (view.View, error) {
 		}
 		v = e.stepDrawn(v, true)
 	}
-	return e.adjust(readNote, target, e.prof.Firmware.Edit.NoteStep, target, view.NoteName) // the highest note is unmeasured: no overshoot up
+	return e.adjustNote(target)
+}
+
+// adjustNote steps the note under the cursor to target: by octaves
+// (edit+up/down) in one batch, then one edit+left/right at a time, read
+// back after each. Those move one note of the project's scale, which may
+// be several semitones (seen with scale 02, C minor: edit+left took D-4 to
+// C-4, then to A#3), so they can't be planned from semitones. A target the
+// scale skips is passed both ways: an *Error that says so.
+func (e *Editor) adjustNote(target int) (view.View, error) {
+	octave := e.prof.Firmware.Edit.NoteStep
+	doing := "setting it to " + view.NoteName(target)
+	v := e.View()
+	crossed := 0
+	for range 4 * octave {
+		cur, ok := readNote(v)
+		if !ok {
+			return v, errorf("no note under the cursor (%s)", v.Summary())
+		}
+		if cur == target {
+			return v, nil
+		}
+		before := cur
+		// The highest note is unmeasured: no overshoot up (top is target).
+		if p := planNudge(cur, target, octave, target); p.nBig > 0 {
+			chords := fmt.Sprintf("edit+up*%d", p.nBig)
+			if p.bigStep < 0 {
+				chords = fmt.Sprintf("edit+down*%d", p.nBig)
+			}
+			expect := cur + p.bigStep*p.nBig
+			chk := func(_, _ string) string {
+				got, ok := readNote(e.View())
+				switch {
+				case !ok:
+					return "the note disappeared"
+				case got == expect:
+					return ""
+				case explained(before, got, p.bigStep, p.nBig, 0, 0):
+					return "dropped"
+				case explained(before, got, p.bigStep, 2*p.nBig, 0, 0):
+					return "twice"
+				}
+				return fmt.Sprintf("went from %s to %s, omm8's presses lead to %s", view.NoteName(before), view.NoteName(got), view.NoteName(expect))
+			}
+			var err error
+			if v, err = e.editPress(chords, doing, chk); err != nil {
+				return v, err
+			}
+			if now, _ := readNote(v); now == before {
+				return v, errorf("note stuck at %s (limit?) aiming for %s", view.NoteName(before), view.NoteName(target))
+			}
+			continue
+		}
+		dir, chord := 1, "edit+right"
+		if target < cur {
+			dir, chord = -1, "edit+left"
+		}
+		// One step of the scale: up to an octave the pressed way.
+		chk := func(_, _ string) string {
+			got, ok := readNote(e.View())
+			moved := (got - before) * dir
+			switch {
+			case !ok:
+				return "the note disappeared"
+			case moved == 0:
+				return "dropped"
+			case moved > 0 && moved <= octave:
+				return ""
+			case moved > 0 && moved <= 2*octave:
+				return "twice"
+			}
+			return fmt.Sprintf("went from %s to %s, while omm8's %s steps one note of the scale", view.NoteName(before), view.NoteName(got), chord)
+		}
+		var err error
+		if v, err = e.editPress(chord, doing, chk); err != nil {
+			return v, err
+		}
+		now, _ := readNote(v)
+		if now == before {
+			return v, errorf("note stuck at %s (limit?) aiming for %s", view.NoteName(before), view.NoteName(target))
+		}
+		if (target-now)*dir < 0 {
+			if crossed++; crossed > 1 {
+				return v, errorf("%s is not a note of the project's scale: edit+left/right step from %s to %s, and the step shows %s. "+
+					"Give a note of the scale (m8_scale reads it), or choose another SCALE on the project view",
+					view.NoteName(target), view.NoteName(min(before, now)), view.NoteName(max(before, now)), view.NoteName(now))
+			}
+		}
+	}
+	return v, errorf("could not set the note to %s (%s)", view.NoteName(target), v.Summary())
+}
+
+// clearNote deletes the note under the cursor, which shows text. A
+// delete the M8 draws late is pressed again (editPress), and that second
+// edit+option writes a note-off on the step the first one emptied: the
+// OFF is then omm8's own, and is cleared once more.
+func (e *Editor) clearNote(text string) (view.View, error) {
+	pressed := len(e.Log)
+	retryOff := func(before, after string) string {
+		if after == "OFF" && text != "OFF" && len(e.Log) > pressed+1 {
+			return ""
+		}
+		return nowEmpty(before, after)
+	}
+	v, err := e.editPress("edit+option", "clearing it", retryOff)
+	if err != nil || text == "OFF" || cursorValue(v) != "OFF" {
+		return v, err
+	}
+	if v, err = e.editPress("edit+option", "clearing the note-off its press again wrote", nowEmpty); err != nil {
+		return v, err
+	}
+	if key, ok := cellKey(v); ok {
+		e.receiptFor(key, text).note("the M8 drew omm8's delete late, and pressing it again wrote a note-off, cleared at once")
+	}
+	return v, nil
 }
 
 // stepDrawn waits, briefly, for the step under the cursor to show the
@@ -314,11 +439,21 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 		return v, err
 	}
 	target := strings.ToUpper(strings.TrimSpace(value))
+	var v view.View
+	var err error
 	if hex2.MatchString(target) {
 		n, _ := hex(target)
-		return e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
+		v, err = e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
+	} else {
+		v, err = e.cycleTo(label, target)
 	}
-	return e.cycleTo(label, target)
+	// The model was told the cursor's text: a named value can show more
+	// ("01PHASER" for a cursor on 01). Record the view while the action
+	// runs, so the value it shows is omm8's too.
+	if err == nil && strings.TrimSpace(e.params()[label].Value) != cursorValue(v) {
+		return e.Observe()
+	}
+	return v, err
 }
 
 // multiCellErr refuses a parameter whose value is several cells side by

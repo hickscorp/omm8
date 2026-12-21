@@ -146,3 +146,25 @@ func TestFX(t *testing.T) {
 		t.Fatalf("%d commands", len(fx))
 	}
 }
+
+// Placed values are drawn when not blank and in their format: the scale
+// as seen on 6.6.5 is, the groove view under a new scale title is not.
+func TestPlacedDrawn(t *testing.T) {
+	lay := Fallback().Firmware.Layout
+	for _, c := range []struct {
+		kind, name, value string
+		drawn             bool
+	}{
+		{"scale", "KEY", "C#", true}, {"scale", "KEY", "24", false},
+		{"scale", "C# EN", "--", true}, {"scale", "C EN", "ON", true}, {"scale", "D EN", "6", false},
+		{"scale", "C OFFSET", "00", true}, {"scale", "C# CENTS", "--", true}, {"scale", "TUNE", "440.", true},
+		{"scale", "TUNE CENTS", "00", true}, {"scale", "NAME", "MINOR-----------", true}, {"scale", "NAME", "", false},
+		{"effect settings", "MODFX MOD TYPE", "00CHORUS", true}, {"effect settings", "DELAY FEEDBACK", "80", true},
+		{"effect settings", "REVERB SHIMMER", "JF", false}, {"effect settings", "DELAY TIME R", "", false},
+		{"mix eq", "LOW GAIN", "-03.00", true}, {"mixer", "MIX", "C0", true}, {"mixer", "MIX", "", false},
+	} {
+		if got := lay.PlacedDrawn(c.kind, c.name, c.value); got != c.drawn {
+			t.Errorf("%s %s %q: drawn %v", c.kind, c.name, c.value, got)
+		}
+	}
+}

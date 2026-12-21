@@ -59,6 +59,20 @@ func newScales() [16]Scale {
 	return s
 }
 
+// noteStep is edit+left or edit+right on a note: the next note of the
+// project's scale that way (dc is -1 or 1), as on the M8 with scale 02 (C
+// minor), where edit+left took D-4 to C-4, then A#3. Past the last note
+// of the scale nothing changes.
+func (m *M8) noteStep(n, dc int) int {
+	s := m.Scales[clamp(m.Project.Scale, 0, len(m.Scales)-1)]
+	for next := n + dc; next >= 0 && next <= 119; next += dc {
+		if s.On[((next-s.Key)%12+12)%12] {
+			return next
+		}
+	}
+	return n
+}
+
 // scaleMove moves the scale editor's cursor; it keeps its column.
 func (m *M8) scaleMove(dr, dc int) {
 	m.scaleRow = clamp(m.scaleRow+dr, 0, scaleRows-1)

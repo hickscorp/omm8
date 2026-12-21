@@ -101,7 +101,7 @@ func (m *M8) drawMixer(put putFunc) (curRow, curCol, curW int) {
 		r, c int
 		s    string
 	}{
-		{5, 1, "OUTPUT VOL"}, {16, 28, "EQ"}, {17, 16, "--"},
+		{5, 1, "SPEAKER VOL"}, {16, 28, "EQ"}, {17, 16, "--"},
 		{18, 1, "MX DE RE"}, {18, 13, "INPUT USB"},
 		{19, 10, "MX"}, {20, 10, "DE"}, {21, 10, "RE"},
 		{17, 24, "MIX"}, {18, 24, "LIM"}, {19, 24, "DJF"}, {20, 24, "OTT"},
