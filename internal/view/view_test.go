@@ -191,3 +191,24 @@ func TestParseNote(t *testing.T) {
 		}
 	}
 }
+
+// Summary gives the row as m8_state does, decimal, with its hex on a grid
+// or a list, and no column for a cursor without one: the effect settings
+// read "row 11 None 'EQ'" (p-11).
+func TestSummary(t *testing.T) {
+	for _, c := range []struct {
+		v    view.View
+		want string
+	}{
+		{view.View{Kind: "effect settings", CursorRow: new(17), CursorText: new("EQ")}, "EFFECT SETTINGS, cursor row 17 'EQ'"},
+		{view.View{Kind: "song", CursorRow: new(31), CursorColumn: new("track2"), CursorText: new("01"), Rows: []view.Row{{Row: 31}}},
+			"SONG, cursor row 31 (1F) track2 '01'"},
+		{view.View{Kind: "phrase", Number: new(3), CursorRow: new(4), CursorColumn: new("note"), CursorText: new("C-4"), Rows: []view.Row{{Row: 4}}},
+			"PHRASE 03, cursor row 4 note 'C-4'"},
+		{view.View{Kind: "mixer"}, "MIXER, cursor ?"},
+	} {
+		if got := c.v.Summary(); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}

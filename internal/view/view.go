@@ -111,24 +111,37 @@ func (v View) Position() Position {
 	return p
 }
 
-// Summary is one line for messages: "PHRASE 03, cursor row 4 note 'C-4'".
+// Summary is one line for messages: "PHRASE 03, cursor row 4 note 'C-4'",
+// "SONG, cursor row 31 (1F) track2 '01'". The row is decimal, as m8_state
+// gives it; on a grid or a list its hex follows, as the other tools take
+// it, when it reads otherwise. A cursor with no column, or no text, shows
+// none.
 func (v View) Summary() string {
 	name := strings.ToUpper(v.Kind)
 	if v.Number != nil {
 		name += fmt.Sprintf(" %02X", *v.Number)
 	}
-	cur := "?"
+	cur := []string{"?"}
 	if v.CursorRow != nil {
-		cur = fmt.Sprintf("row %X", *v.CursorRow)
+		cur[0] = fmt.Sprintf("row %d", *v.CursorRow)
+		if len(v.Rows) > 0 {
+			format := "%02X"
+			switch v.Kind {
+			case "chain", "phrase", "table", "groove":
+				format = "%X"
+			}
+			if h := fmt.Sprintf(format, *v.CursorRow); h != fmt.Sprint(*v.CursorRow) {
+				cur[0] += " (" + h + ")"
+			}
+		}
 	}
-	col, text := "None", "None"
 	if v.CursorColumn != nil {
-		col = *v.CursorColumn
+		cur = append(cur, *v.CursorColumn)
 	}
 	if v.CursorText != nil {
-		text = raster.Quote(*v.CursorText)
+		cur = append(cur, raster.Quote(*v.CursorText))
 	}
-	return fmt.Sprintf("%s, cursor %s %s %s", name, cur, col, text)
+	return fmt.Sprintf("%s, cursor %s", name, strings.Join(cur, " "))
 }
 
 // ptr returns a pointer to a copy of v, for the optional fields of View.

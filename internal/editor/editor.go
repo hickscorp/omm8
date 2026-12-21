@@ -456,16 +456,17 @@ func (e *Editor) placed(v view.View) view.View {
 	return v
 }
 
-// fmtPos describes a cursor position for error messages.
+// fmtPos describes a cursor position for error messages, as Summary does:
+// the row decimal, and no row or column where there is none.
 func fmtPos(p view.Position) string {
-	row, col := "None", "None"
+	out := p.Kind
 	if p.Row >= 0 {
-		row = fmt.Sprint(p.Row)
+		out += fmt.Sprintf(" row %d", p.Row)
 	}
 	if p.Column != "" {
-		col = p.Column
+		out += " " + p.Column
 	}
-	return fmt.Sprintf("%s row %s %s", p.Kind, row, col)
+	return out
 }
 
 // checkPlace fails with Interference if the cursor is not where the editor
