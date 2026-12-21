@@ -241,6 +241,7 @@ function show(st) {
     $("last-reason").textContent = st.last.reason || "";
     fill($("receipts"), st.last.receipts.map((r) => item(r.cell, r.before, r.after)), "nothing written");
   }
+  showConductor(st.conductor);
   fill($("changes"), st.changes.map((c) => item(c.cell, c.before, c.after, c.source, c.source === "user" ? "pink" : "")), "nothing yet");
 }
 
@@ -251,6 +252,72 @@ async function refresh() {
     // omm8 is gone: the screen's status says so
   }
   setTimeout(refresh, 500);
+}
+
+// -- the conductor card: the last timeline m8_conductor wrote ----------------------
+
+// kind is how an effect is drawn: by its command.
+function kind(fx) {
+  const cmd = fx.slice(0, 3);
+  if (cmd === "TBX") return "tbx";
+  if (cmd === "VMV") return "vmv";
+  if (cmd === "TSP") return "tsp";
+  if (cmd === "HOP") return "hop";
+  return "other";
+}
+
+let shownConductor = "";
+
+function showConductor(c) {
+  $("conductor").hidden = !c;
+  if (!c) {
+    shownConductor = "";
+    return;
+  }
+  $("conductor-status").textContent = c.playing ? "playing" : "not playing";
+  $("conductor-status").className = c.playing ? "chip pink" : "chip";
+  const key = JSON.stringify([c.track, c.song_row, c.groove, c.bars, c.events]);
+  if (key === shownConductor) return;
+  shownConductor = key;
+  const row = c.song_row.toString(16).toUpperCase().padStart(2, "0");
+  $("conductor-where").textContent = `track ${c.track} · song row ${row} · groove ${c.groove} · ${c.bars} bars`;
+  // One tick per command, at its bar; a VMV as tall as its volume.
+  const ticks = [];
+  for (let p = 16; p < c.bars; p += 16) {
+    ticks.push(Object.assign(document.createElement("div"), { className: "phrase", style: `left:${(p / c.bars) * 100}%` }));
+  }
+  for (const e of c.events) {
+    e.fx.forEach((fx, i) => {
+      if (fx.startsWith("GRV")) return;
+      const k = kind(fx);
+      const height = k === "vmv" ? Math.max(8, (parseInt(fx.slice(3), 16) / 255) * 100) : 100 - i * 20;
+      const t = document.createElement("div");
+      t.className = `tick ${k}`;
+      t.style.left = `${((e.bar - 0.5) / c.bars) * 100}%`;
+      t.style.height = `${height}%`;
+      t.title = `bar ${e.bar}${e.time ? ` (${e.time})` : ""}: ${fx}`;
+      ticks.push(t);
+    });
+  }
+  $("conductor-strip").replaceChildren(...ticks);
+  fill(
+    $("conductor-events"),
+    c.events.map((e) => {
+      const li = document.createElement("li");
+      const at = document.createElement("span");
+      at.className = "cell";
+      at.textContent = `bar ${e.bar}${e.time ? ` · ${e.time}` : ""}`;
+      const fx = document.createElement("span");
+      fx.className = "fx";
+      e.fx.forEach((f, i) => {
+        if (i) fx.append(" ");
+        fx.append(Object.assign(document.createElement("span"), { className: kind(f), textContent: f }));
+      });
+      li.append(at, fx);
+      return li;
+    }),
+    "no events",
+  );
 }
 
 // -- the tools card: omm8's MCP tools, run as an agent calls them -------------------

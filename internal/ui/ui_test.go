@@ -19,14 +19,16 @@ import (
 )
 
 type backend struct {
-	conn  *device.Conn
-	model *model.Model
+	conn      *device.Conn
+	model     *model.Model
+	conductor *Conductor
 }
 
 func (b *backend) Current() *device.Conn                         { return b.conn }
 func (b *backend) Connect(context.Context) (*device.Conn, error) { return b.conn, nil }
 func (b *backend) Model() *model.Model                           { return b.model }
 func (b *backend) LastAction() (turns.Result, time.Time)         { return turns.Result{}, time.Time{} }
+func (b *backend) Conductor() *Conductor                         { return b.conductor }
 
 // Tools and Call echo, to test the tools card's endpoints.
 func (b *backend) Tools(context.Context) ([]Tool, error) {
@@ -224,5 +226,23 @@ func TestPlayerLease(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if n := b.conn.State().PlayerPresses; n != 2 {
 		t.Fatalf("player button states sent: %d, want the press and the release", n)
+	}
+}
+
+// The state carries the last conductor written, and whether its track plays.
+func TestConductorState(t *testing.T) {
+	srv, _, b := setup(t)
+	b.conductor = &Conductor{Track: 8, SongRow: 0, Groove: "1F", Bars: 20,
+		Events: []ConductorStep{{Bar: 1, Time: "0:00", FX: []string{"GRV1F"}}, {Bar: 5, Time: "0:08", FX: []string{"TBX81"}}}}
+	res, err := http.Get(srv.URL + "/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st State
+	json.NewDecoder(res.Body).Decode(&st)
+	res.Body.Close()
+	c := st.Conductor
+	if c == nil || c.Track != 8 || c.Bars != 20 || len(c.Events) != 2 || c.Events[1].FX[0] != "TBX81" || c.Playing {
+		t.Fatalf("conductor %+v", c)
 	}
 }

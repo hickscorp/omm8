@@ -10,6 +10,7 @@ import (
 
 	"omm8/internal/conductor"
 	"omm8/internal/editor"
+	"omm8/internal/ui"
 )
 
 // addConductorTools adds m8_conductor.
@@ -85,6 +86,11 @@ stop at the bars or times given (m8_docs generative 2.5).
 				if _, err := ed.SetGroove(groove, []int{in.BarTicks}); err != nil {
 					return nil, err
 				}
+				shown := &ui.Conductor{Track: track, SongRow: songRow, Groove: fmt.Sprintf("%02X", groove), Bars: plan.Bars}
+				for _, e := range plan.Events {
+					shown.Events = append(shown.Events, ui.ConductorStep{Bar: e.Bar, Time: e.Time, FX: e.FX})
+				}
+				s.conductor.Store(shown)
 				out := map[string]any{"track": track, "song_row": fmt.Sprintf("%02X", songRow), "groove": fmt.Sprintf("%02X", groove),
 					"bars": plan.Bars, "phrases": plan.Phrases, "timeline": plan.Timeline}
 				var notes []string

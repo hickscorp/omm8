@@ -63,6 +63,15 @@
       <ul id="receipts"></ul>
     </div>
 
+    <!-- The last conductor track m8_conductor wrote: its timeline, bar by bar. -->
+    <div class="card list conductor" id="conductor" hidden>
+      <div class="head"><span class="label">Conductor</span><span class="chip" id="conductor-status"></span></div>
+      <div class="reason" id="conductor-where"></div>
+      <div class="strip" id="conductor-strip" aria-hidden="true"></div>
+      <div class="legend"><span class="k tbx">TBX</span><span class="k vmv">VMV</span><span class="k tsp">TSP</span><span class="k hop">HOP</span><span class="k other">other</span></div>
+      <ul id="conductor-events"></ul>
+    </div>
+
     <div class="card list">
       <div class="head"><span class="label">Changes seen</span></div>
       <ul id="changes"></ul>

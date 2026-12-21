@@ -15,6 +15,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,8 @@ type Backend interface {
 	Tools(ctx context.Context) ([]Tool, error)
 	// Call runs an MCP tool as an agent would, with its arguments as JSON.
 	Call(ctx context.Context, name string, args json.RawMessage) (CallResult, error)
+	// Conductor is the last conductor track m8_conductor wrote, or nil.
+	Conductor() *Conductor
 }
 
 // Handler serves the UI. listen is the address it listens on: on a
@@ -270,7 +273,27 @@ type State struct {
 	// before omm8 takes its turn (turns.UserIdle), in seconds.
 	PlayerIdle float64          `json:"player_idle"`
 	Last       *Action          `json:"last,omitempty"`
+	Conductor  *Conductor       `json:"conductor,omitempty"`
 	Changes    []map[string]any `json:"changes"`
+}
+
+// Conductor is a conductor track omm8 wrote (m8_conductor): its timeline,
+// and whether its track plays.
+type Conductor struct {
+	Track   int             `json:"track"`
+	SongRow int             `json:"song_row"`
+	Groove  string          `json:"groove"`
+	Bars    int             `json:"bars"`
+	Events  []ConductorStep `json:"events"`
+	// Playing is whether its track plays its song row, as last seen.
+	Playing bool `json:"playing"`
+}
+
+// ConductorStep is what happens at one bar of a conductor's timeline.
+type ConductorStep struct {
+	Bar  int      `json:"bar"`
+	Time string   `json:"time,omitempty"`
+	FX   []string `json:"fx"`
 }
 
 // Action is the last editor action.
@@ -309,6 +332,13 @@ func state(w http.ResponseWriter, _ *http.Request, b Backend) {
 			a.Receipts = append(a.Receipts, map[string]any{"cell": r.Cell, "before": r.Before, "after": r.After})
 		}
 		st.Last = a
+	}
+	if c := b.Conductor(); c != nil {
+		shown := *c
+		ui := m.UI()
+		row, seen := ui.SongPlayRows[c.Track]
+		shown.Playing = slices.Contains(ui.Playing, c.Track) && (!seen || row == c.SongRow)
+		st.Conductor = &shown
 	}
 	changes := m.Recent(30)
 	for i := len(changes) - 1; i >= 0; i-- {

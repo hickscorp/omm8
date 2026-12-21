@@ -263,3 +263,49 @@ button:disabled { opacity: 0.5; cursor: progress; }
 }
 
 .answer:empty { display: none; }
+
+/* The conductor card: a strip of the timeline's bars, then its events. */
+[hidden] { display: none !important; }
+.strip {
+  position: relative;
+  height: 44px;
+  margin: 4px 0 6px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.strip .tick {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 1px 1px 0 0;
+}
+.strip .phrase {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--line-3);
+}
+.legend { display: flex; gap: 10px; font-size: 11.5px; color: var(--ink-3); margin-bottom: 6px; }
+.legend .k::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.tbx { color: #5ad8e6; }
+.vmv { color: var(--accent); }
+.tsp { color: var(--warn); }
+.hop { color: var(--bad); }
+.other { color: var(--ink-2); }
+.strip .tick.tbx { background: #5ad8e6; }
+.strip .tick.vmv { background: var(--accent); }
+.strip .tick.tsp { background: var(--warn); }
+.strip .tick.hop { background: var(--bad); }
+.strip .tick.other { background: var(--ink-2); }
+li .fx { font-family: var(--mono); color: var(--ink); }

@@ -55,6 +55,13 @@ type In struct {
 	Tempo        float64
 }
 
+// Bar is what happens at one bar.
+type Bar struct {
+	Bar  int      `json:"bar"`            // from 1
+	Time string   `json:"time,omitempty"` // "m:ss", without a tempo none
+	FX   []string `json:"fx"`
+}
+
 // Plan is the conductor's steps.
 type Plan struct {
 	// FX are the commands of each bar, from bar 0.
@@ -66,6 +73,8 @@ type Plan struct {
 	Bars, End int
 	// Timeline says what happens when, bar by bar.
 	Timeline []string
+	// Events are the same, as data.
+	Events []Bar
 }
 
 var (
@@ -249,6 +258,7 @@ func Make(in In) (Plan, error) {
 		}
 	}
 	for _, bar := range slices.Sorted(maps.Keys(p.FX)) {
+		p.Events = append(p.Events, Bar{Bar: bar + 1, Time: in.clock(bar), FX: p.FX[bar]})
 		line := fmt.Sprintf("bar %d", bar+1)
 		if c := in.clock(bar); c != "" {
 			line += " (" + c + ")"
