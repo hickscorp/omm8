@@ -86,6 +86,9 @@ type Waits struct {
 	// Copied: the song view's selection shows copied (OPTION) within
 	// Copied.
 	Copied time.Duration
+	// Selected: the cursor goes, a selection showing instead, within
+	// Selected of shift+option (in the song and chain views).
+	Selected time.Duration
 	// SaveOpen: the save view shows within SaveOpen; Saved: saving, and
 	// the prompts it opens, end within Saved.
 	SaveOpen, Saved time.Duration
@@ -184,6 +187,7 @@ var frameWaits = Waits{
 	Play:       1500 * time.Millisecond,
 	PlayStart:  800 * time.Millisecond,
 	Copied:     500 * time.Millisecond,
+	Selected:   500 * time.Millisecond,
 	SaveOpen:   2 * time.Second,
 	Saved:      10 * time.Second,
 	Loaded:     20 * time.Second,

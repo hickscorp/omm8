@@ -1,0 +1,136 @@
+package editor
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"omm8/internal/view"
+	"omm8/internal/vm8"
+	"omm8/internal/wire"
+)
+
+// cloneRig is a song with chains 05, 06 and 07 on rows 00-02 of track 1,
+// and an earlier copy, of chain 09, in the M8's copy buffer.
+func cloneRig(t *testing.T) *rig {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Song[1][0], m.Song[2][0] = 5, 6, 7
+		for c := 5; c <= 7; c++ {
+			m.Chains[c][0].Phrase = c
+		}
+		m.Clip = [][]int{{9}}
+	})
+	return r
+}
+
+// track1 is rows 00-04 of track 1.
+func track1(r *rig) (col [5]int) {
+	r.m8.Do(func(m *vm8.M8) {
+		for i := range col {
+			col[i] = m.Song[i][0]
+		}
+	})
+	return col
+}
+
+// A clone whose OPTION the M8 drops taps no EDIT, which would paste the
+// copy buffer: it tries again.
+func TestCloneDroppedOption(t *testing.T) {
+	for _, deep := range []bool{false, true} {
+		t.Run(fmt.Sprint(deep), func(t *testing.T) {
+			r := cloneRig(t)
+			r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Option: 1} })
+			ed := r.editor()
+			ed.Observe() // the song set up drawn
+			if _, err := ed.OpenSongCell(0, 1, false); err != nil {
+				r.fail(t, ed, err)
+			}
+			_, n, err := ed.Clone(deep)
+			if err != nil {
+				r.fail(t, ed, err)
+			}
+			if col := track1(r); col != [5]int{n, 6, 7, vm8.Empty, vm8.Empty} || n == 5 {
+				t.Fatalf("track 1 holds %X, clone %02X", col, n)
+			}
+		})
+	}
+}
+
+// A clone whose EDIT the M8 drops leaves a selection open: it is closed,
+// the receipt says the copy buffer changed, and the clone tried again.
+func TestCloneDroppedEdit(t *testing.T) {
+	r := cloneRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Edit: 1} })
+	ed := r.editor()
+	ed.Observe() // the song set up drawn
+	if _, err := ed.OpenSongCell(0, 1, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	_, n, err := ed.Clone(false)
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if col := track1(r); col != [5]int{n, 6, 7, vm8.Empty, vm8.Empty} || n == 5 {
+		t.Fatalf("track 1 holds %X, clone %02X", col, n)
+	}
+	if rs := ed.Receipts(); len(rs) != 1 || len(rs[0].Notes) == 0 || !strings.Contains(rs[0].Notes[0], "copy buffer") {
+		t.Errorf("receipts %+v", rs)
+	}
+	if _, err := ed.SetSong(map[SongCell]*int{{3, 1}: ptr(6)}); err != nil {
+		r.fail(t, ed, err)
+	}
+}
+
+// In a chain, a phrase clone with OPTION or EDIT dropped tries again too.
+func TestCloneChainDropped(t *testing.T) {
+	for _, chord := range []wire.Buttons{wire.Shift | wire.Option, wire.Shift | wire.Edit} {
+		t.Run(chord.String(), func(t *testing.T) {
+			r := cloneRig(t)
+			ed := r.editor()
+			ed.Observe() // the song set up drawn
+			if _, err := ed.OpenExisting(0, 1, nil); err != nil {
+				r.fail(t, ed, err)
+			}
+			row := 0
+			if _, err := ed.MoveCursor(&row, "phrase"); err != nil {
+				r.fail(t, ed, err)
+			}
+			r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{chord: 1} })
+			_, n, err := ed.Clone(false)
+			if err != nil {
+				r.fail(t, ed, err)
+			}
+			var p int
+			r.m8.Do(func(m *vm8.M8) { p = m.Chains[5][0].Phrase })
+			if p != n || n == 5 {
+				t.Fatalf("chain 05 row 0 holds phrase %02X, clone %02X", p, n)
+			}
+		})
+	}
+}
+
+// A paste found after a clone is said as such, with receipts.
+func TestClonePasted(t *testing.T) {
+	r := cloneRig(t)
+	ed := r.editor()
+	ed.Observe() // the song set up drawn
+	row := func(n int, tracks ...string) view.Row { return view.Row{Row: n, Tracks: tracks} }
+	v := view.View{Kind: "song", CursorRow: ptr(0), CursorColumn: ptr("track1"),
+		Rows: []view.Row{row(0, "05", "--"), row(1, "06", "--"), row(2, "--", "--")}}
+	w := view.View{Kind: "song", CursorRow: ptr(1), CursorColumn: ptr("track1"),
+		Rows: []view.Row{row(0, "09", "--"), row(1, "05", "--"), row(2, "06", "--")}}
+	k, _ := cellKey(v)
+	err := ed.pasted(v, w, k)
+	if err == nil || !strings.Contains(err.Error(), "pasted its copy buffer") {
+		t.Fatalf("got %v", err)
+	}
+	if n := len(ed.Receipts()); n != 3 {
+		t.Errorf("%d receipts, want 3", n)
+	}
+	moved := w
+	moved.Rows = v.Rows
+	if err := ed.pasted(v, moved, k); err != nil {
+		t.Errorf("a cursor moved down, nothing changed: %v", err)
+	}
+}

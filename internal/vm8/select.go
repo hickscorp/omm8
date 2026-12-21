@@ -16,9 +16,12 @@ import "omm8/internal/wire"
 // selection is a song selection under way.
 type selection struct{ row, track int } // its anchor
 
-// selectKey handles a chord in the song view for selections, and tells
+// selectKey handles a chord in the song or chain view for selections, and tells
 // whether it took it.
 func (m *M8) selectKey(b, down wire.Buttons) bool {
+	if m.kind == "chain" {
+		return m.chainSelectKey(b, down)
+	}
 	if m.kind != "song" {
 		return false
 	}
@@ -65,6 +68,26 @@ func (m *M8) selectKey(b, down wire.Buttons) bool {
 		m.move(down&(wire.Up|wire.Down|wire.Left|wire.Right), 1)
 	case m.sel != nil:
 		// other chords do nothing while selecting
+	default:
+		return false
+	}
+	return true
+}
+
+// chainSelectKey handles selections in the chain view, as far as clones
+// need them: shift+option starts one (the cursor is no longer drawn), the
+// arrows move its end, OPTION copies it and leaves (the copy itself is not
+// kept), and other chords do nothing meanwhile. It tells whether it took
+// the chord.
+func (m *M8) chainSelectKey(b, down wire.Buttons) bool {
+	switch {
+	case m.sel == nil && b == wire.Shift|wire.Option && down&wire.Option != 0:
+		m.sel = &selection{m.chainRow, m.chainCol}
+	case m.sel != nil && b == wire.Option && down == wire.Option:
+		m.sel = nil
+	case m.sel != nil && b&wire.Modifiers == 0 && down&(wire.Up|wire.Down|wire.Left|wire.Right) != 0:
+		m.move(down&(wire.Up|wire.Down|wire.Left|wire.Right), 1)
+	case m.sel != nil:
 	default:
 		return false
 	}
