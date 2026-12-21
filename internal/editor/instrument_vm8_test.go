@@ -51,10 +51,7 @@ func TestSetInstrument(t *testing.T) {
 	if mods, _ := got["mods"].(map[string]string); got["TYPE"] != "WAVSYNTH" || got["CUTOFF"] != "80" || mods["MOD1"] != "03LFO" {
 		t.Fatalf("read: %v", got)
 	}
-	read, err := ed.ReadMods(0)
-	if err != nil {
-		r.fail(t, ed, err)
-	}
+	read, _ := got["mods"].(map[string]string) // the modulators, as m8_read gives them
 	if read["MOD1"] != "03LFO" || read["MOD1 DEST"] != "03CUTOFF" || read["MOD1 FREQ"] != "20" || read["MOD2 AMT"] != "40" {
 		t.Fatalf("modulators read: %v", read)
 	}

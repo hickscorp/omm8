@@ -125,7 +125,7 @@ func (e *Editor) Load(file string) (Loaded, error) {
 		}
 		at = append(at, name)
 	}
-	v, seen, found, err := e.findEntry(song)
+	_, seen, found, err := e.findEntry(song)
 	if err != nil {
 		return fail(err)
 	}

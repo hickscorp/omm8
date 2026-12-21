@@ -70,7 +70,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	if !shows(sv.Title)(v) {
 		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
 	}
-	if v, err = e.saveBrowseTo(dir); err != nil {
+	if _, err := e.saveBrowseTo(dir); err != nil {
 		cancel()
 		return Saved{}, annotate(err, ": nothing saved")
 	}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,39 +13,30 @@ import (
 // The commands that work without an M8: serve's --tools resolution,
 // prompt, skills and replay.
 
-// TestToolSet checks serve's --tools against $OMM8_TOOLS: the flag wins,
-// given empty too (every tool); tool names are kept, roles become their
-// tools, and a role that writes the song gives every tool.
+// TestToolSet checks what serve's --tools value gives: tool names are
+// kept, roles become their tools, and a role that writes the song gives
+// every tool. Which value wins (flag, $OMM8_TOOLS, files) is
+// TestToolsFromTheEnvironmentBeatTheFiles's.
 func TestToolSet(t *testing.T) {
 	perform, err := skills.Tools([]string{"perform"})
 	if err != nil || len(perform) == 0 {
 		t.Fatalf("perform's tools: %v %v", perform, err)
 	}
 	cases := []struct {
-		name string
-		args []string // serve's command line
-		env  string
-		want []string // nil: every tool
-		err  string
+		name, value string
+		want        []string // nil: every tool
+		err         string
 	}{
-		{"nothing", nil, "", nil, ""},
-		{"the environment", nil, "m8_state, m8_screen", []string{"m8_state", "m8_screen"}, ""},
-		{"the flag wins", []string{"--tools", "m8_press"}, "perform", []string{"m8_press"}, ""},
-		{"an empty flag wins", []string{"--tools", ""}, "m8_state", nil, ""},
-		{"a role", []string{"--tools", "perform"}, "", perform, ""},
-		{"a tool and a role", []string{"--tools", "m8_screen,perform"}, "", append([]string{"m8_screen"}, perform...), ""},
-		{"a role that writes the song", nil, "compose,m8_state", nil, ""},
-		{"an unknown role", []string{"--tools", "dance"}, "", nil, "dance"},
+		{"nothing", "", nil, ""},
+		{"tool names", "m8_state, m8_screen", []string{"m8_state", "m8_screen"}, ""},
+		{"a role", "perform", perform, ""},
+		{"a tool and a role", "m8_screen,perform", append([]string{"m8_screen"}, perform...), ""},
+		{"a role that writes the song", "compose,m8_state", nil, ""},
+		{"an unknown role", "dance", nil, "dance"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("OMM8_TOOLS", c.env)
-			fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-			tools := fs.String("tools", "", toolsHelp)
-			if err := fs.Parse(c.args); err != nil {
-				t.Fatal(err)
-			}
-			got, err := toolSet(fs, *tools)
+			got, err := toolSet(c.value)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("error %v, want one naming %q", err, c.err)

@@ -28,7 +28,7 @@ func TestNoPressWhileThePlayerHolds(t *testing.T) {
 	if err := c.Tap(ctx, wire.Edit|wire.Right, 2, 0, 0); !errors.As(err, &held) {
 		t.Fatalf("edit+right*2 with the player's EDIT held: %v", err)
 	}
-	if err := c.Clone(ctx, 1); !errors.As(err, &held) {
+	if _, err := c.Clone(ctx, 1, func() bool { return true }); !errors.As(err, &held) {
 		t.Fatalf("clone with the player's EDIT held: %v", err)
 	}
 	// Nothing new went down: only the SHIFT omm8 already held, with EDIT.
@@ -90,7 +90,7 @@ func TestCancelledPressSendsNothing(t *testing.T) {
 	for _, press := range []func() error{
 		func() error { return c.Press(ctx, wire.Edit) },
 		func() error { return c.Tap(ctx, wire.Edit|wire.Right, 3, 0, 0) },
-		func() error { return c.Clone(ctx, 1) },
+		func() error { _, err := c.Clone(ctx, 1, func() bool { return true }); return err },
 		func() error { return c.Hold(ctx, wire.Edit, 0) },
 	} {
 		if err := press(); !errors.Is(err, context.Canceled) {
