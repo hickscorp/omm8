@@ -7,10 +7,11 @@ Source: Operation Manual [p. 24-25, 69-72] (printed page numbers) plus changelog
 "Tables are little sequencers that play alongside instruments": arpeggios, volume slides, multi-stage envelopes and effects [p. 24].
 
 - 16 rows. Columns: `N` (note transpose), `V` (volume), `FX1`, `FX2`, `FX3` [p. 24].
-- Every instrument has its OWN dedicated table; in addition 128 tables are freely assignable with the `TBL` FX command [p. 24]. Spec: 256 tables [p. 91]. The numbering relation between an instrument's own table and the `TBL` number space is not stated (UNVERIFIED): the Table view always shows the table whose number is in its title; step through with [OPTION]+[LEFT/RIGHT] (and +/-16 with [UP/DOWN]) [p. 25].
+- Every instrument has its OWN dedicated table; in addition 128 tables are freely assignable with the `TBL` FX command [p. 24]. Spec: 256 tables [p. 91]. The manual doesn't state how the numbers relate; the device shows it (below). The Table view always shows the table whose number is in its title; step through with [OPTION]+[LEFT/RIGHT] (and +/-16 with [UP/DOWN]) [p. 25].
 - Unlike a phrase (global tempo and groove), a table runs at its own speed: the instrument's `TABLE TIC` setting or the `TIC` FX [p. 16, 24].
 - By default, when the play position reaches the bottom row it loops back to the top and continues "for as long as the instrument is played" [p. 24].
 - Auxiliary table: `TBX XX` plays table XX on the track IN PARALLEL with the instrument's table; `TBX00` stops it; a `TIC` on the same row sets its speed [p. 72]. Use it to layer e.g. a vibrato or gate table over an arpeggio table.
+- Tables 00-7F are the instruments' own tables (table 05 is instrument 05's). Tables 80-FF belong to no instrument: `TBX` plays them, and having no `TABLE TIC` they run at the speed of a `TIC` in the table, such as `TIC60` on row F (seen on the M8, firmware 6.6.5). omm8 reads and writes them by number: `m8_read` with what=table, `m8_set_table` with `table`.
 
 ## 2. Columns
 

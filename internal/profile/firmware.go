@@ -197,6 +197,11 @@ type Navigation struct {
 	// Step moves between numbered instruments and tables: "+1", "-1", "+16"
 	// and "-16" to their chords.
 	Step map[string]string
+	// Last is the highest number of each numbered kind ("instrument",
+	// "table"). A table up to the last instrument is that instrument's
+	// table; the ones above belong to none, and only the table view's own
+	// number reaches them.
+	Last map[string]int
 	// Mods is how an instrument's modulators open from its view.
 	Mods Hop
 	// Groove is how the groove view opens from the phrase view.
@@ -267,6 +272,7 @@ func (f Firmware) clone() Firmware {
 	f.Nav.BackToMain = maps.Clone(f.Nav.BackToMain)
 	f.Nav.Reach = maps.Clone(f.Nav.Reach)
 	f.Nav.Step = maps.Clone(f.Nav.Step)
+	f.Nav.Last = maps.Clone(f.Nav.Last)
 	f.FX = slices.Clone(f.FX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
@@ -368,6 +374,10 @@ var firmware6 = Firmware{
 		Reach: map[string]string{"mixer": "shift+down", "project": "shift+up", "live": "shift+left"},
 		// Seen on the instrument view: up adds 16, down takes 16 away.
 		Step: map[string]string{"+1": "option+right", "-1": "option+left", "+16": "option+up", "-16": "option+down"},
+		// Seen on 6.6.5: the instrument view stops at 7F; the table view
+		// steps its own number on to FF (tables 80-FF, which phrases and
+		// tables play with TBX).
+		Last: map[string]int{"instrument": 0x7F, "table": 0xFF},
 		// The view map puts the modulators (M) above the instrument (I).
 		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
 		// The view map puts the groove (G) above the phrase (P).

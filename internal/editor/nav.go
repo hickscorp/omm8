@@ -329,6 +329,16 @@ func (e *Editor) MoveCursor(row *int, column string) (view.View, error) {
 // GotoNumbered shows instrument or table number, stepping with
 // the profile's step chords (by one, or by 16).
 func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
+	v, err := e.gotoNumberedView(kind)
+	if err != nil {
+		return v, err
+	}
+	return e.stepTo(v, kind, number)
+}
+
+// gotoNumberedView shows the instrument or table view, at whatever number
+// it opens on.
+func (e *Editor) gotoNumberedView(kind string) (view.View, error) {
 	v, err := e.Home()
 	if err != nil {
 		return v, err
@@ -338,10 +348,7 @@ func (e *Editor) GotoNumbered(kind string, number int) (view.View, error) {
 			return v, err
 		}
 	}
-	if v, err = e.GotoView(kind); err != nil {
-		return v, err
-	}
-	return e.stepTo(v, kind, number)
+	return e.GotoView(kind)
 }
 
 // stepTo steps the numbered view v shows (an instrument, a table, a groove)
@@ -584,6 +591,12 @@ func (e *Editor) Where() view.Position { return e.knownView(e.waits().Known).Pos
 // when a step fails it gives up quietly, since the action already finished
 // and the cursor's place is only a courtesy.
 func (e *Editor) Restore(p view.Position) {
+	if was := e.instrumentWas; was != nil {
+		e.instrumentWas = nil
+		if _, err := e.GotoNumbered("instrument", *was); err != nil {
+			return
+		}
+	}
 	if p.Kind == "mixer" {
 		if _, err := e.GotoMixer(); err == nil && p.Column != "" {
 			e.MoveToParam(p.Column)

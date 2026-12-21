@@ -526,26 +526,45 @@ are pressed; exact=true clears the steps and fields not given.
 		})
 
 	type setTableIn struct {
-		Instrument string      `json:"instrument" jsonschema:"Instrument number (hex)"`
+		Instrument string      `json:"instrument,omitempty" jsonschema:"Instrument number 00-7F (hex): its table. Give this or table"`
+		Table      string      `json:"table,omitempty" jsonschema:"Table number 00-FF (hex): 00-7F are the instruments' tables, 80-FF belong to no instrument (TBX plays them). Give this or instrument"`
 		Rows       []TableStep `json:"rows"`
-		Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex)"`
+		Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex); tables 80-FF have none"`
 		Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
 		Force      bool        `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
-	tool(ts, "m8_set_table", `Set the table of instrument (hex): per row a transpose, a volume and up
-to 3 effects. Idempotent; exact=true empties the rows not given.
+	tool(ts, "m8_set_table", `Set a table, by its instrument or by its number (hex): per row a
+transpose, a volume and up to 3 effects. Idempotent; exact=true empties
+the rows not given.
 - A table runs alongside every note of its instrument, one row per tic
   ticks (TBL.TIC, hex: 01 is fastest, 06 one 16th note at the default
   groove), and loops at its end. THO00 on a row loops back early (HOP
   only jumps its own column).
+- Tables 80-FF belong to no instrument: TBX in a phrase or table runs one
+  beside the track's notes. They have no TBL.TIC: a TIC command in the
+  table sets its speed.
 - Read m8_docs tables first.`,
 		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
+			if (in.Instrument == "") == (in.Table == "") {
+				return failed("give either instrument or table"), nil
+			}
+			name := "table " + in.Table
+			if in.Instrument != "" {
+				name = "the table of instrument " + in.Instrument
+			}
 			if in.Exact && in.Rows == nil {
-				return failed("exact=true without rows would empty the table of instrument %s: pass rows: [] to empty it on purpose",
-					in.Instrument), nil
+				return failed("exact=true without rows would empty %s: pass rows: [] to empty it on purpose", name), nil
 			}
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				n := must(instrumentArg(in.Instrument, "instrument"))
+				var n int
+				if in.Instrument != "" {
+					n = must(instrumentArg(in.Instrument, "instrument"))
+				} else {
+					n = must(hexArg(in.Table, "table"))
+				}
+				if in.Tic != nil && !ed.HasInstrument(n) {
+					return nil, fmt.Errorf("table %02X belongs to no instrument, so it has no TBL.TIC: put a TIC command in a row to set its speed", n)
+				}
 				// Every row is checked before TIC changes, so a typo writes nothing.
 				rows := map[int]editor.TableRow{}
 				for _, r := range in.Rows {

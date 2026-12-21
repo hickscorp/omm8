@@ -457,7 +457,7 @@ func (e *Editor) SetPhrase(phrase int, steps map[int]Step, exact, allowShared bo
 	return e.WritePhrase(diff, allowShared)
 }
 
-// SetTable sets rows of the table of instrument number.
+// SetTable sets rows of table number (OpenTable).
 func (e *Editor) SetTable(number int, rows map[int]TableRow, exact bool) (view.View, error) {
 	if err := CheckTableRows(rows); err != nil {
 		return e.View(), err

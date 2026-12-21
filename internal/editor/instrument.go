@@ -126,12 +126,51 @@ func (e *Editor) putBack(labels []string, was map[string]view.Param, typ string,
 	return e.View(), annotate(err, more)
 }
 
-// OpenTable shows the table of instrument number.
-func (e *Editor) OpenTable(instrument int) (view.View, error) {
-	if _, err := e.GotoNumbered("instrument", instrument); err != nil {
+// OpenTable shows table number. Up to the last instrument it is that
+// instrument's table, opened from the instrument's view. The tables above
+// belong to no instrument (phrases and tables play them with TBX): the
+// table view steps its own number there.
+func (e *Editor) OpenTable(number int) (view.View, error) {
+	last := e.prof.Firmware.Nav.Last
+	if t, ok := last["table"]; ok && number > t {
+		return e.View(), errorf("tables go up to %02X, not %02X", t, number)
+	}
+	if i, ok := last["instrument"]; ok && number > i {
+		return e.openAuxTable(number, i)
+	}
+	if _, err := e.GotoNumbered("instrument", number); err != nil {
 		return view.View{}, err
 	}
 	return e.GotoView("table")
+}
+
+// openAuxTable shows table number, above lastInstrument: the table view
+// opens on the current instrument's table and steps its number there. On
+// the M8 (6.6.5) each table it passes up to lastInstrument makes that
+// instrument the current one; Restore puts the first one back.
+func (e *Editor) openAuxTable(number, lastInstrument int) (view.View, error) {
+	v, err := e.gotoNumberedView("table")
+	if err != nil {
+		return v, err
+	}
+	if v.Number != nil && e.instrumentWas == nil {
+		c := *v.Number
+		first := c + 1 // stepTo's first step: by 16 while it can
+		if number-c >= 16 {
+			first = c + 16
+		}
+		if c <= lastInstrument && first <= lastInstrument {
+			e.instrumentWas = &c
+		}
+	}
+	return e.stepTo(v, "table", number)
+}
+
+// HasInstrument tells whether table number is an instrument's table,
+// which has the instrument's TBL.TIC as its speed.
+func (e *Editor) HasInstrument(table int) bool {
+	i, ok := e.prof.Firmware.Nav.Last["instrument"]
+	return !ok || table <= i
 }
 
 // ReadInstrument reads an instrument's parameters.

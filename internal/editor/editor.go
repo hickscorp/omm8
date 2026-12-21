@@ -96,9 +96,14 @@ type Editor struct {
 	// while other tracks had one, when omm8 wrote their song cells.
 	stillTracks map[int]bool
 	at          *view.Position // where the editor last put the cursor
-	lastEditTap time.Time      // last lone EDIT
-	lastEditAny time.Time      // last chord with EDIT
-	started     time.Time      // when the action began
+	// instrumentWas is the instrument the instrument view showed before
+	// omm8 stepped the table view through other instruments' tables
+	// (which makes them current) to reach a table above them: Restore
+	// puts it back.
+	instrumentWas *int
+	lastEditTap   time.Time // last lone EDIT
+	lastEditAny   time.Time // last chord with EDIT
+	started       time.Time // when the action began
 }
 
 // New returns an editor for one action. model and obs may be nil.

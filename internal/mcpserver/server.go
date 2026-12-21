@@ -49,7 +49,8 @@ The M8
   empty (--).
 - Chain: rows 0-F, each a phrase number and a transpose.
 - Phrase: steps 0-F, each a note, volume, instrument and 3 effects.
-- Instruments 00-7F; each has a table (rows 0-F run alongside its notes).
+- Instruments 00-7F; each has its table (rows 0-F run alongside its notes).
+  Tables 80-FF belong to no instrument: TBX runs one beside a track.
 - Numbers are hex everywhere. m8_docs(topic) is the M8 reference: read it
   before using an effect command or feature you are unsure of.
 

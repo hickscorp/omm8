@@ -70,6 +70,7 @@ type M8 struct {
 	// Grooves are ticks per step; empty ends a groove. Each is 06 06, as in
 	// a new project.
 	Grooves [256][16]int
+	Tables  [256][16]TableRow
 
 	kind               string // song, chain, phrase
 	chain, phrase      int    // shown in the chain and phrase views
@@ -77,7 +78,10 @@ type M8 struct {
 	songTop            int
 	chainRow, chainCol int
 	phraseRow, phrCol  int
-	groove, grooveRow  int            // shown in the groove view
+	groove, grooveRow  int // shown in the groove view
+	inst               int // the current instrument, shown in the instrument view
+	table              int // shown in the table view
+	tableRow, tableCol int
 	last               map[string]int // last value inserted, by column
 
 	buttons  wire.Buttons
@@ -173,6 +177,11 @@ func New(p profile.Profile) *M8 {
 	for p := range m.Phrases {
 		for r := range m.Phrases[p] {
 			m.Phrases[p][r] = emptyStep()
+		}
+	}
+	for t := range m.Tables {
+		for r := range m.Tables[t] {
+			m.Tables[t][r] = emptyTableRow()
 		}
 	}
 	for g := range m.Grooves {
@@ -383,6 +392,7 @@ func (m *M8) setButtons(b wire.Buttons) {
 			dr, dc := step(dir)
 			m.groove = clamp(m.groove+dc-dr*16, 0, 0xFF)
 		}
+		m.stepNumber(dir)
 	case down == wire.Play && b == wire.Play:
 		m.play()
 	case dir != 0 && b&(wire.Modifiers) == 0:
@@ -417,6 +427,8 @@ func (m *M8) columns() []string {
 		return names(m.lay.Phrase.Columns)
 	case "groove":
 		return names(m.lay.Groove.Columns)
+	case "table":
+		return names(m.lay.Table.Columns)
 	}
 	var out []string
 	for t := 1; t <= m.lay.Song.Tracks; t++ {
@@ -453,6 +465,9 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.phrCol = clamp(m.phrCol+dc, 0, len(m.columns())-1)
 	case "groove":
 		m.grooveRow = clamp(m.grooveRow+dr, 0, 15)
+	case "table":
+		m.tableRow = clamp(m.tableRow+dr, 0, 15)
+		m.tableCol = clamp(m.tableCol+dc, 0, len(m.columns())-1)
 	case "mixer":
 		m.mixerMove(dir)
 	case "effect settings":
@@ -480,6 +495,14 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind = "song"
 	case dir == wire.Left && m.kind == "phrase":
 		m.kind = "chain"
+	case dir == wire.Right && m.kind == "phrase":
+		m.enterInstrument()
+	case dir == wire.Right && m.kind == "instrument":
+		m.kind, m.table = "table", m.inst
+	case dir == wire.Left && m.kind == "table":
+		m.kind = "instrument"
+	case dir == wire.Left && m.kind == "instrument":
+		m.kind = "phrase"
 	case dir == wire.Up && m.kind == "phrase":
 		m.kind = "groove"
 	case dir == wire.Down && m.kind == "groove":
@@ -520,6 +543,10 @@ func (m *M8) at() (*int, string) {
 		return nil, "project" // projectAdjust
 	case "groove":
 		return &m.Grooves[m.groove][m.grooveRow], "ticks"
+	case "table":
+		return m.tableAt()
+	case "instrument":
+		return nil, "instrument"
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
@@ -531,14 +558,7 @@ func (m *M8) at() (*int, string) {
 	case "instrument":
 		return &s.Instrument, col
 	}
-	slot := fxSlot(col)
-	if strings.HasSuffix(col, "_value") {
-		if s.FX[slot].Command == empty {
-			return nil, col
-		}
-		return &s.FX[slot].Value, "fx_value"
-	}
-	return &s.FX[slot].Command, "fx"
+	return fxAt(&s.FX, col)
 }
 
 // fxSlot is the effect slot (0-2) of a phrase column: 1 in "fx2_value".
@@ -547,6 +567,10 @@ func fxSlot(col string) int { return int(col[2] - '1') }
 // bringFXValue gives the effect command under the phrase cursor the last
 // value used, as a command inserted into an empty slot gets on the M8.
 func (m *M8) bringFXValue() {
+	if m.kind == "table" {
+		m.Tables[m.table][m.tableRow].FX[fxSlot(m.columns()[m.tableCol])].Value = m.last["fx_value"]
+		return
+	}
 	slot := fxSlot(m.columns()[m.phrCol])
 	m.Phrases[m.phrase][m.phraseRow].FX[slot].Value = m.last["fx_value"]
 }
@@ -554,7 +578,8 @@ func (m *M8) bringFXValue() {
 // cellID identifies the cell under the cursor, to tell a double tap from
 // two taps on different cells.
 func (m *M8) cellID() string {
-	return fmt.Sprintf("%s %d %d %d %d %d %d %d %d %d", m.kind, m.chain, m.phrase, m.songRow, m.songTrack, m.chainRow, m.chainCol, m.phraseRow*16+m.phrCol, m.groove, m.grooveRow)
+	return fmt.Sprintf("%s %d %d %d %d %d %d %d %d %d %d %d", m.kind, m.chain, m.phrase, m.songRow, m.songTrack, m.chainRow, m.chainCol,
+		m.phraseRow*16+m.phrCol, m.groove, m.grooveRow, m.table, m.tableRow*16+m.tableCol)
 }
 
 // editTap is a lone EDIT press: it inserts the last value used in an empty
@@ -588,7 +613,7 @@ func (m *M8) editTap() {
 // fillStep: a note inserted on an empty step brings the last volume and
 // instrument used (Model:02, firmware 6.6.5).
 func (m *M8) fillStep(col string) {
-	if col == "fx" && m.kind == "phrase" { // a command brings the last value used
+	if col == "fx" && (m.kind == "phrase" || m.kind == "table") { // a command brings the last value used
 		m.bringFXValue()
 		return
 	}
@@ -780,6 +805,12 @@ func (m *M8) screen() [][]cell {
 	case "groove":
 		title = fmt.Sprintf("GROOVE %02X", m.groove)
 		curRow, curCol, curW = m.drawGroove(put)
+	case "instrument":
+		title = fmt.Sprintf("INST. %02X", m.inst)
+		curRow, curCol, curW = m.drawInstrument(put)
+	case "table":
+		title = fmt.Sprintf("TABLE %02X", m.table)
+		curRow, curCol, curW = m.drawTable(put)
 	}
 	put(m.lay.TitleRow, 1, title, white, black)
 	for i := range curW {
