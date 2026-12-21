@@ -86,183 +86,24 @@ A good first prompt: _"Call m8_state, then read the song and tell me what is in 
 
 ## Compose with the agent
 
-This skill composes a song with you one change at a time: it asks for a theme, a key and a mood, builds the basic blocks, then adds one small thing at a time and asks "keep, mutate or revert?". With Claude Code, save it as `~/.claude/skills/m8-compose/SKILL.md` (every project) or `.claude/skills/m8-compose/SKILL.md` in your music folder, then ask for a song. Other agents can be given it as instructions. Change it to suit the way you work.
+omm8 comes with skills, instructions an agent follows for a whole session, one for each way of working with it ([skills/](skills/)):
 
-<details>
-<summary>m8-compose/SKILL.md</summary>
+| Skill          | The agent...                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `m8-compose`   | composes a song with you one change at a time: theme, key and mood first, then one small thing at a time, and "keep, mutate or revert?"    |
+| `m8-autopilot` | composes a whole song on its own while you play along on another instrument; a second agent, the "producer", answers its questions for you |
+| `m8-perform`   | performs over a playing song through MIDI (filter rides, delay throws, cues to other sections), never moving the cursor while you edit     |
+| `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades, transposes and ends it on a timeline, and tables that vary by chance |
 
-```markdown
----
-name: m8-compose
-description: Compose a song on the Dirtywave M8 with the user, one change at a time, through the omm8 MCP tools. Asks for the theme, tonality and mood, builds the basic blocks, then loops: add one small thing, let the user listen, "keep, mutate or revert?". Use when the user wants to write, grow or rework an M8 song interactively.
----
+Install them into the folder your agent reads skills from, then ask for what you want ("let's compose something in A minor", "make a song on your own while I play guitar"):
 
-# Compose on the M8, one change at a time
-
-The user listens on the device (headphones) while you work. Your ears are
-their ears: never stack changes they haven't heard.
-
-## Before you start: the web UI
-
-The user should see what you do. Before the first move, call `m8_state`:
-its `ui` is the web UI's address, or why there is none yet (another
-program holds the port: omm8 tries it again every 5 s, so tell the user).
-Give the user the address. It shows the screen, whose turn it is, and
-every change with who made it.
-
-Only one omm8 process can hold the M8. If you have the `m8` tools, your
-own server holds it: never start `omm8 bridge` next to it (one of the two
-would lose the M8). If `m8_state` has no `ui`, ask the user to add
-`--ui 127.0.0.1:8008` to the server's arguments and restart it. Without
-the `m8` tools, start `omm8 bridge` as a background task, keep it running
-for the whole session, and call the tools through it:
-`POST http://127.0.0.1:8008/call` with the header `X-OMM8: 1` and
-`{"tool": "m8_state", "arguments": {}}` (the same tools, turns and
-receipts).
-
-## 1. Ask first
-
-Ask, in one message:
-
-- **Theme**: what the song is about or evokes (for example "clouds, planes,
-  rain").
-- **Tonality**: key and scale (for example "A minor"). Offer a default if they
-  have none.
-- **Mood and tempo**: melancholic, driving, sparse...; BPM if they care.
-- **Project**: start a blank project, or continue on the one loaded now?
-  Always ask, even when the M8 shows an empty song. Then ask the name to
-  save under. Never overwrite a song they want to keep: save variations
-  under a new name (`SONG2` after `SONG`).
-
-## 2. Build the basic blocks
-
-Read `m8_docs` first if you haven't this session. Then, with the declarative
-tools (`m8_instrument`, `m8_set_phrase`, `m8_set_chain`, `m8_set_song`):
-
-- a harmonic bed (pad or chords), a bass, and one melody, in the key;
-- a song of one or a few rows that loops;
-- tempo and project name.
-
-On the active project, read the song first (`m8_read`) and use instrument,
-chain and phrase numbers nothing uses yet: changing one the song already
-uses changes the user's music. Edit theirs only when asked.
-
-Start from what the user chose: a blank project (PROJECT > NEW, a
-dangerous action they asked for), or the active one as it is.
-
-Start playback and let the user hear the blocks. Ask "keep, mutate or
-revert?" on the whole base before the loop starts.
-
-## 3. The loop
-
-Repeat until the user stops:
-
-1. **Pick one small change.** One idea, audible on its own: a sound tweak,
-   one modulator, a counter-line, a variation of one chain, a section. If it
-   needs several edits, they must all serve that one idea.
-2. **Note what it replaces.** The receipts of the write tools give `before`
-   for every cell: keep them for the revert. For presses without receipts
-   (effect settings), read the screen and note the old values first.
-3. **Make it with the song playing.** If playback stopped, start it at a row
-   where the change can be heard.
-4. **Say what you changed in one or two plain sentences**, and how to hear it
-   ("listen to the chords drifting from low to high over about 8 bars"),
-   then offer three choices: **keep, mutate or revert?** Then stop and wait.
-   - **Keep**: move on to the next idea.
-   - **Mutate**: keep the idea but change its values (another rhythm,
-     register, amount...), then go back to step 3 and ask again. The values
-     noted in step 2 stay the ones from before the idea, so a revert after
-     several mutations still brings back the original.
-   - **Revert**: put back exactly the values noted in step 2, check them on
-     screen and say so, then move on to the next idea.
-5. **Save** every few kept changes, or when asked, with `m8_save`: to the
-   name the user gave in step 1, which is this session's file. Pass
-   `overwrite: true` only for that file, never for another.
-
-Suggest the next idea when asking, so the user can steer ("next: a
-counter-line for the climax"). Give the song variety: sections (verse,
-chorus) with new harmony in the chorus, not one 8-bar loop.
-
-**Keep it audible.** The user listens the whole time: minutes with nothing
-new to hear ruin a session faster than a wrong note. Keep each change small
-and audible within about a minute; when they ask for many things at once,
-deliver them one audible step at a time. Never stop playback without saying
-so first.
-
-**Live mode.** When the user performs over the song, skip the questions:
-make changes that blend in and are heard within a bar (edit what every row
-uses, not one row), and save snapshots under new names now and then.
-"Unattended" means: keep making live moves (CC sweeps, melody variations
-put back afterwards) for the time they gave, logging each, without asking.
-
-**Batch the calls, and run long batches in the background.** When a change
-takes more than a couple of tool calls, send them as one `m8_batch`: presses
-checked with `expect`, a melody or CC moves timed with `at_ms`, several
-writes. When it takes more than a few seconds (a section, the song form, a
-timed series of live moves), pass `background: true`. The user can then
-talk to you while it runs: ask for the volume, change direction, or stop
-it. `m8_state` shows how it goes, and `m8_batch` with `stop: true` stops it
-at once. Keep quick requests (volume, play, stop) in the foreground, between
-or alongside the background work. Set levels (the main mix, a track's volume,
-the DJ filter) with `m8_mixer`, the delay, reverb and chorus with
-`m8_effects`, and the tempo, transpose, groove, scale or
-name with `m8_project`. When the user asks to save, `m8_save` saves the song
-under its name (or a new one) and says where; it never replaces a song
-unless told to.
-
-## M8 facts that matter here
-
-- **Empty song cells are loop points, per track.** Each track walks the song
-  on its own and jumps back at an empty cell. To rest a track, give it a
-  chain of empty phrases as long as the other chains in the row. A track
-  empty on the starting row isn't silent: it jumps back too, and plays
-  the chains above it. Playing a section in unused rows below the song
-  plays the song's other tracks along with it.
-- **Short chains drift.** While the song plays, `m8_write_phrase` builds a
-  new chain out of the way and puts it in its song cell once its phrase is
-  written. A chain shorter than the others of its row still makes its
-  track run ahead: write its other rows before the song gets there, or
-  restart from row 00 and say so.
-- **No `SNG` for variety.** A song hop moves only its own track, so the
-  sections drift apart. Vary inside a chain instead, keeping every bar 16
-  steps.
-- **Pitch.** WavSynth `A-4` sounds at 110 Hz (names are two octaves above
-  scientific pitch). Keep melodies roughly 200-1400 Hz; lower than that, a
-  line hides in the pad; higher, it gets piercing.
-- **Low chords get muddy.** Close intervals (thirds) under about 150 Hz
-  clash. Voice chords open, or higher. HyperSynth `SWARM` detunes: a little
-  (0C) is lush, a lot (28) sounds out of tune.
-- **Levels.** Change one thing at a time and by small steps: instrument
-  `DRY` and mixer volumes are steep (C0 to E0 is several dB). Mixer volume
-  also scales the track's effect sends.
-- **Volume.** The mixer's `MIX` (shift+down from the song view, bottom
-  right) is the master level of the headphones and USB audio. "Volume to
-  N%" means N% of its default, E0 (90% is CA). Set it with `m8_mixer`
-  (`{"MIX": "CA"}`). "No sound" can be a low `MIX` rather than a stop.
-- **Effect commands** are chosen in the M8's own picker, so any command
-  works in any cell; one the cell's instrument doesn't offer is refused
-  and the cell left as it was. See `m8_docs('effects')`.
-- **Presses get dropped during playback.** With `m8_press`, move one step at
-  a time and check the cursor before every EDIT. The safety guard refuses
-  EDIT on LOAD, SAVE and NEW, but don't rely on it.
-- **Modulators and levels have their tools**: `m8_instrument` with `mods`
-  (`MOD1`, `MOD1 DEST`, `MOD1 AMT`...), `m8_mixer`, and `m8_effects` for
-  the chorus, delay and reverb settings. `m8_scale` reads a scale and sets
-  its key and notes; a scale is the M8's, shared by every song that uses it.
-  `m8_instrument_pool` lists every instrument with its level and sends,
-  and sets them.
-- **Saving**: `m8_save` saves under the project's `NAME`, or a new `name`
-  it types first, into `/SONGS` or another `directory` that exists. A new
-  name saves a new file; a song of that name is replaced only with
-  `overwrite: true`. `m8_project` sets `NAME` (up to 12 capitals, digits,
-  spaces and some symbols). `m8_load` loads a song by its path, and only
-  when the user asks: it replaces the song on the M8.
-- `m8_docs` has the M8 reference: effects, instruments, modulation, tables,
-  shortcuts and live performance. `m8_manual` looks up the rest in the
-  manual itself.
+```sh
+omm8 skills install ~/.claude/skills     # Claude Code, every project
+omm8 skills install .claude/skills       # Claude Code, this project only
+omm8 skills install .agents/skills       # Oh My Pi or Goose, in your music folder
 ```
 
-</details>
+`omm8 skills` lists them, and `omm8 skills show m8-compose` prints one, to give an agent without skills as instructions. Change them to suit the way you work: a new omm8 brings new versions, and `omm8 skills install` keeps the files you edited (`--force` replaces them). See [md/clients.md](md/clients.md#skills).
 
 ## Firmware
 

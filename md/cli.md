@@ -1,6 +1,6 @@
 # Command line
 
-The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `manual`, `config` and `version`.
+The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `manual`, `skills`, `config` and `version`.
 
 ```sh
 omm8 detect                        # find the M8
@@ -11,6 +11,7 @@ omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--record F] [--unverified]   # MC
 omm8 bridge [--listen ADDR] [--pty LINK]          # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
 omm8 manual [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
+omm8 skills [show NAME | install DIR]   # the agent skills omm8 comes with (below)
 omm8 config                        # the settings files and what they set (below)
 omm8 version                       # the version, such as "omm8 0.3.0"
 ```
@@ -99,6 +100,21 @@ The options that lift the safety guard (`--force`, `--unverified`) and those of 
 | `fx`        | a command and value, `LF302` | itself                    |
 
 A recipe is checked when the file is read: a setting that isn't one, a default of the wrong type, or a row that doesn't come out as a table row stops the command with the file's name. `omm8 config` lists the recipes and where each comes from, and `m8_table_recipe` without a recipe lists them with their settings.
+
+## Skills
+
+`skills` gives the agent skills omm8 carries, so that a release binary is enough to install them ([clients.md](clients.md#skills)):
+
+```sh
+omm8 skills                                  # list them: name, when an agent uses it, files
+omm8 skills show m8-compose                  # print its SKILL.md
+omm8 skills show m8-autopilot references/producer.md   # print another of its files
+omm8 skills install ~/.claude/skills         # write them all, one folder each
+omm8 skills install .agents/skills m8-compose          # only some (and those they refer to)
+omm8 skills install --force ~/.claude/skills # also replace the files you edited
+```
+
+`install` prints what it did with each file: `written` (it wasn't there), `unchanged`, `kept` (yours differs from this omm8's, and stays) or `replaced` (with `--force`). It never deletes a file.
 
 ## The web UI
 

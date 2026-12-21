@@ -68,7 +68,7 @@ A release is a `vX.Y.Z` tag; CI builds the binaries and publishes them with that
 
 ## Documentation
 
-The [README](README.md) and the pages it links to are for people who use a release and never check out the repository: keep them enough on their own, and keep development out of them. The compose skill lives in the README, for users to save in their own folders. These pages are ours:
+The [README](README.md) and the pages it links to are for people who use a release and never check out the repository: keep them enough on their own, and keep development out of them. The skills live in [skills/](skills/), one folder each, and `omm8 skills` installs them from the binary ([md/clients.md](md/clients.md#skills)). A test fails when a skill names a tool or an `m8_docs` topic the server lacks; a new tool an agent would reach for gets a row in [skills/m8-compose/references/m8.md](skills/m8-compose/references/m8.md). These pages are ours:
 
 | Page                                                     | Contents                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------------- |

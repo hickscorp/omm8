@@ -53,9 +53,19 @@ Add the server to `~/.omp/agent/mcp.json` (all projects) or `.omp/mcp.json` (one
 
 ([OMP MCP docs](https://omp.sh/docs/mcp))
 
-## The compose skill
+## Skills
 
-The [README](../README.md#compose-with-the-agent) has a skill that composes a song with you one change at a time, to save in your own folders.
+omm8 comes with four skills ([README](../README.md#compose-with-the-agent)): `m8-compose` (a song with you, one change at a time), `m8-autopilot` (a whole song on its own while you play along), `m8-perform` (live MIDI moves over a playing song) and `m8-conductor` (a song that directs itself as it plays). The binary carries them: `omm8 skills install DIR` writes one folder per skill into `DIR`, where your agent finds them.
+
+| Agent       | Where it reads skills                                                                         |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| Claude Code | `~/.claude/skills` (every project) or `.claude/skills` in your music folder                   |
+| Oh My Pi    | `.agents/skills` in your music folder (it reads `.claude/skills` too: install one of the two) |
+| Goose       | `.agents/skills` in your music folder, through its Summon extension                           |
+
+Then ask for a song ("let's compose something in A minor", or "make a song on your own while I play guitar"). An agent that reads no skills can be given one as instructions: `omm8 skills show m8-compose` prints it, and `omm8 skills show m8-compose references/m8.md` the tools and facts every skill reads. The others read files of `m8-compose`, so installing one of them installs `m8-compose` too.
+
+The skills are yours to change. A new omm8 brings new versions: `omm8 skills install` writes the files that changed, leaves alone those you edited (it says `kept`), and `--force` replaces them. Files you add to a skill's folder are never touched.
 
 ## Server options
 

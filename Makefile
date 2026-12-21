@@ -8,8 +8,8 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED := 0
 
 # The repository's Go: not lint/node_modules (an npm package ships Go) nor captures/ (scratch).
-PKGS := ./cmd/... ./internal/... ./tools/...
-GODIRS := cmd internal tools
+PKGS := ./cmd/... ./internal/... ./skills/... ./tools/...
+GODIRS := cmd internal skills tools
 
 .PHONY: build dist test race lint md device golden clean
 

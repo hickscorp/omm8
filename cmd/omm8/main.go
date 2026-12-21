@@ -46,6 +46,11 @@ commands:
                 look in the M8 manual, as m8_manual does: the sections with
                 WORDS, page N whole, or the contents. The first use
                 downloads it to the user's cache; --manual F reads a copy
+  skills [show NAME | install [--force] DIR [NAME...]]
+                the agent skills omm8 comes with (m8-compose, m8-autopilot,
+                m8-perform, m8-conductor):
+                list them, print one, or write them into an agent's skill
+                folder, such as ~/.claude/skills or .agents/skills
   config        the settings files and what they set
   version       the version, as "omm8 X.Y.Z"
 
@@ -86,6 +91,8 @@ func main() {
 		err = replay(args, out)
 	case "manual":
 		err = readManual(ctx, args, out)
+	case "skills":
+		err = skillsCmd(args, out)
 	case "config":
 		err = config(args, out)
 	case "version", "--version":
