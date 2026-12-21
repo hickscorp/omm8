@@ -2,7 +2,10 @@ package turns
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	"omm8/internal/editor"
 	"omm8/internal/model"
 	"omm8/internal/observer"
+	"omm8/internal/view"
 )
 
 // TestDevice writes a phrase and a table above 7F on a real M8, and
@@ -121,6 +125,123 @@ func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step stri
 	if len(again.Receipts) != 0 {
 		t.Errorf("a repeated write wrote %v", again.Receipts)
 	}
+
+	// The views around the grids: each is read, a value written as it
+	// already is (which must write nothing), and the cursor put back where
+	// the step found it. The groove, scale, pool and instrument views open
+	// from a phrase: the test's own, while it is there.
+	fromPhrase := func(ed *editor.Editor) error { return nil2(ed.OpenPhraseNumber(phrase)) }
+	look := func(what string, action func(*editor.Editor) (any, error)) {
+		t.Helper()
+		var from view.Position
+		yes := true
+		if hook != nil {
+			hook(what)
+		}
+		start := time.Now()
+		res := tu.Do(ctx, Options{Restore: &yes}, func(ed *editor.Editor) (any, error) {
+			from = ed.Where()
+			return action(ed)
+		})
+		t.Logf("%s (%.1f s): %s", what, time.Since(start).Seconds(), res.Status)
+		if res.Status != OK {
+			t.Logf("%s", res.Text())
+			t.FailNow()
+		}
+		if len(res.Receipts) != 0 {
+			t.Errorf("%s: writing the values read wrote %v", what, res.Receipts)
+		}
+		if at := positionOf(tu.model.UI()); at != from {
+			t.Errorf("%s: the cursor was not put back: %+v, not %+v", what, at, from)
+		}
+	}
+	look("the mixer", func(ed *editor.Editor) (any, error) {
+		mix, err := ed.ReadMixer()
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetMixer(map[string]string{"OUTPUT VOL": mix["OUTPUT VOL"]}))
+	})
+	look("the effect settings", func(ed *editor.Editor) (any, error) {
+		fx, err := ed.ReadEffects()
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range slices.Sorted(maps.Keys(fx)) {
+			if hexByte(fx[k]) {
+				return nil, nil2(ed.SetEffects(map[string]string{k: fx[k]}))
+			}
+		}
+		return nil, fmt.Errorf("no effect setting with a hex value: %v", fx)
+	})
+	look("scale 00", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		sc, err := ed.ReadScale(0)
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetScale(0, map[string]string{"KEY": sc["KEY"]}))
+	})
+	for _, name := range eqNames(ctx, tu) {
+		look(name, func(ed *editor.Editor) (any, error) {
+			eq, err := ed.ReadEQ(name)
+			if err != nil {
+				return nil, err
+			}
+			return nil, nil2(ed.SetEQ(name, map[string]string{"LOW TYPE": eq["LOW TYPE"]}))
+		})
+	}
+	var inst string // an instrument of the song, when it has one
+	look("the instrument pool", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		pool, err := ed.ReadPool()
+		if err != nil || len(pool) == 0 {
+			return nil, err
+		}
+		inst = slices.Sorted(maps.Keys(pool))[0]
+		n, _ := strconv.ParseUint(inst, 16, 8)
+		return nil, nil2(ed.SetPool(map[int]map[string]string{int(n): {"DRY": pool[inst]["DRY"]}}))
+	})
+	if inst != "" {
+		look("instrument "+inst, func(ed *editor.Editor) (any, error) {
+			if err := fromPhrase(ed); err != nil {
+				return nil, err
+			}
+			n, _ := strconv.ParseUint(inst, 16, 8)
+			return ed.ReadInstrument(int(n))
+		})
+	}
+	look("the MIDI mappings", func(ed *editor.Editor) (any, error) { return ed.ReadMappings() })
+	look("the project", func(ed *editor.Editor) (any, error) {
+		p, err := ed.ReadProject()
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetProject(map[string]string{"TRANSPOSE": p["TRANSPOSE"]}))
+	})
+	look("groove 00", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		g, err := ed.ReadGrid("groove", 0)
+		if err != nil {
+			return nil, err
+		}
+		var ticks []int
+		for r := range 16 {
+			n, err := strconv.ParseUint(g.Rows[fmt.Sprintf("%X", r)]["ticks"], 16, 8)
+			if err != nil {
+				break // the groove ends at its first empty row
+			}
+			ticks = append(ticks, int(n))
+		}
+		return nil, nil2(ed.SetGroove(0, ticks))
+	})
+
 	do("empty it all", func(ed *editor.Editor) (any, error) {
 		if _, err := ed.SetPhrase(phrase, nil, true, false); err != nil {
 			return nil, err
@@ -216,3 +337,34 @@ func emptySongCell(ed *editor.Editor, row, track int) error {
 
 // nil2 keeps only the error of a two-valued call.
 func nil2[T any](_ T, err error) error { return err }
+
+// positionOf is the cursor's place in what the observer saw last.
+func positionOf(ui model.UI) view.Position {
+	p := view.Position{Kind: ui.Kind, Number: -1, Row: -1}
+	if ui.Number != nil {
+		p.Number = *ui.Number
+	}
+	if ui.CursorRow != nil {
+		p.Row = *ui.CursorRow
+	}
+	if ui.CursorColumn != nil {
+		p.Column = *ui.CursorColumn
+	}
+	return p
+}
+
+// hexByte tells a value written as two hex digits.
+func hexByte(s string) bool {
+	_, err := strconv.ParseUint(s, 16, 8)
+	return len(s) == 2 && err == nil
+}
+
+// eqNames lists the EQ editors of the M8 tu drives, as its profile knows
+// them.
+func eqNames(ctx context.Context, tu *Turns) []string {
+	conn, _, err := tu.dev.Conn(ctx)
+	if err != nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(conn.Profile().Firmware.Nav.EQ))
+}

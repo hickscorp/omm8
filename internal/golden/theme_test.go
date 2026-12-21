@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"omm8/internal/golden"
+	"omm8/internal/profile"
 	"omm8/internal/wire"
 )
 
@@ -97,17 +98,23 @@ func TestOtherThemes(t *testing.T) {
 // named by their row number (one hex digit, or two in a list), and where
 // their text splits into labels and values depends on the colours, so no
 // theme can read them the same. omm8 waits for the screen to settle before
-// it trusts such a view.
+// it trusts such a view. A label the profile places on that view (the
+// mixer's DE) is no row number.
 func halfDrawn(t *testing.T, f golden.Frame) bool {
 	t.Helper()
 	var v struct {
+		Kind   string         `json:"kind"`
 		Params map[string]any `json:"params"`
 	}
 	if err := json.Unmarshal(f.View, &v); err != nil {
 		t.Fatal(err)
 	}
+	placed := map[string]bool{}
+	for _, c := range profile.Fallback().Firmware.Layout.Placed[v.Kind] {
+		placed[c.Name] = true
+	}
 	for k := range v.Params {
-		if len(k) <= 2 && strings.Trim(k, "0123456789ABCDEF") == "" {
+		if len(k) <= 2 && strings.Trim(k, "0123456789ABCDEF") == "" && !placed[k] {
 			return true
 		}
 	}
@@ -125,4 +132,33 @@ func viewOf(t *testing.T, f golden.Frame, mapLost bool) map[string]any {
 		delete(v, "map_level")
 	}
 	return v
+}
+
+// TestMixerFramesCompared checks that halfDrawn leaves the mixer's frames
+// to TestOtherThemes: its label DE looked like a row number, and all of
+// them were skipped.
+func TestMixerFramesCompared(t *testing.T) {
+	paths, err := filepath.Glob("../../testdata/recordings/*/*.bin")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no recordings: %v", err)
+	}
+	mixer := 0
+	for _, rec := range paths {
+		g, err := golden.Make(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range g.Frames {
+			if viewOf(t, f, false)["kind"] != "mixer" {
+				continue
+			}
+			mixer++
+			if halfDrawn(t, f) {
+				t.Errorf("%s record %d: a mixer frame taken for a half-drawn one", filepath.Base(rec), f.Record)
+			}
+		}
+	}
+	if mixer == 0 {
+		t.Fatal("no mixer frames in the recordings")
+	}
 }

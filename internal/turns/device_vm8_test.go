@@ -9,6 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"omm8/internal/device"
+	"omm8/internal/model"
+	"omm8/internal/observer"
+	"omm8/internal/profile"
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
 )
@@ -45,7 +49,7 @@ func (f *failT) Skip(a ...any)             { f.TB.Log(a...); runtime.Goexit() }
 // step. It returns what they reported, and what the song held before and
 // after.
 func runOnVM8(t *testing.T, hook func(r *rig, tu *Turns, step string)) (ft *failT, before, after []string) {
-	r, tu := newRig(t)
+	r, tu := longRig(t)
 	r.m8.Do(func(m *vm8.M8) {
 		m.Song[0][1] = 0x10
 		m.Chains[0x10][0].Phrase = 0x10
@@ -54,7 +58,7 @@ func runOnVM8(t *testing.T, hook func(r *rig, tu *Turns, step string)) (ft *fail
 	time.Sleep(2 * tu.Idle) // not the player's doing
 	before = songLeft(r.m8)
 	ft = &failT{TB: t}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	done := make(chan struct{})
 	go func() {
@@ -134,4 +138,34 @@ func TestDeviceUndo(t *testing.T) {
 			}
 		})
 	}
+}
+
+// longRig is newRig for make device's steps, which outlast its minute:
+// its observer would stop seeing the player.
+func longRig(t *testing.T) (*rig, *Turns) {
+	t.Helper()
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	t.Cleanup(cancel)
+	r := &rig{m8: vm8.New(profile.Fallback())}
+	var err error
+	if r.conn, err = device.New(r.m8, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.conn.Close() })
+	if err := r.conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := r.conn.Profile()
+	r.model = model.New(&p.Firmware.Layout)
+	r.obs = observer.Start(ctx, r.conn, r.model)
+	for r.model.UI().Seen.IsZero() {
+		if ctx.Err() != nil {
+			t.Fatal("the observer never read the screen")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tu := New(r, r.model)
+	tu.Idle, tu.Wait = 300*time.Millisecond, 400*time.Millisecond
+	return r, tu
 }
