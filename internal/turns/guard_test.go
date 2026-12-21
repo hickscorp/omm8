@@ -47,3 +47,21 @@ func TestPlayerHoldsDuringAWrite(t *testing.T) {
 		t.Fatalf("the note under the cursor went from %d to %d", want, got)
 	}
 }
+
+// Whatever an action leaves held, a cancel included, is let go when it
+// ends: the player's arrows would otherwise go out as EDIT+arrow.
+func TestActionLetsGoOfWhatItHeld(t *testing.T) {
+	r, tu := newRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res := tu.Do(ctx, Options{Force: true}, func(ed *editor.Editor) (any, error) {
+		if err := r.conn.Hold(ctx, wire.Edit, 0); err != nil {
+			return nil, err
+		}
+		cancel()
+		return nil, ctx.Err()
+	})
+	if res.Status != Stopped || r.conn.Held() != 0 {
+		t.Fatalf("held %s: %s", r.conn.Held(), res.Text())
+	}
+}

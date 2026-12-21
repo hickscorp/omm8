@@ -78,3 +78,26 @@ func TestRefusedChordLetsGo(t *testing.T) {
 		t.Fatalf("left EDIT down after the refusal: %v", got)
 	}
 }
+
+// A press whose context has already ended sends nothing: a press of no
+// time is one the M8 may still read.
+func TestCancelledPressSendsNothing(t *testing.T) {
+	f := newFake()
+	c := connect(t, f)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	before := len(f.sent())
+	for _, press := range []func() error{
+		func() error { return c.Press(ctx, wire.Edit) },
+		func() error { return c.Tap(ctx, wire.Edit|wire.Right, 3, 0, 0) },
+		func() error { return c.Clone(ctx, 1) },
+		func() error { return c.Hold(ctx, wire.Edit, 0) },
+	} {
+		if err := press(); !errors.Is(err, context.Canceled) {
+			t.Fatalf("want context.Canceled, got %v", err)
+		}
+	}
+	if got := f.sent()[before:]; len(got) != 0 {
+		t.Fatalf("sent %v", got)
+	}
+}

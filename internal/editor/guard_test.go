@@ -2,7 +2,9 @@ package editor
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,5 +68,59 @@ func TestUnmeasuredRefusesSaveLoadAndNames(t *testing.T) {
 	})
 	if r.conn.Held() != 0 {
 		t.Fatalf("left %s held", r.conn.Held())
+	}
+}
+
+// cancelOnEdit is a virtual M8 whose context is cancelled once omm8 puts
+// EDIT down alone, as a stop landing just after EDIT went down for a
+// picker. It keeps the button states it receives.
+type cancelOnEdit struct {
+	*vm8.M8
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	sent   []wire.Buttons
+}
+
+// Write passes b to the virtual M8, cancelling on a lone EDIT.
+func (p *cancelOnEdit) Write(b []byte) (int, error) {
+	if len(b) == 2 && b[0] == 'C' {
+		p.mu.Lock()
+		p.sent = append(p.sent, wire.Buttons(b[1]))
+		if wire.Buttons(b[1]) == wire.Edit && p.cancel != nil {
+			p.cancel()
+		}
+		p.mu.Unlock()
+	}
+	return p.M8.Write(b)
+}
+
+// A cancel just as EDIT goes down for a picker lets go of it: held, the
+// player's arrows would change values.
+func TestHoldEditCancelledLetsGo(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	port := &cancelOnEdit{M8: vm8.New(profile.Fallback())}
+	conn, err := device.New(port, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	actx, stop := context.WithCancel(ctx)
+	port.mu.Lock()
+	port.cancel = stop
+	port.mu.Unlock()
+	ed := New(actx, conn, nil, nil)
+	if err := ed.holdEdit("the effect picker"); err == nil {
+		t.Fatal("no error from a cancelled hold")
+	}
+	port.mu.Lock()
+	sent := slices.Clone(port.sent)
+	port.mu.Unlock()
+	if conn.Held() != 0 || len(sent) == 0 || sent[len(sent)-1] != 0 {
+		t.Fatalf("held %s, sent %v", conn.Held(), sent)
 	}
 }

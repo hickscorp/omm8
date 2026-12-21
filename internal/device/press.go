@@ -98,8 +98,12 @@ type pressStep struct {
 // run sends each step's state and waits for its time. If ctx ends, or a
 // step is refused because the player holds a button, it sends rest (the
 // buttons that may stay down) before returning the error, so no key is
-// left pressed halfway through a chord.
+// left pressed halfway through a chord. A context already ended sends
+// nothing: a press cut short to no time is one the M8 may still read.
 func (c *Conn) run(ctx context.Context, steps []pressStep, rest wire.Buttons) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for _, s := range steps {
 		if err := c.SetButtons(s.buttons); err != nil {
 			if _, ok := err.(*PlayerHeldError); ok {

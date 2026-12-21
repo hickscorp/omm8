@@ -331,7 +331,8 @@ func (e *Editor) measured() error {
 
 // holdEdit holds EDIT down, out of the double-tap window, for a picker
 // (the effect picker, the character picker). what names it in the log.
-// releaseEdit must follow.
+// releaseEdit must follow when it succeeds; when it fails, nothing is left
+// held.
 func (e *Editor) holdEdit(what string) error {
 	if err := e.measured(); err != nil {
 		return err
@@ -340,7 +341,13 @@ func (e *Editor) holdEdit(what string) error {
 		return err
 	}
 	e.Log = append(e.Log, "edit~ ("+what+")")
-	return e.conn.Hold(e.ctx, wire.Edit, 0)
+	if err := e.conn.Hold(e.ctx, wire.Edit, 0); err != nil {
+		// A cancel just as EDIT went down keeps it down: let go, or the
+		// player's arrows would change values.
+		_ = e.releaseEdit()
+		return err
+	}
+	return nil
 }
 
 // releaseEdit lets go of EDIT (and anything held with it), even when the

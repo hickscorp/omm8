@@ -333,6 +333,11 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 	res := Result{Status: OK}
 	var err error
 	res.Value, err = action(ed)
+	// Nothing omm8 holds outlives the action, cancelled or not: a button
+	// left down would combine with the player's presses.
+	if conn.Held() != 0 {
+		_ = conn.Release(context.WithoutCancel(ctx))
+	}
 	switch {
 	case err == nil:
 		if !restore {
