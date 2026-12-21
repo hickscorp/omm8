@@ -517,9 +517,22 @@ func (e *Editor) ReadSong(first, count int) (map[int]map[int]string, error) {
 		if _, err := e.MoveCursor(&r, ""); err != nil {
 			return out, err
 		}
-		v, err := e.Observe()
-		if err != nil {
-			return out, err
+		// A row left out (its label half drawn) or a cell half drawn would
+		// read as empty, and an insert trusts these reads not to push a
+		// chain out of the song: read the page again until it is whole.
+		var v view.View
+		var err error
+		for try := 0; ; try++ {
+			if v, err = e.Observe(); err != nil {
+				return out, err
+			}
+			missing := songPageMissing(v, max(row, first), min(end, v.FirstRow+e.layout().GridRows))
+			if missing < 0 {
+				break
+			}
+			if try == 2 {
+				return out, errorf("song row %02X could not be read whole (%s)", missing, v.Summary())
+			}
 		}
 		for _, sr := range v.Rows {
 			if sr.Row < first || sr.Row >= first+count {
@@ -601,4 +614,25 @@ func (e *Editor) ReadGridAt(songRow, track int, chainRow *int) (Grid, error) {
 		return Grid{}, errorf("expected a %s on screen, got %s", kind, v.Summary())
 	}
 	return Grid{Number: fmt.Sprintf("%02X", *v.Number), Shared: v.Shared, Rows: GridRows(e.columns(kind), v.Rows)}, nil
+}
+
+// songPageMissing is the first song row from..to-1 the song view v
+// doesn't show whole (left out, or a cell neither a chain nor "--"), or
+// -1 when they all are.
+func songPageMissing(v view.View, from, to int) int {
+	whole := map[int]bool{}
+	for _, sr := range v.Rows {
+		whole[sr.Row] = true
+		for _, c := range sr.Tracks {
+			if c = strings.TrimSpace(c); !hex2.MatchString(c) && c != "--" {
+				whole[sr.Row] = false
+			}
+		}
+	}
+	for r := from; r < to; r++ {
+		if !whole[r] {
+			return r
+		}
+	}
+	return -1
 }

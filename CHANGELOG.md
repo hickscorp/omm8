@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Song reads (`m8_read` of the song, and the reads `m8_song_rows` relies on) read a page again when a row or a cell on it is half drawn, instead of taking it for empty: an insert could then push a chain past row FF, or lose one when putting the rows back.
 - `m8_midi_cc` sweeps last 5 minutes at most, and a negative `duration_ms` is refused: while a sweep runs, the user's edits of its parameter are taken for omm8's.
 - A write to an instrument parameter that a `m8_midi_cc` sweep is moving no longer makes the rest of the sweep count as the user's changes (which made writes answer BUSY and ended a claim).
 - A write that ends a claim (`m8_claim`) says so even when it answers BUSY for a prompt or a view omm8 doesn't know.

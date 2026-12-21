@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"omm8/internal/view"
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
 )
@@ -115,5 +116,23 @@ func TestInsertSongRowsDroppedMove(t *testing.T) {
 	}
 	if got := songOf(r.m8); !strings.HasPrefix(got, " 01 02 03\n 04 05 06\n 07 08 --\n -- -- --\n") {
 		t.Fatalf("the song changed:\n%s", got)
+	}
+}
+
+// A song page with a row left out, or a cell half drawn, isn't whole.
+func TestSongPageMissing(t *testing.T) {
+	row := func(n int, tracks ...string) view.Row { return view.Row{Row: n, Tracks: tracks} }
+	whole := view.View{Rows: []view.Row{row(0, "01", "--"), row(1, "--", "--"), row(2, "0A", "FF")}}
+	if got := songPageMissing(whole, 0, 3); got != -1 {
+		t.Errorf("whole page: row %d missing", got)
+	}
+	if got := songPageMissing(view.View{Rows: []view.Row{row(0, "01", "--"), row(2, "--", "--")}}, 0, 3); got != 1 {
+		t.Errorf("row 1 left out: got %d", got)
+	}
+	if got := songPageMissing(view.View{Rows: []view.Row{row(0, "01", "0"), row(1, "--", "--")}}, 0, 2); got != 0 {
+		t.Errorf("half-drawn cell: got %d", got)
+	}
+	if got := songPageMissing(whole, 1, 3); got != -1 {
+		t.Errorf("rows 1-2 of a whole page: row %d missing", got)
 	}
 }
