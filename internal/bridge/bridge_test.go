@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -324,4 +325,116 @@ func TestNoM8c(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Run did not stop: a write to the PTY is blocked")
 	}
+}
+
+// mixM8 is the virtual M8 with bytes of the test's own mixed into what it
+// sends, such as a frame cut by a read; it holds the R it is sent until
+// the test lets it through.
+type mixM8 struct {
+	*vm8.M8
+	in   chan []byte
+	gate chan struct{} // closed: R goes through
+}
+
+func newMix(m *vm8.M8) *mixM8 {
+	x := &mixM8{M8: m, in: make(chan []byte, 64), gate: make(chan struct{})}
+	close(x.gate)
+	go func() {
+		defer close(x.in)
+		for {
+			buf := make([]byte, 1<<16)
+			n, err := m.Read(buf)
+			if err != nil {
+				return
+			}
+			x.in <- buf[:n]
+		}
+	}()
+	return x
+}
+
+func (x *mixM8) Read(b []byte) (int, error) {
+	d, ok := <-x.in
+	if !ok {
+		return 0, io.EOF
+	}
+	return copy(b, d), nil
+}
+
+func (x *mixM8) Write(b []byte) (int, error) {
+	if bytes.Equal(b, wire.Reset) {
+		<-x.gate
+	}
+	return x.M8.Write(b)
+}
+
+// fakeM8c is m8c on a port without deadlines: it sends what the test gives
+// it and keeps what the bridge writes.
+type fakeM8c struct {
+	out  chan []byte
+	mu   sync.Mutex
+	took []byte
+}
+
+func (f *fakeM8c) Read(b []byte) (int, error) { return copy(b, <-f.out), nil }
+
+func (f *fakeM8c) Write(b []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.took = append(f.took, b...)
+	return len(b), nil
+}
+
+func (f *fakeM8c) written() []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]byte(nil), f.took...)
+}
+
+// TestReplyAfterCutFrame: the answer to m8c's handshake, given while the
+// display stream is inside a frame (a read from the M8 ended there, the
+// rest comes with the next), still reads as SystemInfo.
+func TestReplyAfterCutFrame(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m8 := newMix(vm8.New(profile.Fallback()))
+	conn, err := device.New(m8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m8.gate = make(chan struct{}) // the redraw for m8c waits: the M8 sends nothing more
+	defer close(m8.gate)
+	m8c := &fakeM8c{out: make(chan []byte, 4)}
+	go (&Bridge{Conn: conn}).Run(ctx, m8c)
+	time.Sleep(50 * time.Millisecond) // subscribed
+	// A character frame, as two reads.
+	cut, rest := []byte{0xFD, 'A', 0, 0}, []byte{0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0xC0}
+	wait := func(what string, done func([]byte) bool) {
+		t.Helper()
+		for !done(m8c.written()) {
+			if ctx.Err() != nil {
+				t.Fatalf("%s never reached m8c", what)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	m8.in <- cut
+	wait("the frame's start", func(w []byte) bool { return bytes.HasSuffix(w, cut) })
+	m8c.out <- []byte{'E'}
+	wait("the reply", func(w []byte) bool { return !bytes.HasSuffix(w, cut) })
+	m8.in <- rest
+	wait("the frame's end", func(w []byte) bool { return bytes.HasSuffix(w, rest) })
+
+	var dec wire.SLIPDecoder
+	var parser wire.Parser
+	for _, raw := range dec.Feed(m8c.written()) {
+		if _, ok := parser.Parse(raw).(wire.SystemInfo); ok {
+			return
+		}
+	}
+	t.Fatalf("no SystemInfo: m8c read % x", m8c.written())
 }

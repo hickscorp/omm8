@@ -57,11 +57,12 @@ func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
 	defer stop()
 
 	errs := make(chan error, 2)
-	go func() { errs <- b.copyDisplay(ctx, stream, port) }()
+	replies := make(chan []byte) // serve's, written by copyDisplay
+	go func() { errs <- b.copyDisplay(ctx, stream, replies, port) }()
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		errs <- b.serve(ctx, port)
+		errs <- b.serve(ctx, port, replies)
 	}()
 
 	err := <-errs
@@ -77,17 +78,26 @@ func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
 // lost M8, or its end.
 const writeWait = 500 * time.Millisecond
 
-// copyDisplay writes the M8's display stream to port. It also notices a
-// lost M8 connection, so the caller can reconnect. On a port with write
-// deadlines (the PTY), what m8c doesn't read within writeWait is dropped:
-// SLIP resyncs at the next frame, and m8c asks for a redraw when it starts.
-func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.Writer) error {
+// replyWait is how long the answer to m8c's handshake may wait for m8c to
+// read it: m8c reads what the PTY holds from before it came first.
+const replyWait = 2 * time.Second
+
+// slipEnd ends a SLIP frame (wire). It never shows inside one.
+const slipEnd = 0xC0
+
+// copyDisplay writes the M8's display stream to port, and the replies serve
+// gives it: one writer, so a reply never lands inside a display frame. It
+// also notices a lost M8 connection, so the caller can reconnect. On a port
+// with write deadlines (the PTY), what m8c doesn't read within writeWait is
+// dropped: SLIP resyncs at the next frame, and m8c asks for a redraw when
+// it starts.
+func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, replies <-chan []byte, port io.Writer) error {
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
 	dl, _ := port.(interface{ SetWriteDeadline(time.Time) error })
 	if dl != nil {
 		// Stopping ends a write waiting for m8c at once. The deadline is
-		// the port's: cleared on return, or the next Run's replies on the
+		// the port's: cleared on return, or the next Run's writes on the
 		// same PTY would fail. The lock keeps a late stop from setting it
 		// again after that.
 		var mu sync.Mutex
@@ -107,6 +117,27 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			dl.SetWriteDeadline(time.Time{})
 		}()
 	}
+	// ended: the last byte written ends a frame. Unknown at first: the PTY
+	// may hold the cut frame of an earlier Run.
+	ended := false
+	// write writes data, waiting at most wait for m8c to read it; it
+	// tells whether the wait passed.
+	write := func(data []byte, wait time.Duration) (late bool, err error) {
+		if dl != nil {
+			dl.SetWriteDeadline(time.Now().Add(wait))
+		}
+		n, err := port.Write(data)
+		if dl != nil {
+			dl.SetWriteDeadline(time.Time{})
+		}
+		if n > 0 {
+			ended = data[n-1] == slipEnd
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return true, nil
+		}
+		return false, err
+	}
 	dropping := false
 	for {
 		select {
@@ -116,6 +147,23 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			if err := b.Conn.Err(); err != nil {
 				return err
 			}
+		case reply := <-replies:
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !ended {
+				// A dropped write, or a read from the M8 that ended inside
+				// a frame, left one open: end it, or m8c would take the
+				// reply for the rest of it.
+				reply = append([]byte{slipEnd}, reply...)
+			}
+			late, err := write(reply, replyWait)
+			if err != nil {
+				return err
+			}
+			if late {
+				b.logf("bridge: m8c did not read the answer to its handshake")
+			}
 		case data, ok := <-stream:
 			// select picks at random among ready cases: with frames
 			// queued, it could write several more, each waiting
@@ -123,21 +171,15 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			if !ok || ctx.Err() != nil {
 				return nil
 			}
-			if dl != nil {
-				dl.SetWriteDeadline(time.Now().Add(writeWait))
-			}
-			_, err := port.Write(data)
-			if dl != nil {
-				dl.SetWriteDeadline(time.Time{}) // serve's replies wait as long as they must
-			}
+			late, err := write(data, writeWait)
 			switch {
-			case errors.Is(err, os.ErrDeadlineExceeded):
+			case err != nil:
+				return err
+			case late:
 				if !dropping {
 					b.logf("bridge: m8c is not reading the display: dropping it until it does")
 					dropping = true
 				}
-			case err != nil:
-				return err
 			default:
 				dropping = false
 			}
@@ -162,7 +204,7 @@ func (b *Bridge) waitForServe(port io.ReadWriter, served <-chan struct{}) {
 }
 
 // serve reads the other program's messages.
-func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
+func (b *Bridge) serve(ctx context.Context, port io.Reader, replies chan<- []byte) error {
 	buf := make([]byte, 4096)
 	var pending []byte
 	afterOff := false // the last message was a two-byte keyjazz off
@@ -188,7 +230,7 @@ func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 			if len(pending) < size {
 				break
 			}
-			if herr := b.handle(ctx, port, pending[:size]); herr != nil {
+			if herr := b.handle(ctx, replies, pending[:size]); herr != nil {
 				return herr
 			}
 			afterOff = size == 2 && pending[0] == 'K'
@@ -249,7 +291,7 @@ func messageSize(pending []byte) int {
 }
 
 // handle acts on one complete message from the other side.
-func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
+func (b *Bridge) handle(ctx context.Context, replies chan<- []byte, msg []byte) error {
 	switch msg[0] {
 	case 'E': // m8c's handshake: answer with the M8's SystemInfo, then the screen
 		b.letGo() // a new session: what an earlier one held is not held now
@@ -259,8 +301,10 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 		}
 		if info != nil {
 			p := []byte{0xFF, info.Hardware, info.Firmware.Major, info.Firmware.Minor, info.Firmware.Patch, info.Font}
-			if _, err := port.Write(wire.SLIPEncode(p)); err != nil {
-				return err
+			select { // copyDisplay writes it, between two display writes
+			case replies <- wire.SLIPEncode(p):
+			case <-ctx.Done():
+				return nil
 			}
 		}
 		b.logf("bridge: the other side connected")
