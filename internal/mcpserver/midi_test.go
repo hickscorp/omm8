@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -170,4 +171,26 @@ func TestMIDIOpensOutsideTheLock(t *testing.T) {
 	}
 	close(release)
 	s.Close()
+}
+
+// An m8_midi_cue that could not enter live mode starts with the status
+// that says why, so a batch counts it failed, and sends nothing.
+func TestCueNotCuedHasAStatus(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	out := &logMIDI{}
+	s.midi = out
+	s.turns.Wait = 0
+	s.model.PlayerPressed("down")
+	if got := call(t, cs, "m8_midi_cue", map[string]any{"song_row": "04"}); !strings.HasPrefix(got, "BUSY: not cued") {
+		t.Errorf("answer: %s", got)
+	}
+	got := call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
+		{"tool": "m8_midi_cue", "args": map[string]any{"song_row": "04"}}, {"tool": "m8_docs", "args": map[string]any{}}}})
+	if strings.HasPrefix(got, "ok") {
+		t.Errorf("batch: %s", got)
+	}
+	if sent := out.sent(); len(sent) > 0 {
+		t.Errorf("sent %q", sent)
+	}
 }

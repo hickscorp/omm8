@@ -211,7 +211,9 @@ whatever the M8 shows: safe while the user edits.
 					return nil, err
 				})
 				if res.Status != turns.OK {
-					return text("not cued: live mode is needed for a cue to wait for the quantize point. " + res.Text()), nil
+					// The status first, as in every answer: a batch reads it.
+					why := strings.TrimPrefix(strings.TrimPrefix(res.Text(), res.Status), ": ")
+					return text(res.Status + ": not cued (live mode is needed for a cue to wait for the quantize point): " + why), nil
 				}
 				entered = true
 			}
