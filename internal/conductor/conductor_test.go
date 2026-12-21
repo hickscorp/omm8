@@ -38,15 +38,29 @@ func TestTimeline(t *testing.T) {
 	}
 }
 
-// A timeline of 20 bars ends its second phrase with a HOP after bar 20.
+// A timeline of 20 bars ends its second phrase with a HOP00 on the step
+// after bar 20: a HOP step takes no time (seen on the M8, 6.6.5), so on bar
+// 20 it would cut that bar.
 func TestLength(t *testing.T) {
 	p, err := Make(In{Events: []Event{{Bar: 9, Transpose: ptr(-12)}}, Bars: 20, Groove: 1, BarTicks: 96, TicksPerBeat: 24})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(p.Timeline, "\n")
-	if got != "bar 1: GRV01\nbar 9: TSPF4\nbar 20: HOP00" || p.Phrases != 2 || p.End != 19 {
+	if got != "bar 1: GRV01\nbar 9: TSPF4\nbar 21: HOP00 (takes no time: the timeline ends after bar 20)" || p.Phrases != 2 || p.End != 20 {
 		t.Errorf("%s\nphrases %d end %d", got, p.Phrases, p.End)
+	}
+	if last := p.Events[len(p.Events)-1]; last.Bar != 9 {
+		t.Errorf("events end at %+v, want bar 9", last)
+	}
+	// The last bar may hold 3 commands: the HOP has a step of its own.
+	if _, err := Make(In{Events: []Event{{Bar: 20, TBX: "81", Volume: "80", Transpose: ptr(1)}}, Bars: 20, Groove: 1, BarTicks: 96, TicksPerBeat: 24}); err != nil {
+		t.Errorf("3 commands on the last bar: %v", err)
+	}
+	// A stop on the last bar needs no HOP.
+	p, _ = Make(In{Events: []Event{{Bar: 20, Stop: true}}, Bars: 20, Groove: 1, BarTicks: 96, TicksPerBeat: 24})
+	if p.End != -1 || strings.Contains(strings.Join(p.Timeline, " "), "HOP00") {
+		t.Errorf("a stop on bar 20: end %d, %v", p.End, p.Timeline)
 	}
 }
 

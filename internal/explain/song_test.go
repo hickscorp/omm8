@@ -35,7 +35,7 @@ func TestSongMap(t *testing.T) {
 		lines []string
 		want  string
 	}{
-		{got.Loops, "phrase 00 step 2 (row 00 track 1, row 00 track 2): HOP01 ends the phrase after this step; the next one starts at step 1"},
+		{got.Loops, "phrase 00 step 2 (row 00 track 1, row 00 track 2): HOP01 ends the phrase after step 1, taking no time itself (seen on the M8); the next one starts at step 1"},
 		{got.Loops, "phrase 02 step F (row 00 track 8): SNG01 hops the track 1 song rows on"},
 		{got.Loops, "phrase 03 step 0 (row 01 track 1): HOPFF stops the track"},
 		{got.Chance, "phrase 00 step 1 (row 00 track 1, row 00 track 2): CHAF8: what is left of it plays about 100% of the time, what is right of it about 53%"},

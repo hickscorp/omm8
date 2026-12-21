@@ -42,8 +42,8 @@ Ticks: with the default groove (24 PPQN) a phrase step = 6 ticks; one tick = 1/2
 
 ## 4. Flow control inside a table
 
-- `HOP XY` in a table: jump to row Y, X times; each FX column has its own play position, and `HOP` only affects its own column [p. 70, 72]. A hop whose target equals its own row pauses the table there (changelog 2.x: "Tables can now pause with HOP command fx when it matches the row it's on"). `HOP00` on row 0C is the manual's own example of truncating a table [p. 24] (so `X`=0 = repeat without count limit; UNVERIFIED).
-- `THO XX` in a table: jump to row 0X on ALL columns (N, V, FX) [p. 72]. Simplest way to shorten a table that must keep its columns in sync: put `THO00` on the first unused row (UNVERIFIED whether the N/V cells of that very row sound for one tick; if so move it).
+- `HOP XY` in a table: jump to row Y, X times; each FX column has its own play position, and `HOP` only affects its own column [p. 70, 72]. A row with a `HOP` or `THO` takes no time: the column goes on at once, so the row is no row of the loop, and a transpose or volume on it never sounds (seen on fw 6.6.5: `HOP00` in each column on row 2 at `TIC18` played rows 0 and 1 only). A hop whose target equals its own row pauses the table there (changelog 2.x: "Tables can now pause with HOP command fx when it matches the row it's on"). `HOP00` on row 0C is the manual's own example of truncating a table [p. 24] (so `X`=0 = repeat without count limit; UNVERIFIED).
+- `THO XX` in a table: jump to row 0X on ALL columns (N, V, FX) [p. 72]. Simplest way to shorten a table that must keep its columns in sync: put `THO00` on the row after the last one, never on a row with notes or volumes (the THO row takes no time).
 - `HOPFF` stops the track in a phrase; in tables HOP counters reset when a hop happens (changelog).
 - `CHA XX` in a table: probability for everything LEFT of it on that row (00 never to FF always) [p. 69]. In a table `CHA` does not apply to HOP (changelog 1.x).
 - `NTH XX` in a table: skips everything LEFT of it depending on how often the table has looped (read the help text) [p. 71].
@@ -94,7 +94,7 @@ Instrument `TABLE TIC` = `03` (a 32nd-note-ish flutter; use `06` for 16ths, `02`
 | 02  | 07  |     | 06  | 07  |     | 0A  | 07  |     | 0E  | 07  |
 | 03  | 0C  |     | 07  | 0C  |     | 0B  | 0C  |     | 0F  | 0C  |
 
-Major: replace `03` by `04`. Dominant 7th: 00 04 07 0A. Sus4: 00 05 07 0C. 3-note short loop with `THO`: rows 00=00, 01=04, 02=07, row 03 FX1 = `THO00` (one-row hop to the top; UNVERIFIED about the hop row itself). If the instrument has `TRANSP.` ON and a scale is active, the intervals are not scale-quantised by table N (only `ARP` is scale aware; UNVERIFIED for N). The `ARP37`-style phrase command is the cheaper alternative for a 3-note arp [p. 69].
+Major: replace `03` by `04`. Dominant 7th: 00 04 07 0A. Sus4: 00 05 07 0C. 3-note short loop with `THO`: rows 00=00, 01=04, 02=07, row 03 FX1 = `THO00` (back to the top; the THO row takes no time, so the loop is 3 rows). If the instrument has `TRANSP.` ON and a scale is active, the intervals are not scale-quantised by table N (only `ARP` is scale aware; UNVERIFIED for N). The `ARP37`-style phrase command is the cheaper alternative for a 3-note arp [p. 69].
 
 ### 7.2 Octave bounce
 

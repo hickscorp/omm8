@@ -68,12 +68,13 @@ type Plan struct {
 	FX map[int][]string
 	// Phrases is how many phrases the chain needs.
 	Phrases int
-	// Bars is the length of the timeline; End is the bar of its HOP, when
-	// the last phrase ends early (-1 when none).
+	// Bars is the length of the timeline; End is the step of its HOP00,
+	// after its last bar, when the last phrase ends early (-1 when none).
 	Bars, End int
 	// Timeline says what happens when, bar by bar.
 	Timeline []string
-	// Events are the same, as data.
+	// Events are the same, as data, up to the last bar (without the HOP00
+	// after it).
 	Events []Bar
 }
 
@@ -261,23 +262,25 @@ func Make(in In) (Plan, error) {
 		return p, fmt.Errorf("%d bars: a chain holds %d phrases of %d bars, %d at most", p.Bars, Steps, Steps, Steps*Steps)
 	}
 	p.Phrases = (p.Bars + Steps - 1) / Steps
-	if p.Bars%Steps != 0 {
-		// The last phrase ends early: HOP after its last bar.
-		p.End = p.Bars - 1
-		if len(p.FX[p.End]) == 3 {
-			return p, fmt.Errorf("bar %d, the timeline's last, needs a HOP00 to end it, and has 3 commands already", p.Bars)
-		}
-		if !slices.Contains(p.FX[p.End], "HOPFF") {
-			add(p.End, "HOP00")
-		}
+	if p.Bars%Steps != 0 && !slices.Contains(p.FX[p.Bars-1], "HOPFF") {
+		// The last phrase ends early: HOP00 on the step after its last
+		// bar, as a HOP step takes no time (seen on the M8, 6.6.5).
+		p.End = p.Bars
+		add(p.End, "HOP00")
 	}
 	for _, bar := range slices.Sorted(maps.Keys(p.FX)) {
-		p.Events = append(p.Events, Bar{Bar: bar + 1, Time: in.clock(bar), FX: p.FX[bar]})
+		if bar < p.Bars {
+			p.Events = append(p.Events, Bar{Bar: bar + 1, Time: in.clock(bar), FX: p.FX[bar]})
+		}
 		line := fmt.Sprintf("bar %d", bar+1)
 		if c := in.clock(bar); c != "" {
 			line += " (" + c + ")"
 		}
-		p.Timeline = append(p.Timeline, line+": "+strings.Join(p.FX[bar], " "))
+		line += ": " + strings.Join(p.FX[bar], " ")
+		if bar == p.End {
+			line += fmt.Sprintf(" (takes no time: the timeline ends after bar %d)", p.Bars)
+		}
+		p.Timeline = append(p.Timeline, line)
 	}
 	return p, nil
 }

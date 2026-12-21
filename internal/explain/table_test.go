@@ -70,11 +70,11 @@ func TestWaveringVibrato(t *testing.T) {
 	if want := "TIC60 on row F: a row every 96 ticks (4 beats, 2.00 s at 120 BPM)"; got.Speed != want {
 		t.Errorf("speed %q, want %q", got.Speed, want)
 	}
-	has(t, got, got.Loop, "FX1, FX2, FX3 play rows 0-1 again and again: 2 rows, 192 ticks (8 beats, 4.00 s at 120 BPM)")
+	has(t, got, got.Loop, "FX1, FX2, FX3 play row 0 again and again: 1 row, 96 ticks (4 beats, 2.00 s at 120 BPM)")
 	has(t, got, got.Loop, "row F is never played (a TIC there still sets the speed)")
 	has(t, got, got.Chance, "row 0: PVB00 RNL25 plays CHA80 = about 50% of the time")
 	has(t, got, got.Random, "row 0 RNL25: randomizes PVB00: its first digit by up to 2 and its second by up to 5")
-	has(t, got, got.Random, "once a loop of 192 ticks (8 beats, 4.00 s at 120 BPM), about 50% of the time (CHA80)")
+	has(t, got, got.Random, "once a loop of 96 ticks (4 beats, 2.00 s at 120 BPM), about 50% of the time (CHA80)")
 	if len(got.Song) != 0 {
 		t.Errorf("nothing acts on the whole song:\n%s", show(got))
 	}
@@ -91,7 +91,7 @@ func TestDrift(t *testing.T) {
 	if !strings.HasPrefix(got.Speed, "TIC18 on row F: a row every 24 ticks (1 beat; the tempo is not known yet: m8_project reads it)") {
 		t.Errorf("speed %q", got.Speed)
 	}
-	has(t, got, got.Loop, "FX1, FX2 play rows 0 once, then rows 1-2 again and again: 2 rows")
+	has(t, got, got.Loop, "FX1, FX2 play row 0 once, then row 1 again and again: 1 row, 24 ticks")
 	has(t, got, got.Random, "row 1 RND07: randomizes the previous command, LF402 (row 0)")
 	has(t, got, got.Random, "row 1 RND01: randomizes the previous command, LF302 (row 0): its first digit by up to 0 and its second by up to 1")
 }
@@ -104,7 +104,7 @@ func TestWholeSong(t *testing.T) {
 		"1: THO00",
 		"F: TIC30",
 	), Tempo: 90}.Explain(rules)
-	has(t, got, got.Loop, "play rows 0-1 again and again: 2 rows, 96 ticks (4 beats, 2.67 s at 90 BPM)")
+	has(t, got, got.Loop, "play row 0 again and again: 1 row, 48 ticks (2 beats, 1.33 s at 90 BPM)")
 	has(t, got, got.Song, "row 0 TSPFA (GLOBAL TRANSP.) changes the whole song, the player's too: once a loop")
 	has(t, got, got.Song, "about 75% of the time (CHAC0)")
 	has(t, got, got.Random, "row 0 RNL06: randomizes TSPFA: its first digit by up to 0 and its second by up to 6")
@@ -129,16 +129,52 @@ func TestSpeed(t *testing.T) {
 }
 
 func TestHops(t *testing.T) {
-	// HOP 2 times back to row 0, then on: rows 0-3 three times, then 4-F.
+	// HOP 2 times back to row 0, then on: rows 0-2 three times, then 4-F
+	// (the HOP row takes no time).
 	got := TableIn{Rows: table("0: 0C 40 |", "3: HOP20"), Instrument: true, TIC: "01"}.Explain(rules)
 	has(t, got, got.Loop, "transpose and volume plays rows 0-F again and again: 16 rows")
-	has(t, got, got.Loop, "FX1 plays rows 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 24 rows")
+	has(t, got, got.Loop, "FX1 plays rows 0, 1, 2, 0, 1, 2, 0, 1, 2, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 21 rows")
 
 	got = TableIn{Rows: table("0: 0C 40 |", "3: HOP03")}.Explain(rules)
 	has(t, got, got.Loop, "FX1 plays rows 0-2 once, then stops on row 3 (a HOP to its own row)")
 
 	got = TableIn{Rows: table("0: 0C 40 | VMV40", "4: THO00", "8: 00 7F |")}.Explain(rules)
-	has(t, got, got.Loop, "play rows 0-4 again and again: 5 rows")
+	has(t, got, got.Loop, "play rows 0-3 again and again: 4 rows")
 	has(t, got, got.Loop, "row 8 is never played")
 	has(t, got, got.Song, "row 0 VMV40 (MIX VOLUME) changes the whole song, the player's too: once a loop")
+}
+
+// A HOP or THO row takes no time (seen on the M8, 6.6.5): aux table 82
+// with HOP00 in each column on row 2 at TIC18 showed rows 0 and 1 only, and
+// a gate whose THO00 shares the off row never closed.
+func TestHopRowsTakeNoTime(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: PVB00 RNL25 CHA80",
+		"2: HOP00 HOP00 HOP00",
+		"F: TIC18 TIC18 TIC18",
+	), Tempo: 120}.Explain(rules)
+	has(t, got, got.Loop, "play rows 0-1 again and again: 2 rows, 48 ticks (2 beats, 1.00 s at 120 BPM)")
+
+	got = TableIn{Rows: table(
+		"0: 00 7F |",
+		"1: 00 00 | CHAFF THO00",
+		"F: TIC06 TIC06 TIC06",
+	), Tempo: 120}.Explain(rules)
+	has(t, got, got.Loop, "play row 0 again and again: 1 row")
+	has(t, got, got.Loop, "row 1 takes no time (a HOP or THO there moves on at once): its volume 00, CHAFF never last a row")
+	if strings.Contains(show(got), "row 1 is never played") {
+		t.Errorf("a row passed is not a row never played:\n%s", show(got))
+	}
+
+	// Moved to the row after the off row, the THO lets it last.
+	got = TableIn{Rows: table(
+		"0: 00 7F |",
+		"1: 00 00 | CHAFF",
+		"2: --- THO00",
+		"F: TIC06 TIC06 TIC06",
+	), Tempo: 120}.Explain(rules)
+	has(t, got, got.Loop, "play rows 0-1 again and again: 2 rows, 12 ticks")
+	if strings.Contains(show(got), "takes no time") {
+		t.Errorf("nothing is lost:\n%s", show(got))
+	}
 }

@@ -5,6 +5,7 @@ package explain
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,37 +94,47 @@ func fxCells(rows []map[string]string) []cell {
 }
 
 // cycle is where one column plays: the rows it plays first, then the rows
-// it plays again and again.
+// it plays again and again, and the rows it only passes.
 type cycle struct {
 	first, loop []int
 	paused      bool // a HOP to its own row stops it there
+	// passed are the rows it reaches and leaves at once: a row with a HOP
+	// or a THO takes no time (seen on the M8, 6.6.5).
+	passed []int
 }
 
 // play follows column col (0 transpose and volume, 1-3 an FX column) from
 // row 0: THO on any row moves every column, HOP only its own; HOP XY jumps
 // to row Y X times (X 0: always), and a HOP to its own row pauses there.
-// A HOP's count starts again once it lets the column go on.
+// A HOP's count starts again once it lets the column go on. A row with a
+// HOP or a THO takes no time: the column goes on at once, and the row is
+// not one it plays (seen on the M8, 6.6.5).
 func play(rows []map[string]string, col int) cycle {
 	counts := make([]int, len(rows))
-	seen := map[string]int{} // state -> step it was first seen at
+	seen := map[string]int{} // state -> rows played when first seen
 	var order []int
+	passed := map[int]bool{}
+	done := func(c cycle) cycle {
+		c.passed = slices.Sorted(maps.Keys(passed))
+		return c
+	}
 	key := func(r int) string { return fmt.Sprint(r, counts) }
 	r := 0
-	for step := 0; ; step++ {
+	for {
 		k := key(r)
 		if at, ok := seen[k]; ok {
-			return cycle{first: order[:at], loop: order[at:]}
+			return done(cycle{first: order[:at], loop: order[at:]})
 		}
-		seen[k] = step
-		order = append(order, r)
-		next := (r + 1) % len(rows)
+		seen[k] = len(order)
+		next, flow := (r+1)%len(rows), false
 		if to, ok := tho(rows[r]); ok {
-			next = to
+			next, flow = to, true
 		} else if col > 0 {
 			if x, y, ok := hop(rows[r], col); ok {
+				flow = true
 				switch {
 				case y == r:
-					return cycle{first: order[:len(order)-1], loop: []int{r}, paused: true}
+					return done(cycle{first: order, loop: []int{r}, paused: true})
 				case x == 0:
 					next = y
 				case counts[r] < x:
@@ -133,6 +144,11 @@ func play(rows []map[string]string, col int) cycle {
 					counts[r] = 0
 				}
 			}
+		}
+		if flow {
+			passed[r] = true
+		} else {
+			order = append(order, r)
 		}
 		r = next
 	}
@@ -157,6 +173,14 @@ func hop(row map[string]string, col int) (x, y int, ok bool) {
 	}
 	v, ok := hexOf(row[fmt.Sprintf("fx%d_value", col)])
 	return v >> 4, v & 0xF, ok
+}
+
+// rowsText is "row 3" or "rows 0-2".
+func rowsText(rows []int) string {
+	if len(rows) == 1 {
+		return fmt.Sprintf("row %X", rows[0])
+	}
+	return "rows " + rowList(rows)
 }
 
 // rowList is rows as the M8 numbers them: "0-F", "0, 1, 5".
@@ -208,12 +232,18 @@ func (in TableIn) Explain(rules Rules) Table {
 	describe := func(c cycle) string {
 		var s string
 		if len(c.first) > 0 {
-			s = "rows " + rowList(c.first) + " once, then "
+			s = rowsText(c.first) + " once, then "
 		}
-		if c.paused {
+		switch {
+		case c.paused:
 			return s + fmt.Sprintf("stops on row %X (a HOP to its own row)", c.loop[0])
+		case len(c.loop) == 0:
+			return s + fmt.Sprintf("hops on and on between %s, which take no time: what the M8 does then is not known", rowsText(c.passed))
 		}
-		s += fmt.Sprintf("rows %s again and again: %d rows", rowList(c.loop), len(c.loop))
+		s += fmt.Sprintf("%s again and again: %d row", rowsText(c.loop), len(c.loop))
+		if len(c.loop) > 1 {
+			s += "s"
+		}
 		if d := dur(len(c.loop)); d != "" {
 			s += ", " + d
 		}
@@ -234,7 +264,8 @@ func (in TableIn) Explain(rules Rules) Table {
 	for r, row := range rows {
 		reached := false
 		for _, c := range used {
-			reached = reached || slices.Contains(cycles[c].first, r) || slices.Contains(cycles[c].loop, r)
+			reached = reached || slices.Contains(cycles[c].first, r) || slices.Contains(cycles[c].loop, r) ||
+				slices.Contains(cycles[c].passed, r)
 		}
 		if !reached && !emptyRow(row) {
 			never = append(never, r)
@@ -253,6 +284,28 @@ func (in TableIn) Explain(rules Rules) Table {
 		}
 		out.Loop = append(out.Loop, s)
 	}
+	// What a column passes on a HOP or THO row never lasts a row.
+	for r, row := range rows {
+		var lost []string
+		if slices.Contains(cycles[0].passed, r) {
+			if v := strings.TrimSpace(row["transpose"]); !noTranspose(v) {
+				lost = append(lost, "transpose "+v)
+			}
+			if v := strings.TrimSpace(row["volume"]); !empty(v) {
+				lost = append(lost, "volume "+v)
+			}
+		}
+		for col := 1; col <= 3; col++ {
+			if x := cellAt(row, r, col); x != nil && !slices.Contains([]string{"HOP", "THO", "TIC"}, x.cmd) &&
+				slices.Contains(cycles[col].passed, r) {
+				lost = append(lost, x.String())
+			}
+		}
+		if len(lost) > 0 {
+			out.Loop = append(out.Loop, fmt.Sprintf("row %X takes no time (a HOP or THO there moves on at once): "+
+				"its %s never last a row (seen on the M8)", r, strings.Join(lost, ", ")))
+		}
+	}
 
 	// How often a cell plays: once each loop of its column.
 	often := func(c cell) string {
@@ -264,6 +317,8 @@ func (in TableIn) Explain(rules Rules) Table {
 			}
 		}
 		switch {
+		case n == 0 && slices.Contains(cy.passed, c.row):
+			return "never for a row: a HOP or THO on its row moves on at once"
 		case n == 0 && slices.Contains(cy.first, c.row):
 			return "once, at the start"
 		case n == 0:
