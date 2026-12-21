@@ -110,7 +110,11 @@ Nothing is written. Refused while the M8 shows a phrase with the cursor on
 its note column: the M8 would write the note there.
 - duration_ms is up to 5000 (5 s): the M8 is held for the whole note,
   and every other tool waits meanwhile. m8_midi_note plays longer notes
-  without holding it.`,
+  without holding it.
+- A sustaining instrument may ring on after duration_ms, though omm8 sent
+  the note off: m8_stop does nothing on a stopped song, and only starting
+  then stopping the song ends it (m8_play, m8_stop: the song sounds
+  meanwhile). m8_midi_note's notes end.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(

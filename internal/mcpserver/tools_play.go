@@ -70,7 +70,9 @@ func (s *Server) addPlayTools(ts toolset) {
 	type stopIn struct {
 		Force bool `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
-	tool(ts, "m8_stop", `Stop playback. Does nothing when stopped.`,
+	tool(ts, "m8_stop", `Stop playback. Does nothing when stopped: an m8_keyjazz note left ringing
+on a stopped song rings on (PLAY would start the song); m8_play then
+m8_stop ends it, the song sounding meanwhile.`,
 		func(ctx context.Context, in stopIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				_, err := ed.Stop()
