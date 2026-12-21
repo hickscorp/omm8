@@ -1,0 +1,191 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"omm8/internal/model"
+	"omm8/internal/profile"
+)
+
+// fakeAudio sends a signal in real time, until closed.
+type fakeAudio struct {
+	mu     sync.Mutex
+	closed bool
+	start  time.Time
+	done   chan struct{}
+}
+
+func (f *fakeAudio) Name() string       { return "fake M8" }
+func (f *fakeAudio) Started() time.Time { return f.start }
+func (f *fakeAudio) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.closed {
+		f.closed = true
+		close(f.done)
+	}
+	return nil
+}
+
+// withAudio makes s record l and r (functions of the frame) from a fake.
+func withAudio(s *Server, l, r func(i int) float32) {
+	s.openAudio = func(dev profile.Audio, write func([]float32)) (audioIn, error) {
+		f := &fakeAudio{start: time.Now(), done: make(chan struct{})}
+		go func() {
+			i := 0
+			for {
+				p := make([]float32, 0, 2*1024)
+				for range 1024 {
+					p = append(p, l(i), r(i))
+					i++
+				}
+				f.mu.Lock()
+				if f.closed {
+					f.mu.Unlock()
+					return
+				}
+				write(p)
+				f.mu.Unlock()
+				time.Sleep(1024 * time.Second / 44100)
+			}
+		}()
+		return f, nil
+	}
+}
+
+func sine440(i int) float32 { return float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/44100)) }
+func zero(int) float32      { return 0 }
+
+// listenJSON is m8_listen's answer, past its status line.
+func listenJSON(t *testing.T, out string) map[string]any {
+	t.Helper()
+	status, body, _ := strings.Cut(out, "\n")
+	if status != "ok" {
+		t.Fatalf("m8_listen: %s", out)
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("%v in %s", err, body)
+	}
+	return v
+}
+
+func TestListen(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	withAudio(s, sine440, zero)
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 2}))
+	if v["seconds"] != 2.0 || v["source"] != "fake M8" {
+		t.Errorf("seconds %v, source %v", v["seconds"], v["source"])
+	}
+	peak := v["peak_dbfs"].([]any)
+	if math.Abs(peak[0].(float64)+6) > 0.1 || peak[1].(float64) != -120 {
+		t.Errorf("peak = %v", peak)
+	}
+	// The right channel is dead: one silence on R, all along.
+	sil := v["silences"].([]any)
+	if len(sil) != 1 || sil[0].(map[string]any)["channels"] != "R" {
+		t.Errorf("silences = %v", sil)
+	}
+	if tl := v["timeline"].([]any); len(tl) != 2 || tl[0].(map[string]any)["at"] != "stopped" {
+		t.Errorf("timeline = %v", tl)
+	}
+	if v["stereo"].(map[string]any)["correlation"] != nil {
+		t.Errorf("stereo = %v", v["stereo"])
+	}
+}
+
+// start_playback plays the song while listening, stamps the timeline with
+// the song row, and stops it afterwards.
+func TestListenStartsPlayback(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Song[0][0] = 0x01
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 2, "start_playback": true}))
+	if v["playback"] != "started at song row 00, then stopped" {
+		t.Errorf("playback = %v", v["playback"])
+	}
+	if m8.Playing() {
+		t.Error("still playing")
+	}
+	var rows []string
+	for _, e := range v["timeline"].([]any) {
+		if at, ok := e.(map[string]any)["at"].(string); ok {
+			rows = append(rows, at)
+		}
+	}
+	if !strings.Contains(strings.Join(rows, ","), "song row 00") {
+		t.Errorf("timeline positions = %v", rows)
+	}
+}
+
+func TestListenRefuses(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	withAudio(s, sine440, sine440)
+	for args, want := range map[string]map[string]any{
+		"FAILED: seconds must be 1-60":              {"seconds": 0.5},
+		"FAILED: song_row goes with start_playback": {"song_row": "02"},
+		"FAILED: silence_db must be below 0":        {"silence_db": 3},
+	} {
+		if out := call(t, cs, "m8_listen", want); !strings.HasPrefix(out, args) {
+			t.Errorf("%v: %s", want, out)
+		}
+	}
+	s.openAudio = func(profile.Audio, func([]float32)) (audioIn, error) {
+		return nil, errors.New("no PipeWire or PulseAudio server answers")
+	}
+	if out := call(t, cs, "m8_listen", map[string]any{"seconds": 1}); out != "FAILED: no PipeWire or PulseAudio server answers" {
+		t.Errorf("no server: %s", out)
+	}
+}
+
+func TestSongPosition(t *testing.T) {
+	t.Parallel()
+	n, step := 0x1A, 8
+	prompt := "SAVE?"
+	for _, c := range []struct {
+		ui        model.UI
+		text, why string
+	}{
+		{model.UI{Kind: "song"}, "stopped", ""},
+		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{1: 4, 2: 4}}, "song row 04", ""},
+		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{2: 5, 1: 4}}, "song rows 1:04 2:05", ""},
+		{model.UI{Kind: "phrase", Number: &n, PlayRow: &step, Playing: []int{1}}, "phrase 1A step 8", ""},
+		{model.UI{Kind: "instrument", Playing: []int{1}}, "", "the instrument view shows no song position"},
+		{model.UI{Kind: "song", Prompt: &prompt}, "", "a prompt covered the screen"},
+	} {
+		if text, why := songPosition(c.ui); text != c.text || why != c.why {
+			t.Errorf("%+v: %q, %q; want %q, %q", c.ui, text, why, c.text, c.why)
+		}
+	}
+}
+
+// Past the screen's last position, a window gets that position and its age.
+func TestPositionsAt(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now()
+	p := positions{start: t0, seen: []position{
+		{at: t0.Add(-time.Second), text: "song row 04"},
+		{at: t0.Add(time.Second), why: "the instrument view shows no song position"},
+	}}
+	if got := p.at(0); got != "song row 04" {
+		t.Errorf("at 0: %v", got)
+	}
+	if got := p.at(2 * time.Second); got != "song row 04 (seen 3.0 s before)" {
+		t.Errorf("at 2 s: %v", got)
+	}
+	if got := (positions{start: t0}).at(0); got != nil {
+		t.Errorf("nothing seen: %v", got)
+	}
+	if b := p.blind(); len(b) != 1 {
+		t.Errorf("blind = %v", b)
+	}
+}

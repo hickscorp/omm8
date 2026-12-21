@@ -1,6 +1,6 @@
 # Architecture
 
-omm8 is one Go binary without cgo. Its only dependencies are `golang.org/x/sys`, the official MCP SDK and its JSON Schema package.
+omm8 is one Go binary without cgo. Its only dependencies are `golang.org/x/sys`, the official MCP SDK, its JSON Schema package and `jfreymuth/pulse` (a pure Go PulseAudio client, for the audio).
 
 ```mermaid
 flowchart LR
@@ -12,43 +12,46 @@ flowchart LR
   model --> editor
   model --> server
   server -->|MIDI tools| midi -->|"USB MIDI (ALSA raw MIDI)"| m8
+  m8 -->|"USB audio, through PipeWire"| audio --> server
 ```
 
 - The **device** connection holds the serial port. A reader goroutine decodes the display stream into a **raster** (the screen as characters, rectangles and a cursor), and presses go out as button states.
 - The **observer** parses each screen with **view** once its text has been quiet for 80 ms, and records the cells it shows in the **model**: a snapshot per cell, with when it was seen and who changed it ([sharing-the-m8.md](sharing-the-m8.md)).
 - The **editor** navigates and edits. Each move and each value is checked on screen, and each edited cell gets a receipt. **turns** runs one editor action at a time, waits for the player to leave the buttons alone, stops when they step in, and puts their cursor back.
 - **midi** writes to the M8's USB MIDI port, so it never needs the cursor.
+- **audio** records the M8's USB audio input through PipeWire or PulseAudio, beside any other program recording it, and measures it for `m8_listen`. It presses nothing, and stamps what it hears with the song position the model shows.
 - The **bridge** and the **web UI** are the player's way in when omm8 holds the port: the screen in a browser, or m8c on a pseudo-terminal. Their presses go through omm8, which records them as the player's.
 
 ## Packages
 
-Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `model` ← `editor` ← `turns` ← `mcpserver`, with `transport` and `device` under `editor`. Only `cmd/omm8` and `mcpserver` put the pieces together.
+Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `model` ← `editor` ← `turns` ← `mcpserver`, with `transport` and `device` under `editor`, and `audio` on `profile` alone. Only `cmd/omm8` and `mcpserver` put the pieces together.
 
-| Package                | Contents                                                                                                             |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `cmd/omm8`             | The command: `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `version` ([cli.md](cli.md)).         |
-| `internal/wire`        | SLIP, packets, buttons, outgoing messages. No I/O.                                                                   |
-| `internal/recording`   | The `OMM8REC1` recording format.                                                                                     |
-| `internal/profile`     | What depends on the M8 model, firmware and font (below).                                                             |
-| `internal/transport`   | The serial port (raw, exclusive, through Go's poller), USB discovery through sysfs, recording replay.                |
-| `internal/raster`      | Draw commands to a character grid, the cursor, the accent colour, grid inference for unknown fonts, the text render. |
-| `internal/device`      | The connection: the reader goroutine, the handshake, presses, waits, recordings, the raw stream for m8c.             |
-| `internal/view`        | A screen to a View: kind, number, cursor cell, grid rows, parameters, playback, prompt.                              |
-| `internal/model`       | Snapshots, who changed what, changes, staleness.                                                                     |
-| `internal/songflow`    | How the song plays from the cells seen: loops at empty cells, the SNG and HOPFF that change them.                    |
-| `internal/observer`    | Settled screens to the model.                                                                                        |
-| `internal/safety`      | Refuses EDIT on prompts and dangerous project items; the checked press sequence.                                     |
-| `internal/editor`      | Checked navigation and edits, receipts, the declarative writes and reads.                                            |
-| `internal/turns`       | One action at a time: BUSY, STOPPED, force, the cursor put back, the result text.                                    |
-| `internal/midi`        | MIDI out through ALSA raw MIDI.                                                                                      |
-| `internal/mcpserver`   | The MCP tools ([mcp-tools.md](mcp-tools.md)), the connection on demand, the UI and the pty.                          |
-| `internal/ui`          | The web UI: Server-Sent Events, `POST` for buttons, embedded assets.                                                 |
-| `internal/bridge`      | m8c through a pseudo-terminal.                                                                                       |
-| `internal/reference`   | The M8 reference for agents (`topics/`, embedded), digested from the manual.                                         |
-| `internal/vm8`         | A virtual M8 for tests: song, chains and phrases, drawn from the profile.                                            |
-| `internal/golden`      | Makes and reads the golden files of the recordings.                                                                  |
-| `testdata/recordings/` | Real sessions, one folder per hardware model ([README](../testdata/recordings/README.md)).                           |
-| `tools/dev/`           | Developer helpers: audio recording, `audiostats`, MCP calls through a FIFO or a bridge ([tools.md](tools.md)).       |
+| Package                | Contents                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmd/omm8`             | The command: `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `version` ([cli.md](cli.md)).                                  |
+| `internal/wire`        | SLIP, packets, buttons, outgoing messages. No I/O.                                                                                            |
+| `internal/recording`   | The `OMM8REC1` recording format.                                                                                                              |
+| `internal/profile`     | What depends on the M8 model, firmware and font (below).                                                                                      |
+| `internal/transport`   | The serial port (raw, exclusive, through Go's poller), USB discovery through sysfs, recording replay.                                         |
+| `internal/raster`      | Draw commands to a character grid, the cursor, the accent colour, grid inference for unknown fonts, the text render.                          |
+| `internal/device`      | The connection: the reader goroutine, the handshake, presses, waits, recordings, the raw stream for m8c.                                      |
+| `internal/view`        | A screen to a View: kind, number, cursor cell, grid rows, parameters, playback, prompt.                                                       |
+| `internal/model`       | Snapshots, who changed what, changes, staleness.                                                                                              |
+| `internal/songflow`    | How the song plays from the cells seen: loops at empty cells, the SNG and HOPFF that change them.                                             |
+| `internal/observer`    | Settled screens to the model.                                                                                                                 |
+| `internal/safety`      | Refuses EDIT on prompts and dangerous project items; the checked press sequence.                                                              |
+| `internal/editor`      | Checked navigation and edits, receipts, the declarative writes and reads.                                                                     |
+| `internal/turns`       | One action at a time: BUSY, STOPPED, force, the cursor put back, the result text.                                                             |
+| `internal/midi`        | MIDI out through ALSA raw MIDI.                                                                                                               |
+| `internal/audio`       | The M8's audio: recorded through PipeWire or PulseAudio, measured window by window, summed up for `m8_listen` ([listening.md](listening.md)). |
+| `internal/mcpserver`   | The MCP tools ([mcp-tools.md](mcp-tools.md)), the connection on demand, the UI and the pty.                                                   |
+| `internal/ui`          | The web UI: Server-Sent Events, `POST` for buttons, embedded assets.                                                                          |
+| `internal/bridge`      | m8c through a pseudo-terminal.                                                                                                                |
+| `internal/reference`   | The M8 reference for agents (`topics/`, embedded), digested from the manual.                                                                  |
+| `internal/vm8`         | A virtual M8 for tests: song, chains and phrases, drawn from the profile.                                                                     |
+| `internal/golden`      | Makes and reads the golden files of the recordings.                                                                                           |
+| `testdata/recordings/` | Real sessions, one folder per hardware model ([README](../testdata/recordings/README.md)).                                                    |
+| `tools/dev/`           | Developer helpers: audio recording, `audiostats`, MCP calls through a FIFO or a bridge ([tools.md](tools.md)).                                |
 
 The module path is `omm8`. Everything is under `internal/`: the module is a program, not a library.
 

@@ -74,6 +74,9 @@ Reading (no presses)
 - m8_state: view, cursor, playback, and the cells the user changed since
   your last call. Call it before acting, and often while the user plays.
 - m8_read: song, chain, phrase, table, groove or instrument, as JSON.
+- m8_listen: hear what plays: levels, clipping, silences and the
+  spectrum over a few seconds, at the song positions shown. After a
+  change, listen to check it (start_playback=true if the song is stopped).
 
 Writing
 - State the result: give the values you want; only cells that differ are
@@ -156,14 +159,15 @@ type Server struct {
 	prof    atomic.Pointer[profile.Profile] // the M8's, once connected
 	cur     atomic.Pointer[device.Conn]     // s.conn, for readers without the lock
 
-	mu       sync.Mutex // MIDI
-	midi     midi.Out
-	midiMaps map[int]model.Key          // CC -> what omm8 mapped it to
-	ramps    map[int]context.CancelFunc // CC -> its running sweep
-	noteOffs map[int]func()             // pending note-offs of m8_midi_note, by id
-	noteID   int
-	openMIDI func(card string) (midi.Out, error) // openMIDIDevice; a variable for tests
-	closed   atomic.Bool                         // Close has run: never open the M8 or MIDI again
+	mu        sync.Mutex // MIDI
+	midi      midi.Out
+	midiMaps  map[int]model.Key          // CC -> what omm8 mapped it to
+	ramps     map[int]context.CancelFunc // CC -> its running sweep
+	noteOffs  map[int]func()             // pending note-offs of m8_midi_note, by id
+	noteID    int
+	openMIDI  func(card string) (midi.Out, error)                   // openMIDIDevice; a variable for tests
+	openAudio func(profile.Audio, func([]float32)) (audioIn, error) // openAudioDevice; a variable for tests
+	closed    atomic.Bool                                           // Close has run: never open the M8 or MIDI again
 
 	ui       uiClient               // the web UI's MCP session (uiclient.go)
 	uiStatus atomic.Pointer[string] // m8_state's "ui": nil without --ui
@@ -174,7 +178,7 @@ type Server struct {
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice}
+		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice, openAudio: openAudioDevice}
 	s.turns = turns.New(s, s.model)
 	return s
 }

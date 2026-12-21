@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/google/jsonschema-go v0.4.3
+	github.com/jfreymuth/pulse v0.1.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	golang.org/x/sys v0.51.0
 )

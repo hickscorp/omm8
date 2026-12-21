@@ -6,7 +6,7 @@ spectrum over time, each tied to the song position. It would then know when a
 track goes silent unexpectedly, when the mix clips, or when a sound is dull or
 harsh, and could fix the cause in the song.
 
-Nothing here is built yet.
+`m8_listen` is built; the rolling buffer is not (see [Status](#status)).
 
 ## What exists
 
@@ -77,7 +77,7 @@ at the step level.
 
 ## Tools
 
-- **`m8_listen {seconds, start_playback?}`** records a bounded window and
+- **`m8_listen {seconds, start_playback?, song_row?, silence_db?, silence_min_s?}`** records a bounded window and
   returns a compact summary: peak and RMS dBFS, clipping events, silent spans,
   band energies over time, each with its song position. A summary, never
   samples, so it fits in the agent's context.
@@ -87,17 +87,33 @@ at the step level.
 
 ## Tests
 
-Synthetic clips (sines, silence, square waves at full scale, one dead channel)
-go through the analysis offline, read with a small WAV reader or
-`go-audio/wav`. Real clips of the M8 go in `testdata/`, next to the recordings.
+Synthetic clips (sines, silence, square waves at full scale, a lone peak, one
+dead channel, opposite phases, mono) go through the analysis offline, generated
+in the tests (`internal/audio`). `m8_listen` runs on the virtual M8 with a fake
+recording (`internal/mcpserver`). Real clips of the M8 can go in `testdata/`,
+next to the recordings, once one is worth keeping.
 
-## First step
+## Status
 
-Record the M8's input through `pulse` while something else (a DAW or
-`pw-record`) holds it too, to confirm they coexist.
+Built: capture through `pulse` (`internal/audio`, the device in
+`profile.Hardware.Audio`), the analysis, and `m8_listen` with the position
+stamps and `start_playback`.
 
-## Effort
+- **Coexistence:** omm8 and `parecord` recorded the M8's input at the same
+  time, both complete.
+- **On the device:** `m8_listen` connected, recorded through PipeWire, stamped
+  `stopped` and `song row 00`, and stopped the playback it started. The song
+  played was silent (instrument 00 was NONE), so a real signal still has to go
+  through it.
+- **Choices:** a clip is a run of 3 samples at -0.01 dBFS or above on one
+  rail. With `start_playback`, the seconds count from just before PLAY. In a
+  view that shows no position, a window gets the last position seen and its
+  age (no estimate from the tempo).
 
-About two days: capture through `pulse` in a few hours, the analysis and the
-silence and clipping detection in a day, the position stamps, the tool and the
-tests in the rest.
+Left:
+
+- **The rolling buffer**, opt-in (`omm8 serve --audio`): a stream kept open
+  stops the M8's input from suspending. `m8_state` then mentions recent
+  clipping and silences.
+- A rough pitch per segment, if agents ask for it.
+- The raw ALSA fallback, if someone needs it.

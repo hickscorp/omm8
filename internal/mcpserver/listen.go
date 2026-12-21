@@ -1,0 +1,399 @@
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"omm8/internal/audio"
+	"omm8/internal/editor"
+	"omm8/internal/model"
+	"omm8/internal/profile"
+	"omm8/internal/turns"
+)
+
+// Listening: the M8's audio, recorded and measured into a summary
+// (md/listening.md). It presses nothing, unless asked to start playback.
+
+// audioIn is a running recording (audio.Capture).
+type audioIn interface {
+	Name() string
+	Started() time.Time
+	Close() error
+}
+
+// openAudioDevice records the M8's audio input.
+func openAudioDevice(dev profile.Audio, write func([]float32)) (audioIn, error) {
+	return audio.Open(dev, write)
+}
+
+const (
+	listenWindow  = 100 * time.Millisecond // what a window measures
+	listenMax     = 60                     // seconds a call can listen
+	listenSpans   = 20                     // clipping or silent spans listed
+	firstAudioDue = 3 * time.Second        // for the first samples to arrive
+)
+
+type listenIn struct {
+	Seconds       *float64 `json:"seconds,omitempty" jsonschema:"How long to listen, 1-60 s, default 10"`
+	StartPlayback bool     `json:"start_playback,omitempty" jsonschema:"Start the song if it isn't playing, and stop it afterwards"`
+	SongRow       *string  `json:"song_row,omitempty" jsonschema:"With start_playback: the song row (hex) to start on, default 00"`
+	SilenceDB     *float64 `json:"silence_db,omitempty" jsonschema:"Level below which a channel is silent, default -60 dBFS"`
+	SilenceMinS   *float64 `json:"silence_min_s,omitempty" jsonschema:"How long a silence lasts at least, default 1 s"`
+	Force         bool     `json:"force,omitempty" jsonschema:"With start_playback: don't wait for the user, only when they asked for this now"`
+}
+
+// addListenTools adds m8_listen.
+func (s *Server) addListenTools(ts toolset) {
+	tool(ts, "m8_listen", `Listen to what the M8 plays: record its USB audio for seconds (default
+10, up to 60) and answer with a summary, never the samples. Presses
+nothing, so it can run while the user plays.
+- start_playback=true starts the song at song_row (default 00) if it
+  isn't playing (a press, taking turns with the user), and stops it
+  after listening. Otherwise it listens to whatever plays.
+- peak_dbfs and rms_dbfs: [left, right]. mix: the mixer's MIX volume as
+  last seen; the USB level follows it, so judge levels against it.
+- clipping: runs of samples at full scale (the mix distorts), with when
+  and where in the song. silences: stretches below silence_db (default
+  -60) for silence_min_s (default 1) at least, per channel: "R" alone is
+  a dead right channel.
+- stereo: balance_db (right over left) and correlation (1 the same on
+  both sides, near 0 wide, negative cancels in mono).
+- bands_dbfs: levels in named bands (sub < 60 Hz, bass, low_mid, mid,
+  high_mid, presence, brilliance, air > 12 kHz); centroid_hz: brightness.
+- timeline: one entry a second: at (the song position: "song row 04",
+  "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
+  position then), rms, peak, bands (in the bands order), centroid_hz,
+  loudest_hz.
+- Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
+		func(ctx context.Context, in listenIn) (*mcp.CallToolResult, error) {
+			return text(s.listen(ctx, in)), nil
+		})
+}
+
+// position is the song position the screen showed at a time.
+type position struct {
+	at   time.Time
+	text string // "" when the screen showed none
+	why  string // why none: the view, a prompt
+}
+
+// listen records and measures the M8's audio, and answers.
+func (s *Server) listen(ctx context.Context, in listenIn) string {
+	secs := 10.0
+	if in.Seconds != nil {
+		secs = *in.Seconds
+	}
+	if secs < 1 || secs > listenMax || math.IsNaN(secs) {
+		return fmt.Sprintf("FAILED: seconds must be 1-%d", listenMax)
+	}
+	opts := audio.Options{}
+	if in.SilenceDB != nil {
+		if *in.SilenceDB >= 0 || *in.SilenceDB < audio.Floor {
+			return "FAILED: silence_db must be below 0"
+		}
+		opts.SilenceDB = *in.SilenceDB
+	}
+	if in.SilenceMinS != nil {
+		if *in.SilenceMinS < 0.1 || *in.SilenceMinS > listenMax {
+			return "FAILED: silence_min_s must be 0.1-60"
+		}
+		opts.SilenceMin = time.Duration(*in.SilenceMinS * float64(time.Second))
+	}
+	row := 0
+	if in.StartPlayback {
+		r, err := hexArg(or(in.SongRow, "00"), "song_row")
+		if err != nil {
+			return "FAILED: " + err.Error()
+		}
+		row = r
+	} else if in.SongRow != nil {
+		return "FAILED: song_row goes with start_playback"
+	}
+
+	var notes []string
+	// The positions come from the screen: connect, so the observer runs.
+	if c := s.Current(); c == nil || c.Err() != nil {
+		if _, err := s.Connect(ctx); err != nil {
+			notes = append(notes, "no song positions: omm8 can't read the M8's screen ("+err.Error()+")")
+		}
+	}
+	dev := s.profile().Hardware.Audio
+	limit := int(secs * float64(dev.Rate))
+	an := audio.NewAnalyzer(dev.Rate, dev.Channels, listenWindow)
+	// Frames count once armed: at once, or just before PLAY.
+	var armed atomic.Bool
+	got, skipped := 0, 0
+	full := make(chan struct{})
+	rec, err := s.openAudio(dev, func(p []float32) {
+		frames := len(p) / max(dev.Channels, 1)
+		if !armed.Load() {
+			skipped += frames
+			return
+		}
+		if got >= limit {
+			return
+		}
+		n := min(frames, limit-got)
+		an.Write(p[:n*dev.Channels])
+		if got += n; got >= limit {
+			close(full)
+		}
+	})
+	if err != nil {
+		return "FAILED: " + err.Error()
+	}
+	defer rec.Close()
+
+	// Watch the screen's positions while listening.
+	var mu sync.Mutex
+	var seen []position
+	watch, stopWatch := context.WithCancel(ctx)
+	var watched sync.WaitGroup
+	watched.Go(func() {
+		var last time.Time
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if ui := s.model.UI(); !ui.Seen.Equal(last) {
+				last = ui.Seen
+				text, why := songPosition(ui)
+				mu.Lock()
+				seen = append(seen, position{at: ui.Seen, text: text, why: why})
+				mu.Unlock()
+			}
+			select {
+			case <-watch.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	})
+	defer func() { stopWatch(); watched.Wait() }()
+
+	playback := "not started: listened to what played"
+	started := false
+	if in.StartPlayback {
+		if ui := s.model.UI(); len(ui.Playing) > 0 || ui.PlayRow != nil {
+			playback = "already playing: not started again"
+		} else {
+			res := s.turns.Do(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				armed.Store(true)
+				_, err := ed.Play(row)
+				return nil, err
+			})
+			if res.Status != turns.OK {
+				return res.Text() // BUSY, STOPPED or FAILED: nothing recorded
+			}
+			started = true
+			playback = fmt.Sprintf("started at song row %02X, then stopped", row)
+		}
+	}
+	armed.Store(true)
+
+	due := time.NewTimer(time.Duration(secs*float64(time.Second)) + firstAudioDue)
+	defer due.Stop()
+	select {
+	case <-full:
+	case <-due.C:
+	case <-ctx.Done():
+	}
+	closeErr := rec.Close()
+	stopWatch()
+	watched.Wait()
+	if started {
+		// Stop what this call started, even when its request was cancelled.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		res := s.turns.Do(stopCtx, force(in.Force), func(ed *editor.Editor) (any, error) {
+			_, err := ed.Stop()
+			return nil, err
+		})
+		cancel()
+		if res.Status != turns.OK {
+			playback = "started, but stopping failed: " + res.Text()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "FAILED: " + err.Error()
+	}
+	if got == 0 {
+		if closeErr != nil {
+			return "FAILED: no audio arrived from " + rec.Name() + ": " + closeErr.Error()
+		}
+		return "FAILED: no audio arrived from " + rec.Name()
+	}
+	if got < limit {
+		notes = append(notes, fmt.Sprintf("the audio stopped after %.1f s", float64(got)/float64(dev.Rate)))
+	}
+	if closeErr != nil {
+		notes = append(notes, "recording: "+closeErr.Error())
+	}
+
+	sum := audio.Summarize(an.Windows(true), dev.Rate, opts)
+	mu.Lock()
+	where := positions{seen: seen, start: rec.Started().Add(time.Duration(float64(skipped) / float64(dev.Rate) * float64(time.Second)))}
+	mu.Unlock()
+	return "ok\n" + compactJSON(listenReport(sum, where, s.mix(), rec.Name(), playback, notes))
+}
+
+// mix is the mixer's MIX volume as last seen, or nil.
+func (s *Server) mix() any {
+	if e, ok := s.model.Get(model.MixerKey("MIX")); ok {
+		return e.Value
+	}
+	return nil
+}
+
+// songPosition is where the screen shows playback: "song row 04", "song
+// rows 1:04 2:05", "phrase 1A step 8", "stopped"; or "" and why not.
+func songPosition(ui model.UI) (text, why string) {
+	switch {
+	case ui.Prompt != nil:
+		return "", "a prompt covered the screen"
+	case ui.Kind == "song" && len(ui.SongPlayRows) > 0:
+		rows := map[int]bool{}
+		for _, r := range ui.SongPlayRows {
+			rows[r] = true
+		}
+		if len(rows) == 1 {
+			for r := range rows {
+				return fmt.Sprintf("song row %02X", r), ""
+			}
+		}
+		var parts []string
+		for _, t := range slices.Sorted(maps.Keys(ui.SongPlayRows)) {
+			parts = append(parts, fmt.Sprintf("%d:%02X", t, ui.SongPlayRows[t]))
+		}
+		return "song rows " + strings.Join(parts, " "), ""
+	case ui.PlayRow != nil && ui.Number != nil:
+		unit := map[string]string{"phrase": "step", "chain": "row", "table": "row"}[ui.Kind]
+		if unit != "" {
+			return fmt.Sprintf("%s %02X %s %X", ui.Kind, *ui.Number, unit, *ui.PlayRow), ""
+		}
+	case len(ui.Playing) == 0 && ui.PlayRow == nil && len(ui.Sounding()) == 0:
+		return "stopped", ""
+	}
+	if ui.Kind == "" {
+		return "", "the screen wasn't read"
+	}
+	return "", "the " + ui.Kind + " view shows no song position"
+}
+
+// positions are the screen's positions during a recording.
+type positions struct {
+	seen  []position
+	start time.Time // the recording's first frame
+}
+
+// at is the position at offset into the recording: what the screen showed
+// then, else the last position it showed with how long before, else nil.
+func (p positions) at(offset time.Duration) any {
+	t := p.start.Add(offset)
+	cur := -1
+	for i, ps := range p.seen {
+		if ps.at.After(t) {
+			break
+		}
+		cur = i
+	}
+	if cur < 0 {
+		return nil
+	}
+	if p.seen[cur].text != "" {
+		return p.seen[cur].text
+	}
+	for i := cur; i >= 0; i-- {
+		if ps := p.seen[i]; ps.text != "" {
+			return fmt.Sprintf("%s (seen %.1f s before)", ps.text, t.Sub(ps.at).Seconds())
+		}
+	}
+	return nil
+}
+
+// blind is why the screen showed no position, at some point.
+func (p positions) blind() []string {
+	var out []string
+	for _, ps := range p.seen {
+		if ps.text == "" && !slices.Contains(out, ps.why) {
+			out = append(out, ps.why)
+		}
+	}
+	return out
+}
+
+// listenReport is m8_listen's answer.
+func listenReport(s audio.Summary, where positions, mix any, source, playback string, notes []string) map[string]any {
+	db := func(v float64) float64 { return math.Round(v*10) / 10 }
+	secs := func(d time.Duration) float64 { return math.Round(d.Seconds()*10) / 10 }
+	hz := func(v float64) float64 { return math.Round(v) }
+	var clips []map[string]any
+	for _, sp := range s.Clips {
+		clips = append(clips, map[string]any{"from_s": secs(sp.Start), "to_s": secs(sp.End), "channels": sp.Channels,
+			"runs": sp.Runs, "samples": sp.Samples, "at": where.at(sp.Start)})
+	}
+	var silences []map[string]any
+	for _, sp := range s.Silences {
+		silences = append(silences, map[string]any{"from_s": secs(sp.Start), "to_s": secs(sp.End), "channels": sp.Channels,
+			"from": where.at(sp.Start), "to": where.at(sp.End)})
+	}
+	if len(clips) > listenSpans {
+		notes = append(notes, fmt.Sprintf("%d clipping spans: the first %d listed", len(clips), listenSpans))
+		clips = clips[:listenSpans]
+	}
+	if len(silences) > listenSpans {
+		notes = append(notes, fmt.Sprintf("%d silences: the first %d listed", len(silences), listenSpans))
+		silences = silences[:listenSpans]
+	}
+	bands := map[string]float64{}
+	var order []string
+	for i, b := range audio.Bands {
+		bands[b.Name] = db(s.Bands[i])
+		order = append(order, b.Name)
+	}
+	var timeline []map[string]any
+	for _, sg := range s.Segments {
+		levels := make([]float64, len(sg.Bands))
+		for i, v := range sg.Bands {
+			levels[i] = db(v)
+		}
+		timeline = append(timeline, map[string]any{"s": secs(sg.Start), "at": where.at(sg.Start), "rms": db(sg.RMS),
+			"peak": db(sg.Peak), "bands": levels, "centroid_hz": hz(sg.Centroid), "loudest_hz": hz(sg.Loudest)})
+	}
+	var corr any
+	if !math.IsNaN(s.Correlation) {
+		corr = math.Round(s.Correlation*100) / 100
+	}
+	for _, why := range where.blind() {
+		notes = append(notes, "no song position while "+why)
+	}
+	if max(s.Peak[0], s.Peak[1]) <= audio.Floor {
+		notes = append(notes, "digital silence throughout: is the song playing, and the mixer's MIX up?")
+	}
+	report := map[string]any{
+		"source":      source,
+		"seconds":     secs(s.Duration),
+		"playback":    playback,
+		"mix":         mix,
+		"peak_dbfs":   []float64{db(s.Peak[0]), db(s.Peak[1])},
+		"rms_dbfs":    []float64{db(s.RMS[0]), db(s.RMS[1])},
+		"clipping":    clips,
+		"silences":    silences,
+		"stereo":      map[string]any{"balance_db": db(s.Balance), "correlation": corr},
+		"bands":       order,
+		"bands_dbfs":  bands,
+		"centroid_hz": hz(s.Centroid),
+		"timeline":    timeline,
+	}
+	if len(notes) > 0 {
+		report["notes"] = notes
+	}
+	return report
+}

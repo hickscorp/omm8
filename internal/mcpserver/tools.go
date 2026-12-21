@@ -14,7 +14,8 @@ import (
 
 // The tools are added by kind: tools_screen.go (the screen and the
 // buttons), tools_write.go (the declarative writes), tools_read.go (reads,
-// m8_state, the reference), tools_play.go (playback and MIDI) and batch.go
+// m8_state, the reference), tools_play.go (playback and MIDI), listen.go
+// (the audio) and batch.go
 // (m8_batch).
 
 // none is the input of tools without arguments.
@@ -42,6 +43,7 @@ func (s *Server) addTools(srv *mcp.Server) {
 	s.addWriteTools(ts)
 	s.addReadTools(ts)
 	s.addPlayTools(ts)
+	s.addListenTools(ts)
 	s.addBatch(ts)
 }
 

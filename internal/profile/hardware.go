@@ -38,6 +38,8 @@ type Hardware struct {
 	USB []USBID
 	// MIDIName is the name of its ALSA sound card.
 	MIDIName string
+	// Audio is its USB audio input, as PipeWire or PulseAudio list it.
+	Audio Audio
 	// Fonts it has, by the font byte of SystemInfo.
 	Fonts  []Font
 	Cursor Cursor
@@ -53,6 +55,20 @@ type Hardware struct {
 	// Verified: measured on a device, with recordings in testdata.
 	Verified bool
 }
+
+// Audio is a USB audio input: the M8's mix, as the host records it.
+type Audio struct {
+	// Source is part of the source's name (from its USB vendor and product
+	// strings), as in alsa_input.usb-Dirtywave_M8_<serial>.analog-stereo.
+	// The monitor of the M8's output never matches.
+	Source string
+	// Rate and Channels are the format omm8 records in.
+	Rate, Channels int
+}
+
+// m8Audio is the M8's USB audio input, measured on the Model:02: 44.1 kHz
+// stereo, 24-bit.
+var m8Audio = Audio{Source: "Dirtywave_M8", Rate: 44100, Channels: 2}
 
 // Font is a character grid: column = (x - Origin.X) / Cell.X, and the same
 // for rows. A zero Cell means unknown: the grid is inferred from the
@@ -136,6 +152,7 @@ var model02 = Hardware{
 	Screen:   image.Pt(480, 320),
 	USB:      []USBID{teensy},
 	MIDIName: "M8",
+	Audio:    m8Audio,
 	Fonts: []Font{
 		{ID: 1, Name: "large", Cell: image.Pt(12, 14)},
 	},
@@ -155,6 +172,7 @@ var model01 = Hardware{
 	Screen:     image.Pt(320, 240),
 	USB:        []USBID{teensy},
 	MIDIName:   "M8",
+	Audio:      m8Audio,
 	Cursor:     bracketCursor,
 	Press:      frameTiming,
 	Waits:      frameWaits,
@@ -170,6 +188,7 @@ var headless = Hardware{
 	Screen:   image.Pt(320, 240),
 	USB:      []USBID{teensy},
 	MIDIName: "M8",
+	Audio:    m8Audio,
 	Cursor:   bracketCursor,
 	Press:    frameTiming,
 	Waits:    frameWaits,
@@ -183,6 +202,7 @@ var beta = Hardware{
 	Screen:     image.Pt(320, 240),
 	USB:        []USBID{teensy},
 	MIDIName:   "M8",
+	Audio:      m8Audio,
 	Cursor:     bracketCursor,
 	Press:      frameTiming,
 	Waits:      frameWaits,
