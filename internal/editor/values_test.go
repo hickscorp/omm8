@@ -7,6 +7,7 @@ import (
 
 	"omm8/internal/view"
 	"omm8/internal/vm8"
+	"omm8/internal/wire"
 )
 
 func TestPlanNudge(t *testing.T) {
@@ -222,5 +223,68 @@ func TestNotesStepAlongTheScale(t *testing.T) {
 	}
 	if n := view.NoteName(note()); n != "C-3" && n != "D-3" {
 		t.Fatalf("note %s after C#3", n)
+	}
+}
+
+// An empty transpose shows 00, and its first edit+right inserts the last
+// transpose used plus one: that probe, dropped, is pressed again, not
+// taken for 00 (engine-14).
+func TestDroppedProbe(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.EmptyTransposes = true; m.Song[0][0] = 5 })
+	ed := r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{0: {Phrase: ptr("03"), Transpose: ptr("10")}, 1: {Phrase: ptr("04")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Edit | wire.Right: 1} })
+	ed = r.editor()
+	if _, err := ed.SetChain(5, map[int]ChainRow{1: {Transpose: ptr("05")}}, false, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if tr := m.Chains[5][1].Transpose; tr != 5 {
+			t.Errorf("chain 05 row 1 transpose %02X, want 05 (presses %v)", tr, ed.Log)
+		}
+	})
+}
+
+// A note delete the M8 draws late is pressed again, and that press writes
+// a note-off on the emptied step: omm8 clears it, as its own (engine-12).
+func TestLateDeleteBecomesNoteOff(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("C-4"), Volume: ptr("10"), Instrument: ptr("00")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	deletes := 0
+	r.m8.Do(func(m *vm8.M8) {
+		m.AfterPress = func(m *vm8.M8) {
+			st := &m.Phrases[0][0]
+			if st.Note != vm8.Empty || deletes >= 2 {
+				return
+			}
+			switch deletes++; deletes {
+			case 1: // the first delete: drawn only later
+				st.Note, st.Volume, st.Instrument = 48, 0x10, 0
+			case 2: // the press again lands on the step the first one emptied
+				st.Note = vm8.Off
+			}
+		}
+	})
+	ed = r.editor()
+	if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if st := m.Phrases[0][0]; st.Note != vm8.Empty || deletes != 2 {
+			t.Errorf("step 0 %+v after %d deletes", st, deletes)
+		}
+	})
+	rs := ed.Receipts()
+	if len(rs) == 0 || rs[0].After != "---" && rs[0].After != "" || !strings.Contains(strings.Join(rs[0].Notes, " "), "cleared at once") {
+		t.Errorf("receipts %+v", rs)
 	}
 }

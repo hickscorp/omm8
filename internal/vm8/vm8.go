@@ -97,6 +97,9 @@ type M8 struct {
 	DropEvery int
 	// DropPresses drops the next presses of a chord, by chord: how many.
 	DropPresses map[wire.Buttons]int
+	// EmptyTransposes: a transpose showing 00 is empty, as on the M8: the
+	// first edit+right inserts the last transpose used plus one.
+	EmptyTransposes bool
 	// Theme repaints the screen: each colour drawn is replaced by its
 	// entry here, the clear's black included (another theme on the M8).
 	Theme     map[wire.Color]wire.Color
@@ -767,6 +770,11 @@ func (m *M8) adjust(dir wire.Buttons) {
 	}
 	p, col := m.at()
 	if p == nil {
+		return
+	}
+	if col == "transpose" && *p == 0 && m.EmptyTransposes && dir == wire.Right {
+		*p = clamp(m.last[col]+1, 0, 0xFF)
+		m.last[col] = *p
 		return
 	}
 	if *p == empty {

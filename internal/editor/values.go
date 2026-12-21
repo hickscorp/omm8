@@ -121,9 +121,20 @@ func (e *Editor) adjust(read reader, target, big, top int, format func(int) stri
 		if cur == 0 && !probed && e.prof.Firmware.Edit.ProbeEmptyZero {
 			// "00" may be an empty cell (chain and table transposes): there
 			// the first press inserts the last value used, plus the step.
+			// Any value is the probe's, but one that didn't move is a
+			// press dropped: editPress waits for it and presses again.
 			probed = true
-			if v, err = e.editPress("edit+right", "setting it to "+format(target), nil); err != nil {
+			moved := func(before, after string) string {
+				if after == before {
+					return "dropped"
+				}
+				return ""
+			}
+			if v, err = e.editPress("edit+right", "setting it to "+format(target), moved); err != nil {
 				return v, err
+			}
+			if now, _ := read(v); now == 0 {
+				return v, errorf("value stuck at %s aiming for %s: the M8 dropped edit+right three times", format(0), format(target))
 			}
 			continue
 		}
@@ -209,7 +220,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 	var err error
 	if note == "" {
 		if text != "" && text != "---" {
-			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+			if v, err = e.clearNote(text); err != nil {
 				return v, err
 			}
 			if text == "OFF" { // a note-off brings no volume or instrument to clear
@@ -224,7 +235,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 			return v, nil
 		}
 		if text != "" && text != "---" {
-			if v, err = e.editPress("edit+option", "clearing it", nowEmpty); err != nil {
+			if v, err = e.clearNote(text); err != nil {
 				return v, err
 			}
 		}
@@ -346,6 +357,31 @@ func (e *Editor) adjustNote(target int) (view.View, error) {
 		}
 	}
 	return v, errorf("could not set the note to %s (%s)", view.NoteName(target), v.Summary())
+}
+
+// clearNote deletes the note under the cursor, which shows text. A
+// delete the M8 draws late is pressed again (editPress), and that second
+// edit+option writes a note-off on the step the first one emptied: the
+// OFF is then omm8's own, and is cleared once more.
+func (e *Editor) clearNote(text string) (view.View, error) {
+	pressed := len(e.Log)
+	retryOff := func(before, after string) string {
+		if after == "OFF" && text != "OFF" && len(e.Log) > pressed+1 {
+			return ""
+		}
+		return nowEmpty(before, after)
+	}
+	v, err := e.editPress("edit+option", "clearing it", retryOff)
+	if err != nil || text == "OFF" || cursorValue(v) != "OFF" {
+		return v, err
+	}
+	if v, err = e.editPress("edit+option", "clearing the note-off its press again wrote", nowEmpty); err != nil {
+		return v, err
+	}
+	if key, ok := cellKey(v); ok {
+		e.receiptFor(key, text).note("the M8 drew omm8's delete late, and pressing it again wrote a note-off, cleared at once")
+	}
+	return v, nil
 }
 
 // stepDrawn waits, briefly, for the step under the cursor to show the
