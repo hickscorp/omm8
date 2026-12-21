@@ -38,6 +38,18 @@ func TestEffectsTool(t *testing.T) {
 			t.Errorf("%s: %s", params, out)
 		}
 	}
+	// A name MOD TYPE doesn't take is refused before any press, not stepped
+	// through every type (dev-write-14).
+	presses := m8.Presses()
+	if out := call(t, cs, "m8_effects", map[string]any{"params": map[string]any{"MODFX MOD TYPE": "WAH"}, "force": true}); !strings.HasPrefix(out, "FAILED: MODFX MOD TYPE is one of CHORUS, PHASER, FLANGER, COMB") {
+		t.Errorf("WAH: %s", out)
+	}
+	if n := m8.Presses() - presses; n != 0 {
+		t.Errorf("%d presses for WAH", n)
+	}
+	if out := call(t, cs, "m8_effects", map[string]any{"params": map[string]any{"MODFX MOD TYPE": "03comb"}, "force": true}); !strings.Contains(out, `"MODFX MOD TYPE": "03COMB"`) {
+		t.Errorf("COMB: %s", out)
+	}
 }
 
 func TestScaleTool(t *testing.T) {

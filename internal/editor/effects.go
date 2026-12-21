@@ -79,8 +79,18 @@ func (e *Editor) SetEffects(params map[string]string) (view.View, error) {
 		return e.View(), err
 	}
 	for _, l := range labels {
-		if strings.TrimSpace(params[l]) == "" {
+		target := strings.ToUpper(strings.TrimSpace(params[l]))
+		if target == "" {
 			return e.View(), errorf("%s needs a value", l)
+		}
+		// A name the value doesn't take would be stepped through every
+		// one of the song's settings and back (dev-write-14).
+		if names := e.layout().PlacedChoices[l]; len(names) > 0 && !hex2.MatchString(target) &&
+			!slices.ContainsFunc(names, func(n string) bool {
+				return nameMatches(n, target) || numberedName.MatchString(target) && nameMatches(n, target[2:])
+			}) {
+			return e.View(), errorf("%s is one of %s (or its number, 00-%02X), got %s", l,
+				strings.Join(names, ", "), len(names)-1, quote(params[l]))
 		}
 	}
 	v, err := e.GotoEffects()

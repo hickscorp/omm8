@@ -267,7 +267,7 @@ m8_effects.`,
 	}
 	tool(ts, "m8_effects", `Set the effect settings (the view below the mixer) by block and label,
 then answer every setting as it now is; without params, only read them.
-- MODFX: MOD TYPE (CHORUS, PHASER, FLANGER, or 00-02), MOD DEPTH, MOD
+- MODFX: MOD TYPE (CHORUS, PHASER, FLANGER, COMB, or 00-03), MOD DEPTH, MOD
   FREQ, STEREO WIDTH, REVERB SEND.
 - DELAY: TIME L, TIME R (in beats and fractions), FEEDBACK, STEREO
   WIDTH, REVERB SEND.
