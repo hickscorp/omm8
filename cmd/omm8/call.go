@@ -43,7 +43,7 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 		}
 		lines = fifoLines(ctx, *fifo, &linesErr)
 	case len(args) == 1 && args[0] == "-":
-		lines = readerLines(os.Stdin)
+		lines = contextLines(ctx, os.Stdin)
 	case len(args) > 0 && len(args)%2 == 0:
 		lines = func(yield func(string) bool) {
 			for i := 0; i < len(args); i += 2 {
@@ -104,6 +104,9 @@ func serverCommand(ctx context.Context) (*exec.Cmd, error) {
 	// and ends its session; kill it only if it hangs.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
+	// Its errors and log (a settings file it refused, the UI's address) are
+	// the user's to see.
+	cmd.Stderr = os.Stderr
 	return cmd, nil
 }
 
@@ -112,6 +115,9 @@ func serverCommand(ctx context.Context) (*exec.Cmd, error) {
 func runCalls(ctx context.Context, cs *mcp.ClientSession, lines func(func(string) bool), out io.Writer) error {
 	for line := range lines {
 		line = strings.TrimSpace(line)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if line == "" {
 			continue
 		}
@@ -233,6 +239,37 @@ func unblockFIFO(ctx context.Context, path string, done <-chan struct{}) {
 		case <-done:
 			return
 		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// contextLines reads r's lines, as readerLines does, and ends with ctx even
+// while a read waits: a read of stdin can't be stopped, so the reads go on
+// in a goroutine, left waiting when ctx ends (omm8 exits soon after).
+func contextLines(ctx context.Context, r io.Reader) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		lines := make(chan string)
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() {
+			defer close(lines)
+			for line := range readerLines(r) {
+				select {
+				case lines <- line:
+				case <-stop:
+					return
+				}
+			}
+		}()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case line, ok := <-lines:
+				if !ok || !yield(line) {
+					return
+				}
+			}
 		}
 	}
 }

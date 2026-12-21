@@ -106,3 +106,47 @@ func TestFIFORefusesARegularFile(t *testing.T) {
 		t.Errorf("fifoLines on a regular file: %d lines, error %v, context %v; want none, an error, before the timeout", n, failed, ctx.Err())
 	}
 }
+
+// call - ends on Ctrl+C even while stdin stays open without a line.
+func TestStdinLinesEndWithTheContext(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := w.WriteString("m8_state\n"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan []string)
+	go func() {
+		var got []string
+		for line := range contextLines(ctx, r) {
+			got = append(got, line)
+		}
+		ended <- got
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case got := <-ended:
+		if len(got) != 1 || got[0] != "m8_state" {
+			t.Errorf("lines %q, want the one written", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the lines did not end with their context")
+	}
+}
+
+// The server's errors reach the user: a server that stops at startup
+// says why.
+func TestServerStderrIsShown(t *testing.T) {
+	cmd, err := serverCommand(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Stderr != os.Stderr {
+		t.Errorf("the server's stderr goes to %v, want omm8's", cmd.Stderr)
+	}
+}
