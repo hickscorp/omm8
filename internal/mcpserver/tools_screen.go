@@ -59,8 +59,10 @@ unlike the writes, m8_press doesn't wait for the user, so read the screen
   view the paste inserts rows. m8_song_rows does song rows in one
   checked call.
 - Presses can be dropped: during playback, and a view change (shift+arrow)
-  right after another even when stopped. Check the answer's screen
-  before the next press, and move one view at a time.
+  right after another even when stopped. The mixer ignores the first
+  press after it opens, EDIT included (a second shift+down from the song
+  view stays on the mixer). Check the answer's screen before the next
+  press, press again when nothing changed, and move one view at a time.
 - REFUSED (why, then the screen), counting EDIT held from an earlier
   call: any chord with EDIT on PROJECT > NEW, LOAD, SAVE, USB-DRIVE,
   SETTINGS, CLEAR UNUSED, RENDER, BUNDLE; on a prompt (except a lone EDIT

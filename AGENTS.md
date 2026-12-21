@@ -108,8 +108,9 @@ When you test on the device:
   safety guard refuses EDIT on them unless `allow_dangerous` is set. Set it
   only for an action the user asked for, and only for that action.
 - **Presses get dropped during playback**, and a view change right after
-  another can be dropped while stopped too. With `m8_press`, move one step
-  at a time and check where the cursor is before every EDIT.
+  another can be dropped while stopped too; the mixer ignores the first
+  press after it opens. With `m8_press`, move one step at a time and check
+  where the cursor is before every EDIT.
 - Two EDIT presses within about 0.6 s are a double tap, which creates
   chains and phrases. The editor waits around lone EDIT presses; don't work
   around that wait.
