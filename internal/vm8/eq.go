@@ -12,9 +12,9 @@ import (
 // mixer's EQ button opens the mix's, EDIT on an effect's INPUT EQ that
 // effect's; OPTION goes back. A table of three bands (LOW, MID, HIGH) by
 // GAIN, FREQ, Q, TYPE and MODE, and no view map. edit+left/right is a
-// small step, edit+up/down a large one: GAIN 0.25 and 3 dB, and FREQ by
-// ratios (about ×1.012 and ×1.12), as seen on the device; Q's steps
-// weren't seen.
+// small step, edit+up/down a large one: GAIN 0.25 and 3 dB, up to 40 dB,
+// and FREQ by ratios (about ×1.012 and ×1.12), as seen on the device;
+// Q's steps and GAIN's lowest value weren't seen.
 
 // EQBand is one band of an EQ.
 type EQBand struct {
@@ -90,7 +90,7 @@ func (m *M8) eqAdjust(dr, dc int) {
 	b := &m.EQs[m.kind][m.eqCol]
 	switch eqRows[m.eqRow] {
 	case "GAIN":
-		b.Gain = clamp(b.Gain+25*dc-300*dr, -2400, 2400)
+		b.Gain = clamp(b.Gain+25*dc-300*dr, -4000, 4000) // 40.00 seen; -40.00 a guess
 	case "FREQ":
 		// By ratios: what FREQ can reach depends on where it starts.
 		next := float64(b.Freq) * math.Pow(1.0122, float64(dc)) * math.Pow(1.12, float64(-dr))

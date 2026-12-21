@@ -253,7 +253,7 @@ func (in SongIn) Map(rules Rules) SongMap {
 			}
 			line += ": " + strings.Join(s, " ") + " ticks a step"
 			if len(ticks) == 1 && rules.TicksPerBeat > 0 {
-				line += fmt.Sprintf(" (%s beats a step)", strconv.FormatFloat(float64(ticks[0])/float64(rules.TicksPerBeat), 'f', -1, 64))
+				line += fmt.Sprintf(" (%s beats a step)", beatsText(float64(ticks[0])/float64(rules.TicksPerBeat)))
 			}
 		}
 		out.Grooves = append(out.Grooves, line)

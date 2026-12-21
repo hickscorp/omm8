@@ -38,11 +38,16 @@ func TestSetEQDroppedPresses(t *testing.T) {
 }
 
 // A value asked for past the end of its range stops there, and says so.
+// GAIN goes up to 40.00 dB (6.6.5: 30 and 40 were set, 99 stuck at 40).
 func TestSetEQPastItsRange(t *testing.T) {
 	r := newRig(t)
 	ed := r.editor()
-	_, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": "30"})
-	if err == nil || !strings.Contains(err.Error(), "HIGH GAIN stuck at '24.00' aiming for 30: the end of its range") {
+	if _, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": "30"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	_, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": "99"})
+	if err == nil || !strings.Contains(err.Error(), "HIGH GAIN stuck at '40.00' aiming for 99: the end of its range") {
 		t.Fatalf("past the range: %v (presses %v)", err, ed.Log)
 	}
 }

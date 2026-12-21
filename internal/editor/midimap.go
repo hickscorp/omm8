@@ -30,6 +30,11 @@ func (e *Editor) MIDIMap(midi CCSender, instrument int, label string, cc, channe
 	if err != nil {
 		return "", err
 	}
+	// A message from a mapping just before stays some seconds, presses or
+	// not: wait it out, or it would confirm this one. One that outstays the
+	// wait confirms nothing.
+	shown := e.waitFor(func(w view.View) bool { return !strings.Contains(w.Message, "MIDIMAP") }, e.waits().MapMessageGone)
+	stale := strings.Contains(shown.Message, "MIDIMAP")
 	// Send the CC at about the parameter's current level, so the mapping
 	// does not move the sound. The M8's 00-FF is twice MIDI's 00-7F.
 	level := 64
@@ -49,7 +54,7 @@ func (e *Editor) MIDIMap(midi CCSender, instrument int, label string, cc, channe
 		return "", releaseErr
 	}
 	w := e.waitFor(func(w view.View) bool { return strings.Contains(w.Message, "MIDIMAP") }, e.waits().MapMessage)
-	if strings.Contains(w.Message, "MIDIMAP") {
+	if strings.Contains(w.Message, "MIDIMAP") && !stale {
 		return w.Message, nil
 	}
 	// A parameter has one mapping: mapping it again to the same CC changes

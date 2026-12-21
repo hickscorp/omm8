@@ -321,17 +321,17 @@ func (m *M8) loseKey(down wire.Buttons, editTap bool) bool {
 	return true
 }
 
-// drawLose draws LOSE CHANGES TO INSTRUMENT? at the top of the screen, as
-// the M8 draws SWITCH TO USB-DRIVE MODE? (dialog recording), and returns
-// its cursor.
+// drawLose draws LOSE CHANGES TO INSTRUMENT? on an otherwise blank
+// screen, as the M8 does (6.6.5): the question on row 10, OK CANCEL on row
+// 12, both from column 2. It returns its cursor.
 func (m *M8) drawLose(put putFunc) (curRow, curCol, curW int) {
 	p := m.lay.Prompt
-	put(0, 2, p.LoseInstrument, white, black)
-	put(2, 2, p.OK+" "+p.Cancel, white, black)
+	put(10, 2, p.LoseInstrument, white, black)
+	put(12, 2, p.OK+" "+p.Cancel, white, black)
 	if m.losing.cancel {
-		return 2, 3 + len(p.OK), len(p.Cancel)
+		return 12, 3 + len(p.OK), len(p.Cancel)
 	}
-	return 2, 2, len(p.OK)
+	return 12, 2, len(p.OK)
 }
 
 // MapMessage is the message a mapping shows.
@@ -362,8 +362,7 @@ func (m *M8) CC(channel, cc, value int) error {
 		}
 		if free >= 0 {
 			m.Mappings[free] = Mapping{Channel: channel, CC: cc, Value: empty, Min: 0, Max: 0xFF, Dest: dest}
-			m.message, m.messageAt = MapMessage, time.Now()
-			m.redraw()
+			m.showMessage(MapMessage)
 		}
 		return nil
 	}
@@ -385,9 +384,28 @@ func (m *M8) CC(channel, cc, value int) error {
 	return nil
 }
 
-// drawMessage draws the message of a mapping, for a moment, until a press.
+// messageFor is how long a mapping's message shows: about 4 s on 6.6.5,
+// whatever is pressed meanwhile.
+const messageFor = 4 * time.Second
+
+// showMessage shows text at the bottom of the screen for messageFor, on the
+// current view, and draws the screen again when it goes. The caller holds
+// the lock.
+func (m *M8) showMessage(text string) {
+	m.message, m.messageAt, m.messageKind = text, time.Now(), m.kind
+	m.redraw()
+	time.AfterFunc(messageFor, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.redraw()
+	})
+}
+
+// drawMessage draws the message of a mapping for messageFor, on the view
+// it showed on: presses don't clear it (6.6.5); another view does (a
+// guess: the M8 draws a new view whole).
 func (m *M8) drawMessage(put putFunc) {
-	if m.message != "" && time.Since(m.messageAt) < 2*time.Second {
+	if m.message != "" && m.kind == m.messageKind && m.losing == nil && time.Since(m.messageAt) < messageFor {
 		put(m.lay.Message.FirstRow, 1, m.message, white, black)
 	}
 }

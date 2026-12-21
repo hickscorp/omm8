@@ -147,8 +147,12 @@ type M8 struct {
 	picking bool // the effect picker is open (EDIT held on a command)
 	pickAt  int  // the command under its cursor
 
-	// Mixer holds the mixer's levels by name (mixer.go).
-	Mixer      map[string]int
+	// Mixer holds the mixer's levels by name (mixer.go): OUTPUT VOL the
+	// headphones', SPEAKER VOL the speaker's.
+	Mixer map[string]int
+	// Headset: a headset is in the headphone jack, so the mixer's output
+	// row shows OUTPUT VOL, not SPEAKER VOL.
+	Headset    bool
 	mixerAt    string // the mixer cell under the cursor
 	mixerFresh bool   // the mixer just opened: it ignores the first move
 
@@ -167,8 +171,9 @@ type M8 struct {
 	// Instruments are the instruments, by number (instrument.go).
 	Instruments [128]Instrument
 	losing      *losePrompt // LOSE CHANGES TO INSTRUMENT? shows
-	message     string      // the message at the bottom (ASSIGNED MIDIMAP), shown a moment from messageAt
+	message     string      // the message at the bottom (ASSIGNED MIDIMAP), shown messageFor from messageAt
 	messageAt   time.Time
+	messageKind string // the view it shows on
 
 	// Pool is the instrument pool, by instrument (pool.go).
 	Pool                      [128]PoolSlot
@@ -385,7 +390,6 @@ func (m *M8) setButtons(b wire.Buttons) {
 	down := b &^ was
 	if down != 0 {
 		m.presses++
-		m.message = "" // a press redraws the bottom of the screen
 		if m.DropPresses[b] > 0 {
 			m.DropPresses[b]--
 			m.buttons = was // dropped
@@ -638,7 +642,7 @@ func (m *M8) at() (*int, string) {
 		if _, ok := m.Mixer[m.mixerAt]; !ok {
 			return nil, "mixer" // EQ, the second input
 		}
-		v := m.Mixer[m.mixerAt]
+		v := m.Mixer[m.mixerLevel(m.mixerAt)]
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
@@ -877,7 +881,7 @@ func (m *M8) adjust(dir wire.Buttons) {
 	}
 	m.last[col] = *p
 	if col == "mixer" {
-		m.Mixer[m.mixerAt] = *p
+		m.Mixer[m.mixerLevel(m.mixerAt)] = *p
 	}
 }
 
@@ -978,10 +982,10 @@ func (m *M8) screen() [][]cell {
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
-	if !slices.Contains(m.lay.NoTrackDisplay, kind) { // the mappings fill the screen; the EQ editors leave it blank
+	if !slices.Contains(m.lay.NoTrackDisplay, kind) && kind != "prompt" { // the mappings fill the screen; the EQ editors and a prompt leave it blank
 		m.drawTrackDisplay(put)
 	}
-	if !isEQ(kind) && kind != "midi mapping" { // the EQ editors and the mappings have no view map
+	if !isEQ(kind) && kind != "midi mapping" && kind != "prompt" { // the EQ editors, the mappings and a prompt have no view map
 		m.drawViewMap(g, put)
 	}
 	return g
@@ -1324,8 +1328,10 @@ func (m *M8) drawPicker(put putFunc) (curRow, curCol, curW int) {
 // -- playback ----------------------------------------------------------------------
 
 // play is PLAY: anything playing stops; in the song view, a stopped song
-// plays every track with a chain on the cursor row. The caller holds the
-// lock.
+// plays every track with a chain on the cursor row. A track empty there
+// plays the chains above, from the first row of their block, with its
+// play marker there (6.6.5: from an empty row 01, tracks with a chain on
+// row 00 played it). The caller holds the lock.
 func (m *M8) play() {
 	if len(m.PlayRows) > 0 {
 		m.PlayRows, m.Preview = nil, nil
@@ -1334,13 +1340,23 @@ func (m *M8) play() {
 	if m.kind != "song" {
 		return
 	}
-	for t, c := range m.Song[m.songRow] {
-		if c != empty {
-			if m.PlayRows == nil {
-				m.PlayRows = map[int]int{}
+	for t := range m.Song[m.songRow] {
+		r := m.songRow
+		if m.Song[r][t] == empty {
+			for r >= 0 && m.Song[r][t] == empty {
+				r--
 			}
-			m.PlayRows[t+1] = m.songRow
+			if r < 0 {
+				continue // no chain on the row or above: silent
+			}
+			for r > 0 && m.Song[r-1][t] != empty {
+				r--
+			}
 		}
+		if m.PlayRows == nil {
+			m.PlayRows = map[int]int{}
+		}
+		m.PlayRows[t+1] = r
 	}
 	for t, row := range m.StartRows {
 		if m.PlayRows == nil {
