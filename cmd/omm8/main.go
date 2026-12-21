@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -74,11 +75,9 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	// Ctrl+C cancels: presses stop between two chords and the buttons are
-	// released on the way out.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop, out := startContext()
 	defer stop()
-	args, out := os.Args[2:], os.Stdout
+	args := os.Args[2:]
 	var err error
 	switch os.Args[1] {
 	case "detect":
@@ -123,3 +122,31 @@ func main() {
 // unverifiedHelp is the help of the --unverified flag of press, serve and
 // bridge.
 const unverifiedHelp = "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)"
+
+// startContext is the commands' context and stdout. The context ends on
+// Ctrl+C, SIGTERM and SIGHUP, and when a write to stdout fails (its reader
+// gone, as with omm8 press --each ... | head -1): presses then stop between
+// two chords and the buttons are released on the way out. Without the
+// SIGPIPE handler, that write would end omm8 at once, its buttons still
+// held; with it, a SIGPIPE from elsewhere (a web page closed mid-stream)
+// only fails its write, as before.
+func startContext() (context.Context, context.CancelFunc, io.Writer) {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel := context.WithCancel(ctx)
+	return ctx, func() { cancel(); stop() }, cancelOnError{os.Stdout, cancel}
+}
+
+// cancelOnError is a writer that cancels when a write fails.
+type cancelOnError struct {
+	w      io.Writer
+	cancel context.CancelFunc
+}
+
+func (c cancelOnError) Write(b []byte) (int, error) {
+	n, err := c.w.Write(b)
+	if err != nil {
+		c.cancel()
+	}
+	return n, err
+}
