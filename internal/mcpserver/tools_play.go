@@ -398,15 +398,17 @@ func (s *Server) midiOut() (midi.Out, error) {
 	return reopening{s}, nil
 }
 
-// midiPort is the open MIDI port, opening it if there is none.
+// midiPort is the open MIDI port, opening it if there is none. It opens
+// outside s.mu, which m8_state and Close take.
 func (s *Server) midiPort() (midi.Out, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	// The open port still serves while Close runs: the note-offs it waits
 	// for go out on it. Close then takes it away.
-	if s.midi != nil {
-		return s.midi, nil
+	if out := s.midi; out != nil {
+		s.mu.Unlock()
+		return out, nil
 	}
+	s.mu.Unlock()
 	if s.closed.Load() {
 		return nil, errors.New("omm8 is shutting down")
 	}
@@ -417,6 +419,16 @@ func (s *Server) midiPort() (midi.Out, error) {
 	out, err := s.openMIDI(h.MIDIName)
 	if err != nil {
 		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.closed.Load():
+		out.Close()
+		return nil, errors.New("omm8 is shutting down")
+	case s.midi != nil: // opened by another call meanwhile
+		out.Close()
+		return s.midi, nil
 	}
 	s.midi = out
 	return out, nil

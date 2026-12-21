@@ -145,3 +145,29 @@ func TestMIDINoteEnds(t *testing.T) {
 		t.Error("the port was left open")
 	}
 }
+
+// Opening the MIDI port holds no lock m8_state or Close needs: an open
+// that takes long (another program holding the port) never freezes them.
+func TestMIDIOpensOutsideTheLock(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s := New(ctx, Options{})
+	opening, release := make(chan struct{}), make(chan struct{})
+	s.openMIDI = func(string) (midi.Out, error) {
+		close(opening)
+		<-release
+		return &fakeMIDI{}, nil
+	}
+	go s.midiOut()
+	<-opening
+	answered := make(chan struct{})
+	go func() { s.state("test"); close(answered) }()
+	select {
+	case <-answered:
+	case <-time.After(3 * time.Second):
+		t.Error("m8_state waited for the MIDI port to open")
+	}
+	close(release)
+	s.Close()
+}

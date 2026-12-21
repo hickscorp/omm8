@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"sync"
+	"syscall"
 )
 
 // Out sends MIDI messages. Channels are 1-16.
@@ -56,11 +57,22 @@ type Raw struct {
 
 // Open opens a raw MIDI device for writing.
 func Open(path string) (*Raw, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return nil, opened(err)
 	}
 	return &Raw{f: f}, nil
+}
+
+// opened is an error of opening a raw MIDI device, said plainly. ALSA
+// sleeps in a blocking open until the port is free (the M8 has one each
+// way), so omm8 opens without blocking (Go's poller still waits in reads
+// and writes) and gets EBUSY instead.
+func opened(err error) error {
+	if errors.Is(err, syscall.EBUSY) {
+		return fmt.Errorf("another program has the M8's MIDI open (a DAW, aconnect, another omm8): close it, then try again (%w)", err)
+	}
+	return err
 }
 
 // send writes one message; the lock keeps messages from interleaving.

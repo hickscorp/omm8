@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -180,9 +181,9 @@ func (c *Clock) State(now time.Time) ClockState {
 // fails. Opening it takes the device's input: no other program can read
 // the M8's MIDI while it listens.
 func Listen(ctx context.Context, path string, c *Clock) error {
-	f, err := os.OpenFile(path, os.O_RDONLY, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // see opened
 	if err != nil {
-		return err
+		return opened(err)
 	}
 	stop := context.AfterFunc(ctx, func() { f.Close() }) // ends a blocked Read
 	defer stop()

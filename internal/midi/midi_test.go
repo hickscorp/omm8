@@ -1,9 +1,14 @@
 package midi
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The M8's card is found in the card list, and messages are checked.
@@ -53,5 +58,48 @@ func TestFindAndSend(t *testing.T) {
 	want := []byte{0xB0, 7, 100, 0x9A, 0x12, 100, 0x8F, 0x12, 0}
 	if string(b) != string(want) {
 		t.Fatalf("sent % X, want % X", b, want)
+	}
+}
+
+// Opening never waits for the device: ALSA's raw MIDI open sleeps until
+// another program lets go of the port, unless non-blocking. A FIFO with
+// no one at the other end blocks the same way.
+func TestOpenDoesNotWait(t *testing.T) {
+	t.Parallel()
+	// One each: a reader and a writer of one FIFO would meet.
+	out, in := filepath.Join(t.TempDir(), "out"), filepath.Join(t.TempDir(), "in")
+	for _, fifo := range []string{out, in} {
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Skip(err)
+		}
+	}
+	done := make(chan error, 2)
+	go func() {
+		r, err := Open(out) // no reader: fails at once
+		if err == nil {
+			r.Close()
+		}
+		done <- err
+	}()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		done <- Listen(ctx, in, &Clock{}) // no writer: opens at once
+	}()
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("an open waited for the other end")
+		}
+	}
+}
+
+// A port another program holds is said so.
+func TestBusy(t *testing.T) {
+	t.Parallel()
+	err := opened(&os.PathError{Op: "open", Path: "/dev/snd/midiC2D0", Err: syscall.EBUSY})
+	if err == nil || !strings.Contains(err.Error(), "another program has the M8's MIDI open") || !errors.Is(err, syscall.EBUSY) {
+		t.Fatalf("%v", err)
 	}
 }
