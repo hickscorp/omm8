@@ -168,8 +168,19 @@ func (e *Editor) setTempo(value string) (view.View, error) {
 	if v, err = e.adjust(readDecimal, whole, big, whole, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
 		return v, err
 	}
-	if v, err = e.Press("right"); err != nil {
-		return v, err
+	// A RIGHT can be dropped: press again while the cursor stays on the
+	// beats per minute, three times at most.
+	onFirst := func(view.View) bool {
+		here, ok := e.cursorPlace()
+		return ok && here == (place{first.Row, first.Col})
+	}
+	for range 3 {
+		if v, err = e.pressUntil("right", func(w view.View) bool { return !onFirst(w) }, e.waits().Moved); err != nil {
+			return v, err
+		}
+		if !onFirst(v) {
+			break
+		}
 	}
 	row := v.CursorRow
 	if p, ok := e.params()["TEMPO"]; !ok || row == nil || *row != p.Row || v.CursorText == nil || len(strings.TrimSpace(*v.CursorText)) != 2 {
