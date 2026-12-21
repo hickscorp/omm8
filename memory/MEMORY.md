@@ -2,3 +2,4 @@
 - [Repository audiences](repo-audiences.md): the repo is for development; users start from the README with a release binary, no checkout; all tooling in the dev container
 - [Orca runner](orca-runner.md): CI runs on Orca with rootless Podman and the host network, no Docker; its setup is in the Infrastructure project
 - [No personal paths](no-personal-paths.md): never commit host paths or account names; main is public on GitHub
+- [Feature branches](feature-branches.md): one feature branch per change, pushed to origin; the user opens PRs and merges, so give them the merge order; never commit to main
