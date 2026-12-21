@@ -277,11 +277,20 @@ type Server struct {
 	conductorAt atomic.Pointer[conductorCell]
 }
 
+// hardware opens the real M8, its MIDI and its audio. The tests replace it
+// (TestMain), so that no test reaches an M8 plugged into the machine.
+var hardware = struct {
+	m8     func(context.Context, device.Options) (*device.Conn, error)
+	midi   func(card string) (midi.Out, error)
+	audio  func(profile.Audio, func([]float32)) (audioIn, error)
+	listen func(context.Context, string, *midi.Clock) error
+}{device.Open, openMIDIDevice, openAudioDevice, listenMIDIDevice}
+
 // New returns a server; it ends with ctx.
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[ccOn][]learnedMap{}, ramps: map[ccOn]*sweepRun{}, noteOffs: map[int]heldNote{}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
+		midiMaps: map[ccOn][]learnedMap{}, ramps: map[ccOn]*sweepRun{}, noteOffs: map[int]heldNote{}, openMIDI: hardware.midi, openAudio: hardware.audio, listenMIDI: hardware.listen}
 	s.turns = turns.New(s, s.model)
 	return s
 }
@@ -305,7 +314,7 @@ func (s *Server) Conn(ctx context.Context) (*device.Conn, *observer.Observer, er
 	if open == nil {
 		openM8 := s.openM8
 		if openM8 == nil {
-			openM8 = device.Open
+			openM8 = hardware.m8
 		}
 		open = func(ctx context.Context) (*device.Conn, error) {
 			return openM8(ctx, device.Options{Port: s.opts.Port, Record: record, Unverified: s.opts.Unverified})
