@@ -195,6 +195,11 @@ type Token struct {
 	Text  string // the word as written, for messages
 }
 
+// MaxCount is the most taps one chord of a sequence may ask for: enough to
+// cross the song's 256 rows, and a bound on what a typo costs (a count of
+// millions would press for hours under the turns lock).
+const MaxCount = 256
+
 // ParseSequence reads space-separated chords: 'shift+right down*4 edit*2'.
 // 'x*N' taps the chord N times (modifiers stay down in between); a chord
 // ending in '~' keeps its modifiers down until the next chord without '~'.
@@ -210,6 +215,9 @@ func ParseSequence(s string) ([]Token, error) {
 			n, err := strconv.Atoi(count)
 			if err != nil || n < 1 {
 				return nil, fmt.Errorf("bad count in %q", word)
+			}
+			if n > MaxCount {
+				return nil, fmt.Errorf("count too large in %q: at most %d, then read the screen", word, MaxCount)
 			}
 			name, t.Count = base, n
 		}

@@ -101,3 +101,16 @@ func TestCancelledPressSendsNothing(t *testing.T) {
 		t.Fatalf("sent %v", got)
 	}
 }
+
+// A count is at most MaxCount: 'edit+right*200000000' would build gigabytes
+// of steps, 'down*100000' press for over an hour.
+func TestParseSequenceBoundsCounts(t *testing.T) {
+	if _, err := ParseSequence("down*256"); err != nil {
+		t.Errorf("down*256: %v", err)
+	}
+	for _, s := range []string{"down*257", "edit+right*200000000", "down*100000~"} {
+		if _, err := ParseSequence(s); err == nil {
+			t.Errorf("%s accepted", s)
+		}
+	}
+}
