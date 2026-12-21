@@ -448,7 +448,11 @@ func CheckTools(names []string) error {
 		}
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("no tool %s", strings.Join(unknown, ", "))
+		err := fmt.Errorf("no tool %s", strings.Join(unknown, ", "))
+		if strings.ContainsAny(strings.Join(unknown, ""), " \t") {
+			err = fmt.Errorf("%w: tool names are comma-separated, such as m8_screen,m8_press", err)
+		}
+		return err
 	}
 	return nil
 }

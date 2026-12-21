@@ -659,3 +659,10 @@ func TestGotoSongEmptyCell(t *testing.T) {
 		t.Fatalf("a chain was created: %02X", m8.Song[5][2])
 	}
 }
+
+// --tools names are comma-separated: a space says so.
+func TestCheckToolsSpaces(t *testing.T) {
+	if err := CheckTools([]string{"m8_screen m8_press"}); err == nil || !strings.Contains(err.Error(), "comma-separated") {
+		t.Errorf("%v", err)
+	}
+}
