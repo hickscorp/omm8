@@ -624,13 +624,31 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 		}
 	}
 	if v, err = e.pickCommand(command); err != nil {
-		return v, carried(err)
+		return e.emptyAgain(v, text, err, carried)
 	}
 	if _, err = e.MoveCursor(&row, col+"_value"); err != nil {
 		return v, carried(err)
 	}
 	w, err := e.adjust(cursorHex, *n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
 	return w, carried(err)
+}
+
+// emptyAgain answers a command the picker could not choose (err) in a
+// slot that showed text before omm8 pressed: an empty slot ("---") holds
+// the command EDIT inserted, the last used, which the picker went back to,
+// so it is cleared again (dev-write-10), unless the user is using the M8 or
+// the cursor moved. carried adds the warning for a slot left so.
+func (e *Editor) emptyAgain(v view.View, text string, err error, carried func(error) error) (view.View, error) {
+	w := e.View()
+	if strings.TrimSpace(text) != "---" || IsInterference(err) || e.at == nil || w.Position() != *e.at || isEmpty(cursorValue(w)) {
+		return v, carried(err)
+	}
+	if c, cerr := e.editPress("edit+option", "clearing the command EDIT inserted", nowEmpty); cerr != nil {
+		return c, carried(err)
+	} else if !isEmpty(cursorValue(c)) {
+		return c, carried(err)
+	}
+	return e.View(), annotate(err, "; the slot was emptied again")
 }
 
 // cellValues splits a value of several cells into the cells' values, as

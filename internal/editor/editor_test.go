@@ -1169,3 +1169,30 @@ func TestExactWriteKeepsTheVolumeOfAClearedNote(t *testing.T) {
 		}
 	}
 }
+
+// A command the picker lacks, in an empty slot, leaves the slot empty: EDIT
+// inserted the last command used there first (dev-write-10).
+func TestCommandNotOfferedLeavesTheSlotEmpty(t *testing.T) {
+	r := newRig(t)
+	cha := slices.IndexFunc(profile.Fallback().Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "CHA" })
+	r.m8.Do(func(m *vm8.M8) {
+		m.SetLast("fx", cha)
+		m.SetLast("fx_value", 0x80)
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	_, err := ed.setFX(0, 3, "ZZZ", "10")
+	if err == nil || !strings.Contains(err.Error(), "not offered") || !strings.Contains(err.Error(), "emptied again") {
+		t.Fatalf("ZZZ: %v", err)
+	}
+	if got := r.m8.Phrases[0][0].FX[2].Command; got != vm8.Empty {
+		t.Fatalf("fx3 holds command %d", got)
+	}
+	for _, rc := range ed.Receipts() {
+		if strings.HasPrefix(rc.Cell, "phrase") {
+			t.Errorf("receipt %+v", rc)
+		}
+	}
+}
