@@ -54,10 +54,12 @@ md: lint/node_modules/.package-lock.json
 lint/node_modules/.package-lock.json: lint/package.json lint/package-lock.json
 	npm ci --prefix lint --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error
 
-# The editor on a real M8: writes a phrase in a free song row at the end of track 1, reads it, then empties it all.
-# It skips when that cell is in use. OMM8_DEVICE=/dev/ttyACM0 picks a port.
+# The editor on a real M8: writes a phrase in a free song row at the end of track 1, reads it, then empties it all,
+# also when a step fails. It skips when that cell is in use. The song is as before, but not the M8's insert defaults
+# (the last note and volume entered, the next new chain) nor its cursors in the chain, phrase and table views.
+# OMM8_DEVICE=/dev/ttyACM0 picks a port.
 device:
-	OMM8_DEVICE=$${OMM8_DEVICE:-auto} $(GO) test -count=1 -run TestDevice -v ./internal/turns/
+	OMM8_DEVICE=$${OMM8_DEVICE:-auto} $(GO) test -count=1 -run '^TestDevice$$' -v ./internal/turns/
 
 # Rewrites testdata/recordings/*/*.golden.json from the recordings, after a deliberate change to
 # how the screen is read: check `make test`'s failures first.
