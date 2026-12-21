@@ -136,22 +136,37 @@ func (b *batches) stopAll(ctx context.Context) string {
 	if len(runs) == 0 {
 		return "no batch was running"
 	}
-	grace := time.After(stepGrace)
+	// One grace period for all of them: once it is over, the step under way
+	// in every batch still running is cancelled.
+	grace := time.NewTimer(stepGrace)
+	defer grace.Stop()
+	graceOver := false
 	var out []string
 	for _, r := range runs {
-		select {
-		case <-r.finished:
-		case <-grace:
+		if !graceOver {
+			select {
+			case <-r.finished:
+			case <-grace.C:
+				graceOver = true
+			case <-ctx.Done():
+			}
+		}
+		if graceOver {
 			r.stopSteps()
 			select {
 			case <-r.finished:
 			case <-ctx.Done():
 			}
-		case <-ctx.Done():
 		}
 		b.mu.Lock()
-		out = append(out, fmt.Sprintf("batch %d after %d of %d steps", r.id, r.done, r.steps))
+		line := fmt.Sprintf("batch %d after %d of %d steps", r.id, r.done, r.steps)
 		b.mu.Unlock()
+		select {
+		case <-r.finished:
+		default:
+			line += " (still ending: m8_state says when it has)"
+		}
+		out = append(out, line)
 	}
 	return "stopped " + strings.Join(out, ", ")
 }

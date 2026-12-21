@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_batch` with `stop: true` cancels the step under way in every background batch still running after 3 s: it cancelled only the first one's, then waited for the others until the call timed out, and answered `stopped` for batches still running.
 - A write that starts while the player is on the effect settings view puts them back there, on the same setting, as it does on the other views: it left them on the song view.
 - `m8_song_rows` no longer reports the cells its insert moves as changed by the user (`the user changed meanwhile`, `source: user` in `m8_state`).
 - `m8_song_rows` inserts empty rows: it always failed with `selecting rows FF-FF ... went wrong (... a press was dropped?)`, and left `COPIED SELECTION` on screen. To insert empty rows it copies the song's last rows, and after a copy that ends on row FF the M8 puts the cursor back in the selection's first track, which omm8 took for a dropped press.

@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -260,5 +261,26 @@ func TestBatchWait(t *testing.T) {
 	}})
 	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok\nbatch 2 still runs after 1s: 0 of 1 steps done" {
 		t.Fatalf("still running: %s", out)
+	}
+}
+
+// stop=true cancels the steps of every batch still running after the
+// grace period, not only the first one's.
+func TestBatchStopCancelsEveryStep(t *testing.T) {
+	t.Parallel()
+	var b batches
+	for range 2 {
+		r, stepCtx, _, err := b.start(context.Background(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { <-stepCtx.Done(); b.end(r, "STOPPED") }() // a step that ends only when cancelled
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepGrace+3*time.Second)
+	defer cancel()
+	start := time.Now()
+	out := b.stopAll(ctx)
+	if took := time.Since(start); took > stepGrace+time.Second || out != "stopped batch 1 after 0 of 2 steps, batch 2 after 0 of 2 steps" {
+		t.Fatalf("after %v: %s", took, out)
 	}
 }
