@@ -546,8 +546,9 @@ var firmware6 = Firmware{
 			// The EQ editors, seen on 6.6.5: the same table on each.
 			"mix eq": eqCells(), "modfx eq": eqCells(), "delay eq": eqCells(), "reverb eq": eqCells(),
 		},
-		// The mixer's first row read SPEAKER VOL on a Model:02 with 6.6.5
-		// (the manual says OUTPUT VOL).
+		// The mixer's output row, on a Model:02 with 6.6.5: OUTPUT VOL, the
+		// headphones' level, with a headset in the jack, and SPEAKER VOL, the
+		// speaker's, without; two levels, the row showing the one in use.
 		PlacedLabels: map[string][]string{"OUTPUT VOL": {"SPEAKER VOL"}},
 		// MODFX MOD TYPE stepped through these on 6.6.5 (00CHORUS to 03COMB).
 		PlacedChoices: map[string][]string{"MODFX MOD TYPE": {"CHORUS", "PHASER", "FLANGER", "COMB"}},

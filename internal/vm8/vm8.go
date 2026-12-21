@@ -147,8 +147,12 @@ type M8 struct {
 	picking bool // the effect picker is open (EDIT held on a command)
 	pickAt  int  // the command under its cursor
 
-	// Mixer holds the mixer's levels by name (mixer.go).
-	Mixer      map[string]int
+	// Mixer holds the mixer's levels by name (mixer.go): OUTPUT VOL the
+	// headphones', SPEAKER VOL the speaker's.
+	Mixer map[string]int
+	// Headset: a headset is in the headphone jack, so the mixer's output
+	// row shows OUTPUT VOL, not SPEAKER VOL.
+	Headset    bool
 	mixerAt    string // the mixer cell under the cursor
 	mixerFresh bool   // the mixer just opened: it ignores the first move
 
@@ -638,7 +642,7 @@ func (m *M8) at() (*int, string) {
 		if _, ok := m.Mixer[m.mixerAt]; !ok {
 			return nil, "mixer" // EQ, the second input
 		}
-		v := m.Mixer[m.mixerAt]
+		v := m.Mixer[m.mixerLevel(m.mixerAt)]
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
@@ -877,7 +881,7 @@ func (m *M8) adjust(dir wire.Buttons) {
 	}
 	m.last[col] = *p
 	if col == "mixer" {
-		m.Mixer[m.mixerAt] = *p
+		m.Mixer[m.mixerLevel(m.mixerAt)] = *p
 	}
 }
 

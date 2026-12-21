@@ -18,7 +18,7 @@ func TestSetMixer(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 	r.m8.Do(func(m *vm8.M8) {
-		for name, v := range map[string]int{"TRACK 3": 0xA0, "OTT": 0x40, "INPUT RE": 0x21, "MIX": 0xC0, "OUTPUT VOL": 0xE8, "TRACK 1": 0xE0} {
+		for name, v := range map[string]int{"TRACK 3": 0xA0, "OTT": 0x40, "INPUT RE": 0x21, "MIX": 0xC0, "SPEAKER VOL": 0xE8, "TRACK 1": 0xE0} {
 			if m.Mixer[name] != v {
 				t.Errorf("%s = %02X, want %02X", name, m.Mixer[name], v)
 			}
@@ -43,8 +43,8 @@ func TestSetMixer(t *testing.T) {
 	if err != nil || params["DJF"] != "80" || params["TRACK 3"] != "A0" || len(params) != 24 {
 		t.Fatalf("read %v %v", params, err)
 	}
-	// The output level is answered as the screen labels it (SPEAKER VOL on
-	// 6.6.5), and set by either name.
+	// The output level is answered as the screen labels it (SPEAKER VOL
+	// without a headset, on 6.6.5), and set by either name.
 	if _, ok := params["OUTPUT VOL"]; ok || params["SPEAKER VOL"] != "E8" || got["mixer SPEAKER VOL"] != "F0>E8" {
 		t.Fatalf("output level: read %v, receipts %v", params, got)
 	}
@@ -53,8 +53,8 @@ func TestSetMixer(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 	r.m8.Do(func(m *vm8.M8) {
-		if m.Mixer["OUTPUT VOL"] != 0xE0 {
-			t.Errorf("OUTPUT VOL = %02X, want E0", m.Mixer["OUTPUT VOL"])
+		if m.Mixer["SPEAKER VOL"] != 0xE0 {
+			t.Errorf("SPEAKER VOL = %02X, want E0", m.Mixer["SPEAKER VOL"])
 		}
 	})
 	if e, ok := r.model.Get(model.MixerKey("SPEAKER VOL")); !ok || e.Value != "E0" {
@@ -87,4 +87,28 @@ func TestSetMixerDroppedPresses(t *testing.T) {
 			t.Errorf("OTT %02X, TRACK 6 %02X, USB DE %02X", m.Mixer["OTT"], m.Mixer["TRACK 6"], m.Mixer["USB DE"])
 		}
 	})
+}
+
+// With a headset in the jack, the output row shows OUTPUT VOL, the
+// headphones' level, apart from the speaker's (6.6.5): either name sets
+// the level shown, and the speaker's is left alone.
+func TestSetMixerHeadset(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Headset, m.Mixer["SPEAKER VOL"] = true, 0xE0 })
+	ed := r.editor()
+	if _, err := ed.SetMixer(map[string]string{"SPEAKER VOL": "D0"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Mixer["OUTPUT VOL"] != 0xD0 || m.Mixer["SPEAKER VOL"] != 0xE0 {
+			t.Errorf("OUTPUT VOL %02X, want D0; SPEAKER VOL %02X, want E0", m.Mixer["OUTPUT VOL"], m.Mixer["SPEAKER VOL"])
+		}
+	})
+	if rs := ed.Receipts(); len(rs) != 1 || rs[0].Cell != "mixer OUTPUT VOL" || rs[0].Before != "F0" || rs[0].After != "D0" {
+		t.Fatalf("receipts %+v", rs)
+	}
+	params, err := ed.ReadMixer()
+	if _, ok := params["SPEAKER VOL"]; err != nil || ok || params["OUTPUT VOL"] != "D0" {
+		t.Fatalf("read %v %v", params, err)
+	}
 }

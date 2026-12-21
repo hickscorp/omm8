@@ -56,15 +56,26 @@ func init() {
 // trackCell names track t's volume.
 func trackCell(t int) string { return fmt.Sprintf("TRACK %d", t) }
 
-// newMixer is a new project's mixer.
+// newMixer is a new project's mixer. OUTPUT VOL is the headphone jack's
+// level, SPEAKER VOL the speaker's: two levels, on one row (mixerLevel).
 func newMixer() map[string]int {
-	levels := map[string]int{"OUTPUT VOL": 0xF0, "MX": 0xE0, "DE": 0xE0, "RE": 0xE0, "INPUT": 0, "USB": 0,
+	levels := map[string]int{"OUTPUT VOL": 0xF0, "SPEAKER VOL": 0xF0, "MX": 0xE0, "DE": 0xE0, "RE": 0xE0, "INPUT": 0, "USB": 0,
 		"INPUT MX": 0, "INPUT DE": 0, "INPUT RE": 0, "USB MX": 0, "USB DE": 0, "USB RE": 0,
 		"MIX": 0xF0, "LIM": 0, "DJF": 0x80, "OTT": 0}
 	for t := 1; t <= 8; t++ {
 		levels[trackCell(t)] = 0xE0
 	}
 	return levels
+}
+
+// mixerLevel is the level a mixer cell shows: the output row shows the
+// headphone level, labelled OUTPUT VOL, with a headset in the jack, and
+// the speaker's, labelled SPEAKER VOL, without (6.6.5).
+func (m *M8) mixerLevel(name string) string {
+	if name == "OUTPUT VOL" && !m.Headset {
+		return "SPEAKER VOL"
+	}
+	return name
 }
 
 // openMixer is shift+down from the song view. The cursor is where it was
@@ -101,7 +112,7 @@ func (m *M8) drawMixer(put putFunc) (curRow, curCol, curW int) {
 		r, c int
 		s    string
 	}{
-		{5, 1, "SPEAKER VOL"}, {16, 28, "EQ"}, {17, 16, "--"},
+		{5, 1, m.mixerLevel("OUTPUT VOL")}, {16, 28, "EQ"}, {17, 16, "--"},
 		{18, 1, "MX DE RE"}, {18, 13, "INPUT USB"},
 		{19, 10, "MX"}, {20, 10, "DE"}, {21, 10, "RE"},
 		{17, 24, "MIX"}, {18, 24, "LIM"}, {19, 24, "DJF"}, {20, 24, "OTT"},
@@ -109,7 +120,7 @@ func (m *M8) drawMixer(put putFunc) (curRow, curCol, curW int) {
 		put(l.r, l.c, l.s, white, black)
 	}
 	for _, c := range m.lay.Placed["mixer"] {
-		put(c.Row, c.Col, fmt.Sprintf("%02X", m.Mixer[c.Name]), white, black)
+		put(c.Row, c.Col, fmt.Sprintf("%02X", m.Mixer[m.mixerLevel(c.Name)]), white, black)
 		if c.Name == m.mixerAt {
 			curRow, curCol, curW = c.Row, c.Col, c.Width
 		}
