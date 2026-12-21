@@ -125,7 +125,11 @@ Sharing the M8 (one cursor)
   m8_midi_cc to set or sweep the parameter; m8_midi_note plays a track's
   instrument.
 - m8_midi_cue starts a song row in live mode. Outside live mode it first
-  enters it: a turn, which leaves the cursor in the song view.
+  enters it: a turn, which leaves the cursor in the song view. The cue
+  waits for the quantize point (LIVE QUANTIZE, by default the end of the
+  playing chain), and m8_state song_cued_rows shows it until then; the
+  tracks then go down from the cued row, so a cue to the top replays the
+  rows above the new ones first.
 
 Several calls at once
 - m8_batch runs a list of tool calls in one call, with no wait between

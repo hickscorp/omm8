@@ -71,8 +71,9 @@ short throws for when the timing is loose anyway (a break, a tail).
   pad, 8 bars").
 - `m8_state` between moves: what the user changed, whether it still plays.
   If they change a parameter you move, leave that one alone.
-- After a cue, check that it landed (`m8_state`): if playback stopped,
-  `m8_play` that row and say so.
+- After a cue, check that it landed (`m8_state`): `song_cued_rows` shows
+  it until the quantize point, `song_play_rows` after. If playback
+  stopped, `m8_play` that row and say so.
 - "Stop" means `m8_batch` with `stop: true`, then every mapped parameter
   back to its noted value.
 
