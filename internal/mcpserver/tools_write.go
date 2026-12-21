@@ -774,11 +774,12 @@ transpose, a volume and up to 3 effects. Idempotent, but for table
 "auto"; exact=true empties the rows not given.
 - A table runs alongside every note of its instrument, one row per tic
   ticks (TBL.TIC, hex: 01 is fastest, 06 one 16th note at the default
-  groove), and loops at its end. THO00 on a row loops back early (HOP
-  only jumps its own column).
+  groove), and loops at its end. THO00 on the row after the last loops
+  back early: a row with THO or HOP takes no time (HOP only jumps its own
+  column; the transpose and volume follow FX1).
 - Tables 80-FF belong to no instrument: TBX in a phrase or table runs one
-  beside the track's notes. They have no TBL.TIC: a TIC command in the
-  table sets its speed.
+  beside the track's notes. They have no TBL.TIC: a TIC in each FX column
+  sets that column's speed.
 - table "auto" picks an empty table of 80-FF that no TBX or TBL omm8 has
   seen plays, and answers its number: then put TBX with it in a phrase.
   It picks a new table at each call: to write it again (a retry after a

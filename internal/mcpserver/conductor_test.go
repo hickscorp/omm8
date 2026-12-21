@@ -25,7 +25,7 @@ func TestConductor(t *testing.T) {
 		map[string]any{"bar": 17, "fade": map[string]any{"from": "E0", "to": "00", "bars": 3}},
 	}})
 	for _, want := range []string{
-		`"bar 1 (0:00): GRV1F"`, `"bar 5 (0:08): TBX81"`, `"bar 17 (0:32): VMVE0"`, `"bar 20 (0:38): VMV00 HOP00"`,
+		`"bar 1 (0:00): GRV1F"`, `"bar 5 (0:08): TBX81"`, `"bar 17 (0:32): VMVE0"`, `"bar 20 (0:38): VMV00"`, `"bar 21 (0:40): HOP00 (takes no time: the timeline ends after bar 20)"`,
 		`"phrases": 2`, "VMV and TSP change the whole song", "no stop: after bar 20",
 	} {
 		if !strings.Contains(out, want) {
@@ -38,11 +38,11 @@ func TestConductor(t *testing.T) {
 	m8.Do(func(m *vm8.M8) {
 		chain = m.Song[0][7]
 		p := m.Chains[chain][1].Phrase
-		hop = m.Phrases[p][3].FX[1]
+		hop = m.Phrases[p][4].FX[0]
 		copy(groove[:], m.Grooves[0x1F][:])
 	})
 	if chain < 0 || hop.Command < 0 || hop.Value != 0 || groove[0] != 96 || groove[1] != -1 && groove[1] != 0 {
-		t.Errorf("chain %d, second phrase step 3 fx2 %+v, groove 1F %v", chain, hop, groove)
+		t.Errorf("chain %d, second phrase step 4 fx1 %+v, groove 1F %v", chain, hop, groove)
 	}
 }
 

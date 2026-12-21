@@ -13,13 +13,15 @@ import (
 
 	"omm8/internal/device"
 	"omm8/internal/editor"
+	"omm8/internal/explain"
 	"omm8/internal/model"
 	"omm8/internal/observer"
+	"omm8/internal/recipe"
 	"omm8/internal/view"
 )
 
-// TestDevice writes a phrase and a table above 7F on a real M8, and
-// empties them again. It runs only with OMM8_DEVICE set (a port, or
+// TestDevice writes a phrase and a table above 7F (the gate recipe) on a
+// real M8, and empties them again. It runs only with OMM8_DEVICE set (a port, or
 // "auto"). It works in a song cell no track reaches (an empty cell between
 // empty cells at the end of track 1), and in table FF only when it is
 // empty, so it can run on any song. OMM8_RECORD names a recording to write
@@ -289,15 +291,47 @@ func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step stri
 		return
 	}
 	undo = append(undo, func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetTable(aux, nil, true)) })
+	// The gate recipe, as m8_table_recipe writes it: its rows read back, and
+	// what they do, explained from the screen, is a gate (rows 0-1, the
+	// THO row taking no time, every column at the recipe's TIC).
+	gate, err := recipe.BuiltIn()["gate"].Expand(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]string{}
 	do("write table FF", func(ed *editor.Editor) (any, error) {
-		return nil, nil2(ed.SetTable(aux, map[int]editor.TableRow{
-			1:   {FX: []*editor.FX{{Command: "HOP", Value: "00"}}},
-			0xF: {FX: []*editor.FX{{Command: "TIC", Value: "60"}}},
-		}, false))
+		rows := map[int]editor.TableRow{}
+		for _, r := range gate {
+			n, _ := strconv.ParseUint(r.Row, 16, 8)
+			row := editor.TableRow{Transpose: r.Transpose, Volume: r.Volume}
+			want[r.Row] = map[string]string{}
+			for i, f := range []*string{r.FX1, r.FX2, r.FX3} {
+				row.FX = append(row.FX, nil)
+				if f != nil {
+					row.FX[i] = &editor.FX{Command: (*f)[:3], Value: (*f)[3:]}
+					want[r.Row][fmt.Sprintf("fx%d", i+1)] = *f
+				}
+			}
+			if r.Volume != nil {
+				want[r.Row]["volume"] = *r.Volume
+			}
+			rows[int(n)] = row
+		}
+		return nil, nil2(ed.SetTable(aux, rows, true))
 	})
 	got = do("read table FF", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("table", aux) })
-	if rows := got.Value.(editor.Grid).Rows; rows["1"]["fx1"] != "HOP00" || rows["F"]["fx1"] != "TIC60" {
-		t.Errorf("table %02X reads %v", aux, rows)
+	rows = got.Value.(editor.Grid).Rows
+	for r, cells := range want {
+		for k, v := range cells {
+			if rows[r][k] != v {
+				t.Errorf("table %02X row %s %s reads %q, want %q: %v", aux, r, k, rows[r][k], v, rows)
+			}
+		}
+	}
+	does := explain.TableIn{Rows: explain.TableRows(rows)}.Explain(explain.Rules{TicksPerBeat: 24})
+	if loop := strings.Join(does.Loop, "; "); !strings.Contains(loop, "play rows 0-1 again and again: 2 rows") ||
+		strings.Contains(loop, "takes no time") || strings.Contains(does.Speed, "no TIC in the column") {
+		t.Errorf("table %02X, the gate, does %+v", aux, does)
 	}
 	do("empty table FF", func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetTable(aux, nil, true)) })
 	undo = undo[:0]

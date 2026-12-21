@@ -574,7 +574,7 @@ func TestSetTableExplains(t *testing.T) {
 	for _, want := range []string{
 		`"table": "80"`,
 		"TIC60 on row F: a row every 96 ticks (4 beats, 2.00 s at 120 BPM)",
-		"FX1, FX2, FX3 play rows 0-1 again and again: 2 rows",
+		"FX1, FX2, FX3 play row 0 again and again: 1 row",
 		"row F is never played (a TIC there still sets the speed)",
 		"row 0: PVB00 RNL25 plays CHA80 = about 50% of the time",
 	} {

@@ -38,7 +38,10 @@ recipes, their settings (type, default) and their rows.
   and what the table does.
 - Recipes come from omm8, then the user's and the project's settings files
   ("recipes" in ~/.config/omm8/config.json and .omm8/config.json).
-- Put TBX with the table's number in a phrase to play a table of 80-FF.`,
+- Put TBX with the table's number in a phrase to play a table of 80-FF.
+- A recipe of your own: a TIC in every FX column (each column runs at
+  its own; the transpose and volume follow FX1's), and a HOP or THO on a
+  row of its own, after the last: that row takes no time.`,
 		func(ctx context.Context, in recipeIn) (*mcp.CallToolResult, error) {
 			all := s.recipes()
 			names := slices.Sorted(maps.Keys(all))

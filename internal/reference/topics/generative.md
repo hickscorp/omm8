@@ -4,11 +4,11 @@ Songs that come out different every time they play: few notes, and tables that r
 
 ## 1. The building blocks
 
-- **Randomize a command: `RNL` beside it, or `RND` after it.** `RNL XY` randomizes the command to its LEFT, `RND XY` the previous one; X and Y are how far each digit may move, 0 none to F full. `PAN00 RNLFF` pans anywhere; `PVB00 RNL25` gives a vibrato of speed 0-2 and depth 0-5 (gentle). In the first FX column, `RNL` randomizes the note and instrument (phrase) or the note and velocity (table).
+- **Randomize a command: `RNL` beside it, or `RND` after it.** `RNL XY` randomizes the command to its LEFT, `RND XY` the previous one in its own column (the nearest above it), never one beside it; X and Y are how far each digit may move, 0 none to F full. `PAN00 RNLFF` pans anywhere; `PVB00 RNL25` gives a vibrato of speed 0-2 and depth 0-5 (gentle). In the first FX column, `RNL` randomizes the note and instrument (phrase) or the note and velocity (table).
 - **Sometimes: `CHA`.** In a table, `CHA XX` is the chance (00-FF) of everything to its left on the row: `CHA80` about half the time, `CHAC0` about three times in four. In a phrase, `CHA XY` has a chance for the left (X) and the right (Y), 0 never to F always.
-- **Loop a table: `HOP`.** In a table, `HOP XY` jumps to row Y, X times (`HOP00` on row 1 loops rows 0 and 1 for ever). `THO 0X` hops every column at once.
+- **Loop a table: `HOP`.** In a table, `HOP XY` jumps to row Y, X times (`HOP00` on row 1 loops row 0 for ever: a row with a `HOP` or `THO` takes no time, seen on the M8). `THO 0X` hops the columns on its row at once: every column, while they keep in step.
 - **Run a table beside the voice: `TBX`.** `TBX80` in a phrase starts table 80 on that track alongside the instrument's own table; `TBX00` stops it. Tables 80-FF belong to no instrument, so they are free for this (`m8_set_table` with `table`, or `table: "auto"` to pick a free one). Each track that starts it runs its own copy, and rolls its own dice. It runs, and moves on row by row, on a track that plays no note too (seen on the M8, 6.6.5).
-- **Set a table's speed: `TIC`.** Tables 80-FF have no `TABLE TIC`. A `TIC` on the phrase row of the `TBX` sets it (manual), and so does a `TIC` anywhere in the table, even on a row the loop never reaches: `GEN_FLUTEALCHEMY` puts `TIC60` in each column of row F (60 hex = 96 ticks a row, one bar at the default groove), and on the M8 such a `TIC` on row F set the speed of a loop on rows 0-2. Without any `TIC`, the same loop moved on within a second.
+- **Set a table's speed: `TIC`.** Tables 80-FF have no `TABLE TIC`. A `TIC` on the phrase row of the `TBX` sets it (manual), and so does a `TIC` anywhere in the table, even on a row the loop never reaches: `GEN_FLUTEALCHEMY` puts `TIC60` in each column of row F (60 hex = 96 ticks a row, one bar at the default groove), and on the M8 such a `TIC` on row F set the speed of a loop on rows 0-2. Without any `TIC`, the same loop moved on within a second. Put a `TIC` in every FX column: each column runs at the speed of its own, the transpose and volume at FX1's, and a column without one doesn't follow the others (seen on the M8: with `TIC` in FX1 only, FX2 and FX3 ran about 8 times faster).
 
 ## 2. Patterns
 
@@ -70,6 +70,6 @@ A track with no notes shapes the form over minutes:
 
 - Global commands (`TSP`, `VMV`, `TPO`, `DJC`) in a table or phrase act on the whole song, the player's tracks included.
 - A table restarts with each note of its instrument; an aux table (`TBX`) runs until `TBX00` or another `TBX`.
-- `RND` randomizes the command BEFORE it, `RNL` the one to its LEFT: put them right after what they change.
+- `RND` randomizes the command BEFORE it in its column (above it, not beside it: seen on the M8), `RNL` the one to its LEFT: put them right after what they change.
 - Randomness that should repeat each loop: `SED XX` seeds it (see effects).
 - Check what a random range covers: `RNL06` moves only the low digit by up to 6, `RNLF0` only the high one.

@@ -42,7 +42,7 @@
     ]
   },
   "gate": {
-    "description": "A volume gate that cuts by chance: one row at the on volume, one at the off volume, which CHA plays only some of the time (m8_docs tables). Table volumes multiply the phrase's.",
+    "description": "A volume gate that cuts by chance: one row at the on volume, one at the off volume, which CHA plays only some of the time, then THO00 back to the top: a THO row takes no time, so it sits on a row of its own (m8_docs tables). Table volumes multiply the phrase's.",
     "settings": {
       "on": { "type": "volume", "default": "7F", "help": "the open volume" },
       "off": { "type": "volume", "default": "00", "help": "the closed volume" },
@@ -51,12 +51,13 @@
     },
     "rows": [
       { "row": "0", "volume": "{on}" },
-      { "row": "1", "volume": "{off}", "fx1": "CHA{chance}", "fx2": "THO00" },
-      { "row": "F", "fx1": "TIC{ticks}" }
+      { "row": "1", "volume": "{off}", "fx1": "CHA{chance}" },
+      { "row": "2", "fx2": "THO00" },
+      { "row": "F", "fx1": "TIC{ticks}", "fx2": "TIC{ticks}", "fx3": "TIC{ticks}" }
     ]
   },
   "octave": {
-    "description": "A probabilistic octave: one row at the note, the next up by an interval, by chance (m8_docs tables). At ticks 0 the table moves a row each time the instrument is triggered, so every other note may jump.",
+    "description": "A probabilistic octave: one row at the note, the next up by an interval, by chance, then THO00 back to the top on a row of its own, which takes no time (m8_docs tables). At ticks 0 the table moves a row each time the instrument is triggered, so every other note may jump.",
     "settings": {
       "interval": { "type": "semitones", "default": "12", "help": "the jump" },
       "chance": { "type": "percent", "default": "50", "help": "the chance of the jump" },
@@ -64,8 +65,9 @@
     },
     "rows": [
       { "row": "0", "transpose": "00" },
-      { "row": "1", "transpose": "{interval}", "fx1": "CHA{chance}", "fx2": "THO00" },
-      { "row": "F", "fx1": "TIC{ticks}" }
+      { "row": "1", "transpose": "{interval}", "fx1": "CHA{chance}" },
+      { "row": "2", "fx2": "THO00" },
+      { "row": "F", "fx1": "TIC{ticks}", "fx2": "TIC{ticks}", "fx3": "TIC{ticks}" }
     ]
   }
 }

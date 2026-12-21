@@ -154,8 +154,14 @@ func (in SongIn) Map(rules Rules) SongMap {
 				switch {
 				case f.val == "FF":
 					out.Loops = append(out.Loops, at+": HOPFF stops the track")
+				case ok && f.step == 0:
+					out.Loops = append(out.Loops, fmt.Sprintf("%s: %s ends the phrase at once, taking no time (seen on the M8); "+
+						"the next one starts at step %X", at, f, v&0xF))
 				case ok:
-					out.Loops = append(out.Loops, fmt.Sprintf("%s: %s ends the phrase after this step; the next one starts at step %X", at, f, v&0xF))
+					// A HOP step takes no time: the phrase ends with the step
+					// before it (seen on the M8, 6.6.5).
+					out.Loops = append(out.Loops, fmt.Sprintf("%s: %s ends the phrase after step %X, taking no time itself (seen on the M8); "+
+						"the next one starts at step %X", at, f, f.step-1, v&0xF))
 				}
 			case "SNG":
 				if ok && v < 0x80 {

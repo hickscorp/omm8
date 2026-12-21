@@ -2,8 +2,11 @@ package recipe
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+
+	"omm8/internal/explain"
 )
 
 // rows is rows as "0 fx1=PVB00 fx2=RNL25" lines, for comparing.
@@ -50,7 +53,7 @@ func TestBuiltIn(t *testing.T) {
 		t.Errorf("drift without fx: %v", err)
 	}
 	got, _ = b["octave"].Expand(map[string]string{"interval": "-12"})
-	if !strings.Contains(rows(got), "1 transpose=F4 fx1=CHA80 fx2=THO00") {
+	if !strings.Contains(rows(got), "1 transpose=F4 fx1=CHA80\n2 fx2=THO00\nF fx1=TIC00 fx2=TIC00 fx3=TIC00") {
 		t.Errorf("octave down:\n%s", rows(got))
 	}
 }
@@ -84,6 +87,47 @@ func TestRefused(t *testing.T) {
 	} {
 		if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", doc, err, want)
+		}
+	}
+}
+
+// Every built-in recipe does what it says on the M8: no row's volume,
+// transpose or command is lost on a HOP or THO row, which takes no time,
+// and every column runs at the recipe's ticks, as a column without a TIC
+// doesn't follow another's (seen on the M8, 6.6.5: the gate and octave,
+// with THO00 on their second row and TIC in FX1 only, did nothing).
+func TestBuiltInsPlay(t *testing.T) {
+	rules := explain.Rules{TicksPerBeat: 24}
+	for name, r := range BuiltIn() {
+		given := map[string]string{}
+		if name == "drift" {
+			given["fx"] = "LF302"
+		}
+		got, err := r.Expand(given)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		table := make([]map[string]string, 16)
+		for i := range table {
+			table[i] = map[string]string{}
+		}
+		for _, row := range got {
+			n, _ := strconv.ParseUint(row.Row, 16, 8)
+			cells := table[n]
+			for k, v := range map[string]*string{"transpose": row.Transpose, "volume": row.Volume, "fx1": row.FX1, "fx2": row.FX2, "fx3": row.FX3} {
+				switch {
+				case v == nil:
+				case strings.HasPrefix(k, "fx"):
+					cells[k], cells[k+"_value"] = (*v)[:3], (*v)[3:]
+				default:
+					cells[k] = *v
+				}
+			}
+		}
+		does := explain.TableIn{Rows: table, Tempo: 120}.Explain(rules)
+		b, _ := json.MarshalIndent(does, "", " ")
+		if s := string(b); strings.Contains(s, "takes no time") || strings.Contains(does.Speed, "no TIC in the column") {
+			t.Errorf("%s:\n%s\n%s", name, rows(got), s)
 		}
 	}
 }
