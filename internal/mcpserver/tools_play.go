@@ -44,6 +44,9 @@ func (s *Server) addPlayTools(ts toolset) {
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row := must(hexArg(or(in.SongRow, "00"), "song_row"))
+				// Live mode as before Play: the song view's live title can be
+				// gone while Play reads the song.
+				live := s.model.UI().Live
 				_, err := ed.Play(row)
 				if editor.IsInterference(err) {
 					return nil, err
@@ -55,7 +58,7 @@ func (s *Server) addPlayTools(ts toolset) {
 				if _, ok := songflow.Chain(s.model, row, 1); !ok {
 					ed.Observe()
 				}
-				warnings := playWarnings(s.model, s.profile().Firmware.Layout.Song.Tracks, row)
+				warnings := playWarnings(s.model, s.profile().Firmware.Layout.Song.Tracks, row, live != nil && *live)
 				if _, ok := songflow.Chain(s.model, row, 1); !ok {
 					warnings = append(warnings, fmt.Sprintf("song row %02X not read: how the tracks loop was not checked (m8_read the song)", row))
 				}

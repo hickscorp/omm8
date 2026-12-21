@@ -78,3 +78,21 @@ func TestKeyjazzSaysWhatShowed(t *testing.T) {
 		t.Fatalf("state: %s", out)
 	}
 }
+
+// m8_play in live mode says "unless cued" in its warnings, though Play
+// leaves live mode to read the song.
+func TestPlayWarnsUnlessCuedInLiveMode(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Live = true
+		m.Song[0][0], m.Song[2][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 0, 48
+	})
+	eventually(t, "m8_state says live", func() bool {
+		return strings.Contains(call(t, cs, "m8_state", nil), `"live": true`)
+	})
+	out := call(t, cs, "m8_play", map[string]any{})
+	if !strings.Contains(out, "track 1: loops at empty row 01 back to row 00") || !strings.Contains(out, "unless cued") {
+		t.Fatalf("play: %s", out)
+	}
+}
