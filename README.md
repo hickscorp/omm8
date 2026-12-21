@@ -11,9 +11,9 @@ flowchart LR
   player[The person playing it] <-->|buttons, headphones| m8
 ```
 
-[![omm8 composing on its own: Claude Code with the m8-autopilot skill on the left, omm8's web UI on the right](md/images/demo.gif)](https://github.com/hickscorp/omm8/releases/download/v0.4.0/omm8-demo.mp4)
+[![omm8 composing on its own: Claude Code with the m8-autopilot skill on the left, omm8's web UI on the right](md/images/demo.gif)](https://youtu.be/k1wLpJtAvwM)
 
-An agent composing a song on the M8 on its own, sped up. The [full video](https://github.com/hickscorp/omm8/releases/download/v0.4.0/omm8-demo.mp4) has the M8's sound.
+An agent composing a song on the M8 on its own, sped up. The [full video](https://youtu.be/k1wLpJtAvwM) has the M8's sound, and the finished song at real speed.
 
 Tested on an M8 Model:02 with the large font, firmware 6.6.5.
 
