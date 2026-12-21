@@ -169,6 +169,7 @@ func (s *Server) state(reader string) string {
 		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
 		"batches":           s.bat.report(now),
+		"unplayed":          s.model.Unplayed(),
 	}
 	if u := s.uiStatus.Load(); u != nil { // only with --ui
 		state["ui"] = *u

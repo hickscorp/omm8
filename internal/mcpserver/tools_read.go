@@ -66,6 +66,10 @@ acting, and often while the user plays.
 - known: the numbers omm8 has seen, by kind. midi_maps: the CCs omm8 mapped.
 - batches: m8_batch's background batches, running or recently ended (one
   that failed, with why).
+- unplayed: chains omm8 put in the song that their track hasn't played
+  since: "row 04 track 2: not played; played 00-01 x3 since" (rows seen
+  in the song view), or "not observed" (no song view since). Gone once
+  played or overwritten.
 - ui: the web UI's address (serve --ui), or why it isn't served.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {

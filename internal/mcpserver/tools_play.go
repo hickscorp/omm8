@@ -30,9 +30,12 @@ func (s *Server) addPlayTools(ts toolset) {
   in time, cue the row with m8_midi_cue in live mode (it starts at the
   next quantize point).
 - Each track plays down from that row and loops at its first empty cell.
-  The answer's warnings name the tracks that will loop before their
-  chains, or play other rows than you may expect (from the song rows
-  omm8 has seen).`,
+- warnings: tracks that loop before their chains, or play other rows
+  than the start row, from the song rows omm8 has seen: "track 2: loops
+  at empty row 02 back to row 00, chains from row 04 not played (song
+  rows); flow FX: none". Then what can change it: flow FX: the SNG and
+  HOPFF found in the loop's phrases, or "flow FX not checked: phrases
+  1A 1B unseen"; "unless cued" in live mode.`,
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row := must(hexArg(or(in.SongRow, "00"), "song_row"))

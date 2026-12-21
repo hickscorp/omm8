@@ -98,25 +98,36 @@ type Editor struct {
 	at          *view.Position // where the editor last put the cursor
 	lastEditTap time.Time      // last lone EDIT
 	lastEditAny time.Time      // last chord with EDIT
+	started     time.Time      // when the action began
 }
 
 // New returns an editor for one action. model and obs may be nil.
 func New(ctx context.Context, conn *device.Conn, m *model.Model, obs *observer.Observer) *Editor {
-	return &Editor{ctx: ctx, conn: conn, model: m, obs: obs, prof: conn.Profile(), receiptIdx: map[model.Key]int{}}
+	return &Editor{ctx: ctx, conn: conn, model: m, obs: obs, prof: conn.Profile(), receiptIdx: map[model.Key]int{}, started: time.Now()}
 }
 
 // layout is the firmware's screen layout (coordinates, columns, prompts).
 func (e *Editor) layout() *profile.Layout { return &e.prof.Firmware.Layout }
 
-// Receipts lists the cells whose value changed, or that have notes.
+// Receipts lists the cells whose value changed, or that have notes, with
+// the notes on how the song cells changed will play (silentNote,
+// flowNotes). It tells the model the chains put in the song
+// (recordChains): call it once, when the action ends.
 func (e *Editor) Receipts() []Receipt {
+	flow := e.flowNotes()
 	var out []Receipt
-	for _, r := range e.receipts {
+	for i, r := range e.receipts {
 		r := e.silentNote(r)
+		if n := flow[i]; len(n) > 0 {
+			c := *r
+			c.Notes = append(slices.Clone(r.Notes), n...)
+			r = &c
+		}
 		if r.Before != r.After || len(r.Notes) > 0 {
 			out = append(out, *r)
 		}
 	}
+	e.recordChains()
 	return out
 }
 

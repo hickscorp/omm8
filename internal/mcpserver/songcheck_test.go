@@ -50,21 +50,21 @@ func TestPlayWarnings(t *testing.T) {
 		want  []string
 	}{
 		{0, []string{
-			"track 1 loops at the empty row 02, back to row 00: its chains from row 04 are not reached",
-			"track 4 has no chain on row 00 or above, so it doesn't play: its chains from row 03 are not reached",
+			"track 1: loops at empty row 02 back to row 00, chains from row 04 not played (song rows); flow FX not checked: chains 00 01 unseen",
+			"track 4: no chain on row 00 or above, silent; chains from row 03 not played (song rows)",
 		}},
 		{1, []string{
-			"track 1 loops at the empty row 02, back to row 00: its chains from row 04 are not reached",
-			"track 4 has no chain on row 01 or above, so it doesn't play: its chains from row 03 are not reached",
+			"track 1: loops at empty row 02 back to row 00, chains from row 04 not played (song rows); flow FX not checked: chains 00 01 unseen",
+			"track 4: no chain on row 01 or above, silent; chains from row 03 not played (song rows)",
 		}},
 		{8, []string{
-			"track 1 is empty on row 08: it plays rows 04 above instead, over and over",
-			"track 2 is empty on row 08: it plays rows 00-02 above instead, over and over",
-			"track 4 is empty on row 08: it plays rows 03 above instead, over and over",
+			"track 1: empty on row 08, plays rows 04 instead (song rows); flow FX not checked: chains 02 unseen",
+			"track 2: empty on row 08, plays rows 00-02 instead (song rows); flow FX not checked: chains 03 unseen",
+			"track 4: empty on row 08, plays rows 03 instead (song rows); flow FX not checked: chains 04 unseen",
 		}},
 		{4, []string{
-			"track 2 is empty on row 04: it plays rows 00-02 above instead, over and over",
-			"track 4 is empty on row 04: it plays rows 03 above instead, over and over",
+			"track 2: empty on row 04, plays rows 00-02 instead (song rows); flow FX not checked: chains 03 unseen",
+			"track 4: empty on row 04, plays rows 03 instead (song rows); flow FX not checked: chains 04 unseen",
 		}},
 	} {
 		if got := playWarnings(m, 8, c.start); !slices.Equal(got, c.want) {
@@ -77,20 +77,60 @@ func TestPlayWarnings(t *testing.T) {
 	}
 }
 
-// m8_play answers with the warnings of the song it starts.
+// m8_play answers with the warnings of the song it starts, naming the
+// flow effects in the loop's phrases omm8 has seen.
 func TestPlayAnswersWarnings(t *testing.T) {
 	t.Parallel()
 	cs, m8, _ := client(t)
+	sng := slices.IndexFunc(profile.Fallback().Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "SNG" })
 	m8.Do(func(m *vm8.M8) {
 		m.Song[0][0], m.Song[1][0], m.Song[4][0] = 1, 1, 2 // a gap at 02-03
 		m.Song[0][1] = 3
 		m.Chains[1][0].Phrase, m.Chains[2][0].Phrase, m.Chains[3][0].Phrase = 1, 2, 3
+		m.Phrases[1][7].FX[1] = vm8.FX{Command: sng, Value: 4}
 	})
+	call(t, cs, "m8_read", map[string]any{"what": "chain", "number": "01"})
+	call(t, cs, "m8_read", map[string]any{"what": "phrase", "number": "01"})
 	out := call(t, cs, "m8_play", nil)
-	if want := "track 1 loops at the empty row 02, back to row 00: its chains from row 04 are not reached"; !strings.Contains(out, want) {
+	if want := "track 1: loops at empty row 02 back to row 00, chains from row 04 not played (song rows); flow FX: SNG 04: phrase 01 step 7"; !strings.Contains(out, want) {
 		t.Errorf("m8_play: %s", out)
 	}
 	if !m8.Playing() {
 		t.Error("the song isn't playing")
+	}
+}
+
+// A song write notes a chain put outside a playing track's loop, and an
+// emptied cell that ends a block; m8_state lists the chain until the
+// track plays it.
+func TestSongWriteFlow(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	s.turns.Recent = 0 // the player is away: the cursor stays in the song view
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Song[1][0], m.Song[2][0] = 1, 1, 1
+		m.PlayRows = map[int]int{1: 0}
+	})
+	out := call(t, cs, "m8_set_song", map[string]any{"cells": []map[string]any{{"row": "05", "track": 1, "chain": "02"}}})
+	if want := "track 1: chains on rows 05 outside its loop, rows 00-02 (song rows); flow FX not checked: chains 01 unseen"; !strings.Contains(out, want) {
+		t.Errorf("outside the loop: %s", out)
+	}
+	state := func(want string) {
+		t.Helper()
+		if out := call(t, cs, "m8_state", nil); !strings.Contains(out, want) {
+			t.Errorf("m8_state, want %q:\n%s", want, out)
+		}
+	}
+	state(`"unplayed": ["row 05 track 1: not played; played 00 since"]`)
+	m8.Do(func(m *vm8.M8) { m.PlayRows = map[int]int{1: 2} })
+	state(`"row 05 track 1: not played; played 00 02 since"`)
+	m8.Do(func(m *vm8.M8) { m.PlayRows = map[int]int{1: 0} })
+	state(`"row 05 track 1: not played; played 00 02 x2 since"`)
+	m8.Do(func(m *vm8.M8) { m.PlayRows = map[int]int{1: 5} })
+	state(`"unplayed": null`)
+
+	out = call(t, cs, "m8_set_song", map[string]any{"cells": []map[string]any{{"row": "01", "track": 1, "chain": ""}}})
+	if want := "track 1: empty row 01 ends rows 00, chains from row 02 not played from them (song rows); flow FX not checked: chains 01 unseen"; !strings.Contains(out, want) {
+		t.Errorf("a split: %s", out)
 	}
 }

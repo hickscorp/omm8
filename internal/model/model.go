@@ -194,7 +194,28 @@ type Model struct {
 	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
 	written     map[Key]string    // values omm8 wrote, until seen again
 	seq         int
-	marks       map[string]int // per reader: the last seq ChangesSince returned
+	marks       map[string]int    // per reader: the last seq ChangesSince returned
+	songView    SongView          // the last song view seen
+	unplayed    map[Key]*unplayed // chains omm8 put in the song, until played (WroteChain)
+}
+
+// SongView is where the tracks played when a song view last showed.
+type SongView struct {
+	// Rows is each playing track's song row, for the markers on screen.
+	Rows map[int]int
+	// Playing are the tracks with a play marker on screen.
+	Playing []int
+	Seen    time.Time
+}
+
+// unplayed is a chain omm8 put in a song cell, and what its track played
+// since (WroteChain).
+type unplayed struct {
+	chain  string
+	last   int   // the track's play row last seen, -1 unknown
+	rows   []int // the rows the track was seen playing since
+	passes int   // times through them: 1, then one more per jump back
+	seen   bool  // a song view showed since
 }
 
 // maxChanges bounds the changes kept.
@@ -498,6 +519,10 @@ func (m *Model) updateUI(v view.View, now time.Time) {
 	if v.Kind == "song" || v.Kind == "live" {
 		live := v.Kind == "live"
 		ui.Live = &live
+		if v.Prompt == nil {
+			m.songView = SongView{maps.Clone(v.SongPlayRows), slices.Clone(v.PlayingTracks), now}
+			m.notePlayed(v.SongPlayRows)
+		}
 	}
 	if v.Prompt == nil { // a prompt hides the track display
 		// A held note stops being held once the track shows another one,

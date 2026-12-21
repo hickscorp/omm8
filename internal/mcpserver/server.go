@@ -57,12 +57,18 @@ How the song plays
 - m8_play starts every track on one song row; each track then goes down
   its own column.
 - An empty song cell is that track's loop point: it jumps back to the row
-  after the empty cell above. A chain below a gap is never reached from
-  above it, and a track empty on the start row plays the chains above it.
+  after the empty cell above. From the song rows alone, a chain below a
+  gap isn't reached from above it, and a track empty on the start row
+  plays the chains above it.
+- What changes that: SNG (song hop) or HOPFF (stop the track) in a
+  phrase (not in tables), a cue (m8_midi_cue, live mode), the player.
 - So fill every playing track across a section (rest a track with a chain
   of empty phrases, not an empty cell), and keep the chains of a song row
   the same length (m8_read song with lengths=true finds uneven rows).
-  Read m8_play's warnings.
+- m8_play warnings and song write receipts: "track N: <fact> (song rows);
+  flow FX: <SNG/HOPFF found | none>"; "flow FX not checked: ... unseen"
+  means those phrases may change it (m8_read them); "unless cued" in live
+  mode. m8_state unplayed: chains you put in the song not played yet.
 
 Reading (no presses)
 - m8_state: view, cursor, playback, and the cells the user changed since
