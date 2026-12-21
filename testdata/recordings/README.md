@@ -22,6 +22,12 @@ They let omm8 be tested without a device, and they are how a new model gets desc
 | `table-81-to-instrument.bin`  | 6.6.5    | By hand: shift+left from table 81 shows instrument 70, made current on the way. |
 | `table-steps-to-ff.bin`       | 6.6.5    | By hand: from table 70 up to FF, where it stops.                                |
 | `table-steps-to-00.bin`       | 6.6.5    | By hand: from table FF down to 00, where it stops.                              |
+| `effect-picker-1.bin`         | 6.6.5    | The effect picker (EDIT held on an FX column), on the sequencer effects: ARP.   |
+| `effect-picker-2.bin`         | 6.6.5    | The effect picker on the mixer and effect commands: VT1.                        |
+| `effect-picker-3.bin`         | 6.6.5    | The same on IMX.                                                                |
+| `effect-picker-4.bin`         | 6.6.5    | IMX picked into a phrase, then its value stepped to 60.                         |
+| `effect-picker-5.bin`         | 6.6.5    | The picker opened on IMX 60 in a phrase, moved to XMT.                          |
+| `effect-picker-6.bin`         | 6.6.5    | The picker's cursor through both sections, from XMT down to OTI and up to ARP.  |
 
 ## Golden files
 

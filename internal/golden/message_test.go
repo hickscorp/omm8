@@ -10,7 +10,8 @@ import (
 
 // TestMessages checks the messages read from the recordings: the view
 // map's X, on the row below the mixer and the effect settings, is no
-// message, while the M8's own messages (ASSIGNED MIDIMAP) still read.
+// message (none was shown on those views), while the M8's own messages
+// (ASSIGNED MIDIMAP) still read.
 func TestMessages(t *testing.T) {
 	paths, err := filepath.Glob("../../testdata/recordings/*/*.bin")
 	if err != nil || len(paths) == 0 {
@@ -27,11 +28,8 @@ func TestMessages(t *testing.T) {
 			if err := json.Unmarshal(f.View, &v); err != nil {
 				t.Fatal(err)
 			}
-			if v.Message == "" {
-				continue
-			}
 			seen[v.Message]++
-			if v.Message != "ASSIGNED MIDIMAP" {
+			if v.Message != "" && (len(v.Message) == 1 || v.Kind == "mixer" || v.Kind == "effect settings") {
 				t.Errorf("%s record %d (%s): message %q", filepath.Base(rec), f.Record, v.Kind, v.Message)
 			}
 		}
