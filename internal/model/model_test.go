@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -277,6 +278,52 @@ func TestShorterValueIsAChange(t *testing.T) {
 	}
 	if cs := m.ChangesSince("test"); len(cs) != 1 {
 		t.Fatalf("changes %+v", cs)
+	}
+}
+
+// A value omm8's MIDI moved while its view was not on screen, seen long
+// after, is omm8's change, and the instrument omm8 set up stays its own
+// (device pass: CUTOFF, AMP and RES, moved from the project view, were
+// the player's once seen, and the instrument's TYPE change was refused).
+// A change seen after the value was seen since the move is the player's.
+func TestMovesSeenLater(t *testing.T) {
+	m := newModel()
+	now := at(0)
+	m.now = func() time.Time { return now }
+	inst := func(cutoff, res string) view.View {
+		return view.View{Kind: Instrument, Number: ptr(0), Params: map[string]string{"TYPE": "WAVSYNTH", "CUTOFF": cutoff, "RES": res, "DRY": "C0"}}
+	}
+	pool := func(dry string) view.View {
+		return view.View{Kind: Pool, Rows: []view.Row{{Row: 0, Cells: map[string]string{"NAME": "------------", "DRY": dry}}}}
+	}
+	m.Observe(inst("20", "00"), at(0), true)
+	m.Observe(pool("C0"), at(0), true)
+	m.SetUp(0)
+	m.Observe(songView(nil, 0, 0, "track1"), at(1), true)
+	now = at(2)
+	m.Moved(InstrumentKey(0, "CUTOFF"), 0, time.Second)
+	m.Moved(InstrumentKey(0, "DRY"), 3*time.Second, time.Second) // a sweep
+	m.Observe(inst("FF", "00"), at(30), true)
+	m.Observe(pool("80"), at(31), true)
+	cs := m.ChangesSince("test")
+	if len(cs) != 2 {
+		t.Fatalf("changes %+v", cs)
+	}
+	for _, c := range cs {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's move seen later taken for the player's: %+v", c)
+		}
+	}
+	if !m.OwnInstrument(0) {
+		t.Fatal("omm8's moves ended its ownership of the instrument")
+	}
+	// Seen since the move: the player's change after it is theirs.
+	m.Observe(inst("10", "00"), at(40), false)
+	if cs := m.ChangesSince("test"); len(cs) != 1 || cs[0].Source != "user" {
+		t.Fatalf("the player's change: %+v", cs)
+	}
+	if m.OwnInstrument(0) {
+		t.Fatal("still own after the player changed it")
 	}
 }
 
@@ -717,6 +764,74 @@ func TestHalfDrawnPlacedView(t *testing.T) {
 	m.Observe(groove("C-"), at(7), false)
 	if cs := m.ChangesSince("test"); len(cs) != 0 {
 		t.Fatalf("changes from a half-drawn groove: %+v", cs)
+	}
+}
+
+// The project view drawn over the MIDI mappings, caught with LIVE QUANTIZ
+// cut short (project-over-mappings.bin, its last record, from a device
+// pass: "00CHA", then "00CHAIN LEN" again, came back as the player's
+// changes) is no change, read settled or not, and the value seen after it
+// is none either. A value redrawn in place, caught half way ("02C
+// MINORN", the new name over the old one's end), fits its format: read
+// while the M8 draws, it counts once a second reading agrees.
+func TestHalfDrawnProject(t *testing.T) {
+	var whole view.View
+	_, end, err := golden.Replay("../../testdata/recordings/model02/project-over-mappings.golden.json", func(f golden.Frame, s *raster.Screen) {
+		if v := view.Parse(s); v.Kind == Project && v.Params["LIVE QUANTIZ"] == "00CHAIN LEN" && v.Params["NAME"] == "BLANK-------" {
+			whole = v
+		}
+	})
+	if err != nil || whole.Kind != Project {
+		t.Fatalf("no whole project view: %v", err)
+	}
+	half := view.Parse(end)
+	if half.Kind != Project || strings.TrimSpace(half.Params["LIVE QUANTIZ"]) != "00CHA" {
+		t.Fatalf("the last record: %s %q", half.Kind, half.Params)
+	}
+	noChanges := func(m *Model, what string) {
+		t.Helper()
+		if cs := m.ChangesSince("test"); len(cs) != 0 {
+			t.Fatalf("%s: changes %+v", what, cs)
+		}
+		if at, what := m.UserActive(); !at.IsZero() {
+			t.Fatalf("player active at %v: %s", at, what)
+		}
+	}
+	// omm8 moved the cursor, as it did then.
+	m := newModel()
+	m.Observe(whole, at(1), true)
+	m.Observe(half, at(2), true)
+	m.ObserveDrawing(half, at(3), true)
+	m.Observe(whole, at(4), true)
+	noChanges(m, "cut short")
+	if e, _ := m.Get(ProjectKey("LIVE QUANTIZ")); e.Value != "00CHAIN LEN" {
+		t.Fatalf("LIVE QUANTIZ %q", e.Value)
+	}
+	m = newModel()
+	m.ObserveDrawing(half, at(1), true)
+	m.Observe(whole, at(2), true)
+	noChanges(m, "cut short, seen first")
+
+	scale := func(v view.View, value string) view.View {
+		v.Params = maps.Clone(v.Params)
+		v.Params["SCALE"] = value
+		return v
+	}
+	m = newModel()
+	m.Observe(scale(whole, "02C MINOR"), at(1), true)
+	m.ObserveDrawing(scale(whole, "02C MINORN"), at(2), true)
+	m.ObserveDrawing(scale(whole, "02C MINOR"), at(3), true)
+	m.ObserveDrawing(scale(whole, "02C MINORN"), at(4), true)
+	m.Observe(songView(nil, 0, 0, "track1"), at(5), true) // another drawing next
+	m.ObserveDrawing(scale(whole, "02C MINORN"), at(6), true)
+	noChanges(m, "redrawn in place")
+	// The player's change, read twice while the M8 draws, or once settled.
+	m.ObserveDrawing(scale(whole, "05C MIXOLYDIAN"), at(6), true)
+	m.ObserveDrawing(scale(whole, "05C MIXOLYDIAN"), at(7), true)
+	m.Observe(scale(whole, "01C MAJOR"), at(8), true)
+	cs := m.ChangesSince("test")
+	if len(cs) != 2 || cs[0].After != "05C MIXOLYDIAN" || cs[1].After != "01C MAJOR" || cs[1].Source != "user" {
+		t.Fatalf("the player's changes: %+v", cs)
 	}
 }
 

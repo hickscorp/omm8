@@ -182,8 +182,9 @@ func (g Grid) Index(name string) int {
 	return slices.IndexFunc(g.Columns, func(c Column) bool { return c.Name == name })
 }
 
-// PlacedDrawn tells whether a value of a placed view (Placed[kind]) is
-// fully drawn: not blank, and in its CellFormats, which are by kind and
+// PlacedDrawn tells whether a value of a placed view (Placed[kind]), or
+// of the project view, is fully drawn: not blank, and in its CellFormats,
+// which are by kind and
 // the last word of the value's name ("scale EN" for "C# EN"), else by kind
 // ("mix eq"). A view caught half drawn shows the one it replaces under
 // its title.
@@ -600,6 +601,18 @@ var firmware6 = Firmware{
 			"scale CENTS":  `\d{2}|--`,
 			"scale TUNE":   `\d{3}`,
 			"scale NAME":   `\S.*`,
+			// The project's settings, by the last word of their labels
+			// (6.6.5): TEMPO 120.00, TRANSPOSE hex, GROOVE and SCALE a
+			// number and a name (00DEFAULT, 00C CHROMATIC), LIVE QUANTIZ
+			// 00CHAIN LEN or a number of steps, NAME its 12 characters
+			// (BLANK-------). Drawn over another view, a value is caught
+			// cut short (00CHA) or with that view's cells after it.
+			"project TEMPO":     `\d{3}\.\d{2}`,
+			"project TRANSPOSE": `[0-9A-F]{2}`,
+			"project GROOVE":    `[0-9A-F]{2}.*`,
+			"project SCALE":     `[0-9A-F]{2}[A-G].*`,
+			"project QUANTIZ":   `00CHAIN LEN|(?:0[1-9A-F]|[1-9A-F][0-9A-F])[A-Z][A-Z ]*`,
+			"project NAME":      `\S.{10}\S`,
 		},
 	},
 	Nav: Navigation{

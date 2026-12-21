@@ -9,7 +9,8 @@
 //
 // Each change is attributed:
 //   - "omm8" when the cell is one the editor said it would edit (or in the
-//     same row or instrument: inserting a command also writes its value);
+//     same row or instrument: inserting a command also writes its value),
+//     or one omm8's MIDI moved since it was last seen (Moved);
 //   - "user" otherwise. Values only change through edits, so a change to a
 //     cell omm8 was not editing is the user's, even during an omm8 action.
 //     Cursor and view moves count as the user's only when omm8 has not
@@ -276,6 +277,7 @@ type Model struct {
 	userWhat    string
 	targets     map[Key]time.Time // cells the editor is editing, until when (forever while it runs)
 	windows     map[Key]time.Time // cells a sweep moves (ExpectFor), until when: apart, so no action shortens them
+	moved       map[Key]time.Time // cells omm8's MIDI moved (Moved), when its last move of each ended
 	setUp       map[int]bool      // instruments omm8 set up (SetUp)
 	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
 	written     map[Key]string    // values omm8 wrote, until seen again
@@ -285,6 +287,7 @@ type Model struct {
 	unplayed    map[Key]*unplayed // chains omm8 put in the song, until played (WroteChain)
 	shared      map[Key]Entry     // a chain's or phrase's shared mark ("^" or ""), by Key{Kind, Number}, as last seen
 	noteHolds   map[int]noteHold  // MIDI notes omm8 sent, by track, until the track display shows them (ExpectNote)
+	unsure      map[Key]string    // project values a screen still being drawn showed, until another reading agrees (ObserveDrawing)
 }
 
 // noteHold is a MIDI note omm8 sent to a track: the note the track display
@@ -390,6 +393,38 @@ func (m *Model) ExpectFor(k Key, d time.Duration) {
 	if until.After(m.windows[k]) {
 		m.windows[k] = until
 	}
+}
+
+// Moved says omm8's MIDI moves k (a CC mapped to it) from now, for lasts
+// (a sweep; 0 for one CC): a change of k seen until settle after it ends
+// is omm8's (as with ExpectFor), and so is the next change seen of k when
+// k was last seen before the move ended. The M8 sets a mapped value
+// wherever its view is: the move changed it out of sight, and seen later,
+// when omm8 or the player opens its view, the change is omm8's still.
+func (m *Model) Moved(k Key, lasts, settle time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	end := m.now().Add(lasts)
+	if until := end.Add(settle); until.After(m.windows[k]) {
+		m.windows[k] = until
+	}
+	if m.moved == nil {
+		m.moved = map[Key]time.Time{}
+	}
+	if end.After(m.moved[k]) {
+		m.moved[k] = end
+	}
+}
+
+// movedUnseen tells whether omm8's MIDI moved k, or the same value in
+// another view (the pool's DRY is the instrument's), after k was last
+// seen, at seen (Moved). The caller holds the lock.
+func (m *Model) movedUnseen(k Key, seen time.Time) bool {
+	if seen.Before(m.moved[k]) {
+		return true
+	}
+	t, same, ok := m.twin(k)
+	return ok && same && seen.Before(m.moved[t])
 }
 
 // EndAction ends the editor's action: its cells (the targets Expect set)
@@ -509,7 +544,7 @@ func (m *Model) put(k Key, value string, now time.Time) (source string) {
 	delete(m.written, k)
 	if had && old.Value != value {
 		src := m.source(k, now)
-		if wrote && (mine == value || mine == anyValue) {
+		if wrote && (mine == value || mine == anyValue) || m.movedUnseen(k, old.Seen) {
 			src = "omm8"
 		}
 		m.seq++
@@ -571,8 +606,27 @@ func eqPtr[T comparable](a, b *T) bool {
 // Observe records a settled screen. omm8Moving: omm8 pressed buttons just
 // now, so a cursor or view move is its own.
 func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
+	m.observe(v, now, omm8Moving, true)
+}
+
+// ObserveDrawing records a screen the M8 may still be drawing: it drew
+// text a moment before it was read. A project value it shows other than
+// the one known is caught half drawn as often as not ("00CHA" for
+// "00CHAIN LEN", whose format it fits): it is recorded only once another
+// reading of the view shows it too, or a settled one does.
+func (m *Model) ObserveDrawing(v view.View, now time.Time, omm8Moving bool) {
+	m.observe(v, now, omm8Moving, false)
+}
+
+// observe is Observe, or ObserveDrawing when the screen is not settled.
+func (m *Model) observe(v view.View, now time.Time, omm8Moving, settled bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if v.Kind != Project || v.Prompt != nil {
+		// The next reading of the project view is of another drawing of
+		// it, which may stop at the same place (the M8 draws it alike).
+		m.unsure = nil
+	}
 	for _, set := range []map[Key]time.Time{m.targets, m.windows} {
 		for k, t := range set {
 			if t.Before(now) {
@@ -593,7 +647,7 @@ func (m *Model) Observe(v view.View, now time.Time, omm8Moving bool) {
 	if v.Prompt != nil {
 		return // the prompt covers part of the view
 	}
-	m.observeCells(v, now)
+	m.observeCells(v, now, settled)
 }
 
 // noteUserMove records the user as active when the screen moved since the
@@ -663,8 +717,9 @@ func (m *Model) updateUI(v view.View, now time.Time) {
 
 // observeCells records the cells a view shows: song cells, grid cells, or
 // instrument parameters. Rows that are only partly drawn are skipped, so a
-// half-finished redraw never shows up as a change. The caller holds the lock.
-func (m *Model) observeCells(v view.View, now time.Time) {
+// half-finished redraw never shows up as a change. settled: the M8 had
+// stopped drawing when the screen was read. The caller holds the lock.
+func (m *Model) observeCells(v view.View, now time.Time, settled bool) {
 	switch {
 	case v.Kind == "song" || v.Kind == "live":
 		if len(v.Rows) != m.gridRows {
@@ -756,11 +811,34 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		}
 	case v.Kind == Project:
 		for _, l := range m.project {
-			if value, ok := v.Params[l]; ok {
-				m.put(ProjectKey(l), strings.TrimSpace(value), now)
+			value, ok := v.Params[l]
+			value = strings.TrimSpace(value)
+			// Drawn over another view, a value is caught cut short or
+			// followed by that view's cells: left out until whole.
+			if !ok || !m.layout.PlacedDrawn(Project, l, value) {
+				continue
+			}
+			if k := ProjectKey(l); settled || m.stands(k, value) {
+				delete(m.unsure, k)
+				m.put(k, value, now)
 			}
 		}
 	}
+}
+
+// stands tells whether a project value read on a screen still being
+// drawn may be recorded: it is the value known, or the one the last
+// reading showed. Otherwise it is kept for the next reading to agree
+// with. The caller holds the lock.
+func (m *Model) stands(k Key, value string) bool {
+	if e, ok := m.cells[k]; ok && e.Value == value || m.unsure[k] == value {
+		return true
+	}
+	if m.unsure == nil {
+		m.unsure = map[Key]string{}
+	}
+	m.unsure[k] = value
+	return false
 }
 
 // observeInstrument records the parameters of an instrument or its
