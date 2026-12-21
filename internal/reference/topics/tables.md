@@ -164,7 +164,7 @@ Volume slide (decay): V rows 00-08 = `7F 70 60 50 40 30 20 10 00`; to hold silen
 - Random pitch/velocity: `TABLE TIC` `00`, row 00 FX1 = `RNL 40`: in the first FX column RNL randomizes the note and velocity of the row [p. 70]; X and Y set the ranges (0 none, F full); which digit is note vs velocity is not stated (UNVERIFIED: try `RNL 40` then `RNL 04`).
 - Repeating random: `SED XX` in the phrase fixes the seed so the same random sequence repeats each loop [p. 71].
 - Conditional: `NTH` (see on-screen help) to fire an element only every n-th loop [p. 71].
-- Random command value: put a command (e.g. `PIT 00`) in FX1 and `RND 0F` in FX2: RND randomizes the previous command [p. 70].
+- Random command value: put a command (e.g. `PIT 00`) in FX1 and `RNL 0F` beside it in FX2 (RNL re-rolls the command to its left), or `RND 0F` in FX1 on a row below it (RND re-rolls the nearest command above it in its own column) [p. 70]. See generative (2.3) for a table that loops on the RND row, re-rolling again and again.
 
 ### 7.9 Layering with TBX
 

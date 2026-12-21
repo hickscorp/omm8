@@ -113,7 +113,8 @@ Answers start with a status
 
 Sharing the M8 (one cursor)
 - Writes wait for the user to leave the buttons alone, put their cursor
-  back afterwards, and report what they changed meanwhile.
+  back afterwards if they used the M8 in the last two minutes, and report
+  what they changed meanwhile.
 - force=true skips the wait: only when the user asked for this change now.
 - When the user says they aren't using the M8: m8_claim(true). Writes then
   neither wait nor put the cursor back, until the user's next press (an

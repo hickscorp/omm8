@@ -101,7 +101,8 @@ When you test on the device:
 
 - The person may be playing it while you work. Don't press buttons on screens
   you haven't read, and put their place back when you are done (the
-  declarative tools do this).
+  declarative tools do this when the person used the M8 in the last two
+  minutes; otherwise they leave the cursor where they end).
 - **Dangerous actions only when the user asks:** loading a song, a new
   project, deleting files, overwriting a saved song, system settings. The
   safety guard refuses EDIT on them unless `allow_dangerous` is set. Set it

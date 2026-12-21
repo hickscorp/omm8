@@ -222,9 +222,47 @@ func TestDescriptionsFollowTheCode(t *testing.T) {
 			t.Errorf("m8_state's description lacks %q, which it answers", want)
 		}
 	}
+	// The cursor goes back only when the user used the M8 lately (turns.Recent).
+	for name, text := range map[string]string{"m8_read": desc["m8_read"], "Instructions": Instructions} {
+		if !strings.Contains(text, "in the last two minutes") {
+			t.Errorf("%s promises the cursor back without saying when", name)
+		}
+	}
 	for _, name := range []string{"m8_effects", "m8_eq", "m8_scale", "m8_conductor", "m8_table_recipe", "m8_save", "m8_load"} {
 		if !strings.Contains(Instructions, name) {
 			t.Errorf("the instructions don't name %s", name)
+		}
+	}
+}
+
+// The skills' tool table names every tool, and mcp-tools.md lists every
+// tool that takes force: the pages agents and players read keep up with
+// the tools.
+func TestPagesListEveryTool(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := skills.File("m8-compose", "references/m8.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := os.ReadFile("../../md/mcp-tools.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, forceList, _ := strings.Cut(string(pages), "`force` (on the writes")
+	forceList, _, _ = strings.Cut(forceList, ")")
+	for _, tl := range res.Tools {
+		if !strings.Contains(string(table), "`"+tl.Name+"`") && !strings.Contains(string(table), "`"+tl.Name+"(") {
+			t.Errorf("m8-compose/references/m8.md's tool table lacks %s", tl.Name)
+		}
+		b, _ := json.Marshal(tl.InputSchema)
+		// The MIDI tools aren't "the writes" the list starts with.
+		if strings.HasPrefix(tl.Name, "m8_midi_") && strings.Contains(string(b), `"force"`) && !strings.Contains(forceList, tl.Name) {
+			t.Errorf("mcp-tools.md doesn't list %s among the tools that take force", tl.Name)
 		}
 	}
 }

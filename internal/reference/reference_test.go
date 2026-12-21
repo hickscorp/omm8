@@ -28,6 +28,12 @@ func TestRetractedAdvice(t *testing.T) {
 		{"tables", "Good on bass at C-1/C-2", "a WavSynth bass there is under 20 Hz"},
 		{"tables", "(e.g. C-1 or C-2)", "a WavSynth note there is under 20 Hz"},
 		{"instruments", "SWARM ~30", "SWARM 28 is out of tune"},
+		{"overview", "How instrument-table numbers map onto the 256 numbers is NOT stated", "tables 00-7F are the instruments', 80-FF free (seen on the M8)"},
+		{"overview", "its map position is not stated", "the scale view is above the groove view (seen on the M8)"},
+		{"overview", "Presumably the same 80-FF", "80-FF are negative (seen on the M8)"},
+		{"overview", "Phrase asterisk:", "firmware 6.6.5 marks a shared phrase with ^"},
+		{"live-performance", "the `*` after the phrase number", "firmware 6.6.5 marks a shared phrase with ^"},
+		{"tables", "RND randomizes the previous command", "RND re-rolls the command above it in its column, RNL the one to its left (generative)"},
 	} {
 		text, ok := Topic(c.topic)
 		if !ok {

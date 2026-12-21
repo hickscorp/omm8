@@ -21,7 +21,7 @@ This page is for using omm8. To work on omm8 itself, see [DEVELOPMENT.md](DEVELO
 
 - **Reads the song.** Song rows, chains, phrases, tables and instruments, as JSON. It watches the screen continuously, so it also knows what the player changes on the device.
 - **Writes by stating the result.** For example "phrase 03 is these steps": only the cells that differ change, and each one reports its value before and after.
-- **Shares the M8.** It waits while the player is pressing buttons, stops if they start during a write, and puts their cursor back afterwards.
+- **Shares the M8.** It waits while the player is pressing buttons, stops if they start during a write, and puts their cursor back afterwards when they used the M8 in the last two minutes.
 - **Performs over MIDI.** It maps CCs to parameters, sweeps them, cues song rows and plays notes. CC moves, notes and cues in live mode never touch the cursor; mapping, and entering live mode for a first cue, take a turn like a write.
 - **Shows its side.** A small web UI shows the M8's screen, whose turn it is, what the agent wrote and what the player changed, and takes the player's buttons. m8c can share the M8 with omm8 through a pseudo-terminal (so far checked with a stand-in for m8c, not m8c itself).
 

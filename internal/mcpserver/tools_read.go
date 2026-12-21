@@ -50,7 +50,8 @@ func (s *Server) addReadTools(ts toolset) {
   track (+ chain_row for a phrase); the answer then gives its number.
 - Answers from what omm8 has seen when that is current, otherwise visits
   the screen (taking turns with the user, then putting their cursor
-  back). refresh=true always visits.`,
+  back if they used the M8 in the last two minutes). refresh=true always
+  visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) { return s.read(ctx, in) })
 
 	tool(ts, "m8_state", `What omm8 knows now, as JSON, without pressing anything. Call it before
