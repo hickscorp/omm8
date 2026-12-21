@@ -56,3 +56,36 @@ func TestEQTool(t *testing.T) {
 		t.Errorf("unknown EQ: %s", out)
 	}
 }
+
+// A GAIN below zero has its sign left of the cursor, as on the M8
+// (device pass 2 on 6.6.5): m8_eq reads it with its sign and steps to it,
+// and a gain past -40 dB is refused before any press.
+func TestEQToolNegativeGain(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	out := call(t, cs, "m8_eq", map[string]any{"eq": "MIX", "params": map[string]any{"LOW GAIN": "-10"}, "force": true})
+	if !strings.Contains(out, `"LOW GAIN": "-10.00"`) || !strings.Contains(out, `"cell":"mix eq LOW GAIN","before":"00.00","after":"-10.00"`) {
+		t.Fatalf("write: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if g := m.EQs["mix eq"][0].Gain; g != -1000 {
+			t.Errorf("LOW GAIN %d, want -1000", g)
+		}
+	})
+	if out := call(t, cs, "m8_eq", map[string]any{"eq": "MIX"}); !strings.Contains(out, `"LOW GAIN": "-10.00"`) {
+		t.Fatalf("read back: %s", out)
+	}
+	presses := m8.Presses()
+	out = call(t, cs, "m8_eq", map[string]any{"eq": "MIX", "params": map[string]any{"LOW GAIN": "-41"}, "force": true})
+	if !strings.HasPrefix(out, "FAILED: LOW GAIN is -40 to 40 dB, got '-41'") {
+		t.Fatalf("-41: %s", out)
+	}
+	if n := m8.Presses() - presses; n != 0 {
+		t.Errorf("-41 pressed %d buttons", n)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if g := m.EQs["mix eq"][0].Gain; g != -1000 {
+			t.Errorf("LOW GAIN %d after -41, want -1000", g)
+		}
+	})
+}

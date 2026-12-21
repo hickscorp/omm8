@@ -116,8 +116,9 @@ func (e *Editor) eqTrackBack(err error) {
 
 // SetEQ sets values of EQ name by band and parameter: "LOW GAIN": "-3",
 // "MID FREQ": "800", "HIGH TYPE": "HI.CUT". Numbers are reached, or the
-// nearest the M8 has (past the end of their range, an error); TYPE and
-// MODE are names. Everything is checked before the first press. It leaves
+// nearest the M8 has (past the end of their range, an error; a GAIN past
+// the profile's EQGain is refused); TYPE and MODE are names. Everything is
+// checked before the first press. It leaves
 // the EQ open for ReadEQ, which puts back the song's track column; after
 // a failure it puts it back itself.
 func (e *Editor) SetEQ(name string, params map[string]string) (view.View, error) {
@@ -156,6 +157,9 @@ func (e *Editor) setEQ(name string, params map[string]string) (view.View, error)
 			n, ok := eqNumber(value)
 			if !ok {
 				return e.View(), errorf("%s is a number, such as \"-3\" or \"800\", got %s", l, quote(params[l]))
+			}
+			if g := lay.EQGain; strings.HasSuffix(l, " GAIN") && g != [2]float64{} && (n < g[0] || n > g[1]) {
+				return e.View(), errorf("%s is %v to %v dB, got %s; nothing was changed", l, g[0], g[1], quote(params[l]))
 			}
 			numbers[l] = n
 		}

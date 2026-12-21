@@ -37,18 +37,32 @@ func TestSetEQDroppedPresses(t *testing.T) {
 	})
 }
 
-// A value asked for past the end of its range stops there, and says so.
-// GAIN goes up to 40.00 dB (6.6.5: 30 and 40 were set, 99 stuck at 40).
+// GAIN goes from -40.00 to 40.00 dB (6.6.5: 30 and 40 were set, 99 and
+// -41 stuck at the ends): a gain past them is refused before any press,
+// and both ends are reached by 1 dB steps.
 func TestSetEQPastItsRange(t *testing.T) {
 	r := newRig(t)
 	ed := r.editor()
 	if _, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": "30"}); err != nil {
 		r.fail(t, ed, err)
 	}
-	ed = r.editor()
-	_, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": "99"})
-	if err == nil || !strings.Contains(err.Error(), "HIGH GAIN stuck at '40.00' aiming for 99: the end of its range") {
-		t.Fatalf("past the range: %v (presses %v)", err, ed.Log)
+	for _, gain := range []string{"99", "-41", "40.25"} {
+		ed = r.editor()
+		_, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": gain})
+		if err == nil || !strings.Contains(err.Error(), "HIGH GAIN is -40 to 40 dB, got '"+gain+"'") || len(ed.Log) != 0 {
+			t.Fatalf("%s, past the range: %v (presses %v)", gain, err, ed.Log)
+		}
+	}
+	for gain, want := range map[string]int{"-40": -4000, "40": 4000} {
+		ed = r.editor()
+		if _, err := ed.SetEQ("MIX", map[string]string{"HIGH GAIN": gain}); err != nil {
+			r.fail(t, ed, err)
+		}
+		r.m8.Do(func(m *vm8.M8) {
+			if g := m.EQs["mix eq"][2].Gain; g != want {
+				t.Errorf("HIGH GAIN %d, want %d", g, want)
+			}
+		})
 	}
 }
 
