@@ -1,6 +1,6 @@
 # Backlog
 
-What the review before 0.3.3 found and left for later: larger changes that are safer after a release, and faults that only the M8 can confirm. The rest of what is left is in [architecture.md](architecture.md#left-to-do).
+What the review before 0.4.0 found and left for later: larger changes that are safer after a release, and faults that only the M8 can confirm. The rest of what is left is in [architecture.md](architecture.md#left-to-do).
 
 ## Design
 
@@ -21,6 +21,7 @@ Each is plausible from the code and was not reproduced. One look at the device s
 - **Writes against a view still drawing.** `SetChain`, `SetPhrase` and `SetTable` diff against the view navigation returned, with 15 ms of quiet; recordings show a view's text arriving up to 112 ms after its title while playing. With `exact=true` a row not yet drawn would be skipped. Fix: require all 16 rows read before diffing or judging a view empty.
 - **The observer's "drawn while read" check.** `ObserveNow` compares two counts taken back to back, so it never sees a screen still drawing; a half-drawn instrument value can be recorded as the player's change. Fix: an age from `Hardware.Waits` instead of the count check.
 - **Scale offsets and TUNE.** `OFFSET` is placed at column 7, two wide, right after a blank column; offsets run from -24.00 to +24.00 and no recording shows a negative one, so its sign may be dropped. `TUNE` reads `440.` with its dot. Record a note's offset stepped below 00 on an unused scale, then place both from that frame.
+- **A generative song that stops by itself.** GEN_FLUTEALCHEMY stopped on its own in 6 of 10 plays during the review, after 1 to 34 s, with nothing sent by omm8. The copy on the M8 had been played and tested on, so first restore the original from `DEMOS/` on the SD card (with the user's go-ahead: it loads a song). Then, on a copy, remove one command at a time (the `RNL` beside `HOP01`, the `RND` after the table's `HOP`, `TBX81`) to find what ends playback, and warn of it in `generative.md` and the generative map.
 - **Tables and the conductor.** Whether a `HOP` row is played as a row (explanations, `effects.md` and `m8_conductor` assume it is; the manual's example says it isn't), what timing the `gate` and `octave` recipes' columns follow with `TIC` in FX1 only, and whether a `THO` in one column moves the others. Play a `HOP` table at `TIC60`, a 20-bar conductor and the two recipes in a new song.
 
 ## A known gap, worse than written
