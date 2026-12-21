@@ -304,6 +304,13 @@ const Empty = empty
 // insert brings.
 func (m *M8) SetLast(col string, v int) { m.last[col] = v }
 
+// Kind is the view shown ("mix eq"), for hooks.
+func (m *M8) Kind() string { return m.kind }
+
+// Repaint draws the whole screen again on the next redraw, as after a
+// change of Theme, for hooks.
+func (m *M8) Repaint() { m.drawn = nil }
+
 // Picking tells whether the effect picker is open.
 func (m *M8) Picking() bool { return m.picking }
 

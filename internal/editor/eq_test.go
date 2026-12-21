@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
@@ -68,4 +69,33 @@ func TestReadEQPutsTheTrackBack(t *testing.T) {
 	if v := ed.View(); v.Kind != "song" || v.CursorColumn == nil || *v.CursorColumn != "track3" {
 		t.Fatalf("song cursor after the mix's EQ: %s (presses %v)", v.Summary(), ed.Log)
 	}
+}
+
+// An EQ editor whose cursor shows late, after the wait for its opening,
+// is read once more before omm8 moves on it (dev-write-13).
+func TestSetEQCursorLate(t *testing.T) {
+	r := newRig(t)
+	hidden := false
+	r.m8.Do(func(m *vm8.M8) {
+		m.AfterPress = func(m *vm8.M8) {
+			if !hidden && m.Kind() == "mix eq" {
+				hidden = true
+				m.Theme = map[wire.Color]wire.Color{vm8.ColorCursor: vm8.ColorBG}
+				go func() {
+					time.Sleep(1500 * time.Millisecond)
+					r.m8.Do(func(m *vm8.M8) { m.Theme = nil; m.Repaint() })
+				}()
+			}
+		}
+	})
+	ed := r.editor()
+	ed.prof.Hardware.Waits.EQOpen = time.Second
+	if _, err := ed.SetEQ("MIX", map[string]string{"LOW GAIN": "-0.5"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if g := m.EQs["mix eq"][0].Gain; !hidden || g != -50 {
+			t.Errorf("LOW GAIN %d, want -50 (cursor hidden %v)", g, hidden)
+		}
+	})
 }
