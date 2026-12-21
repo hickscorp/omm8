@@ -119,6 +119,25 @@ func TestInsertSongRowsDroppedMove(t *testing.T) {
 	}
 }
 
+// A song read from a row that is not at the top of a page goes on a page
+// at a time, not a row at a time.
+func TestReadSongUnaligned(t *testing.T) {
+	r := songRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Song[0xFF][3] = 0x09 })
+	ed := r.editor()
+	before := r.m8.Presses()
+	song, err := ed.ReadSong(1, 255)
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if n := r.m8.Presses() - before; n > 60 {
+		t.Errorf("%d presses to read the song from row 01", n)
+	}
+	if len(song) != 3 || song[1][3] != "06" || song[2][2] != "08" || song[0xFF][4] != "09" || song[0] != nil {
+		t.Errorf("read %v", song)
+	}
+}
+
 // A song page with a row left out, or a cell half drawn, isn't whole.
 func TestSongPageMissing(t *testing.T) {
 	row := func(n int, tracks ...string) view.Row { return view.Row{Row: n, Tracks: tracks} }

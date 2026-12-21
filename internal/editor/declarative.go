@@ -509,11 +509,19 @@ func (e *Editor) Observe() (view.View, error) {
 func (e *Editor) ReadSong(first, count int) (map[int]map[int]string, error) {
 	out := map[int]map[int]string{}
 	end := min(first+count, songRows)
-	for row := first; row < end; {
+	for row, pass := first, 0; row < end; pass++ {
 		if _, err := e.GotoView("song"); err != nil {
 			return out, err
 		}
 		r := row
+		if pass > 0 {
+			// The last row of the next page: the screen then scrolls a whole
+			// page. Aimed at row, the cursor would scroll it one row a pass
+			// when the first page did not start on a multiple of the page.
+			// Not on the first pass: a jump of 16 rows could then page past
+			// rows not yet read.
+			r = min(row+e.layout().GridRows-1, songRows-1)
+		}
 		if _, err := e.MoveCursor(&r, ""); err != nil {
 			return out, err
 		}
