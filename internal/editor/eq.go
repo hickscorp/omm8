@@ -55,6 +55,13 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 	if v.Kind != b.Kind {
 		return v, errorf("EDIT did not open the %s EQ (%s)", name, v.Summary())
 	}
+	// The values show a frame after the title, and the curve is drawn for
+	// a while after, in the cursor's colour: wait for the values and the
+	// cursor on one, so the view omm8 leaves is the one that stays, not a
+	// move the player seems to make once it is drawn.
+	v = e.waitFor(func(w view.View) bool {
+		return w.Kind == b.Kind && w.CursorColumn != nil && e.placedDrawn(b.Kind) != nil
+	}, e.waits().EQOpen)
 	e.at = nil
 	return v, nil
 }

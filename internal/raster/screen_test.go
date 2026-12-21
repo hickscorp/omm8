@@ -78,6 +78,31 @@ func TestEraseAndCursor(t *testing.T) {
 	}
 }
 
+// An EQ editor draws its curve in the cursor's colour, with bars of the
+// size of a corner's here and there: they are no cursor, and don't widen
+// it (seen on 6.6.5: eight cursor lines, rows 11-17, while it showed).
+func TestCurveIsNoCursor(t *testing.T) {
+	s := NewScreen(DefaultConfig()) // 12x14
+	s.Apply(wire.DrawRect{W: 480, H: 320, Color: black})
+	for r, line := range map[int]string{16: "LOW        MID", 17: "00.00      00.00"} {
+		for i, ch := range []byte(line) {
+			s.Apply(wire.DrawChar{Char: ch, X: (7 + i) * 12, Y: r * 14, FG: white, BG: black})
+		}
+	}
+	// The corners around columns 7-11 of row 17, as on the M8.
+	for _, p := range [][2]int{{80, 239}, {143, 239}, {80, 254}, {143, 254}} {
+		s.Apply(wire.DrawRect{X: p[0], Y: p[1], W: 3, H: 1, Color: blue})
+	}
+	// The curve's bars, from the DELAY EQ (eq-editors.bin, record 5419).
+	for _, p := range [][2]int{{245, 163}, {248, 162}, {431, 159}, {434, 160}} {
+		s.Apply(wire.DrawRect{X: p[0], Y: p[1], W: 3, H: 1, Color: blue})
+	}
+	cur := s.Cursor()
+	if len(cur) != 1 || cur[0].Row != 17 || cur[0].ColStart != 7 || cur[0].ColEnd != 11 || cur[0].Text != "00.00" {
+		t.Fatalf("cursor %+v", cur)
+	}
+}
+
 // TestSystemInfoConfigures checks that a SystemInfo resolves the profile,
 // resizes the screen and clears it.
 func TestSystemInfoConfigures(t *testing.T) {

@@ -56,6 +56,10 @@ type Waits struct {
 	// SubView: a view opened from an instrument (its modulators) shows
 	// within SubView.
 	SubView time.Duration
+	// EQOpen: an EQ editor shows its values, and the cursor on one, within
+	// EQOpen of opening; its curve, drawn in the cursor's colour, took
+	// about 1.5 s on 6.6.5.
+	EQOpen time.Duration
 	// Live: SHIFT+LEFT in the song view shows live mode within Live.
 	Live time.Duration
 	// Closed: OPTION closes a prompt within Closed.
@@ -173,6 +177,7 @@ var frameWaits = Waits{
 	Known:      400 * time.Millisecond,
 	Moved:      500 * time.Millisecond,
 	SubView:    800 * time.Millisecond,
+	EQOpen:     1500 * time.Millisecond,
 	Live:       600 * time.Millisecond,
 	Closed:     600 * time.Millisecond,
 	Confirmed:  1500 * time.Millisecond,
