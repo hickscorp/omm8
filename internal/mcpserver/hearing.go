@@ -49,7 +49,7 @@ func (s *Server) startHearing(ctx context.Context) {
 	h.mu.Lock()
 	h.on, h.stop, h.status = true, cancel, "starting: nothing recorded yet"
 	h.mu.Unlock()
-	h.done.Go(func() { watchPositions(ctx, s.model, h.addPosition) })
+	h.done.Go(func() { s.watchPositions(ctx, h.addPosition) })
 	h.done.Go(func() {
 		for {
 			err := s.hearOnce(ctx, h)

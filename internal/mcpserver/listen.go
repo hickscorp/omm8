@@ -98,9 +98,12 @@ nothing, so it can run while the user plays.
 - bands_dbfs: levels in named bands (sub < 60 Hz, bass, low_mid, mid,
   high_mid, presence, brilliance, air > 12 kHz); centroid_hz: brightness.
 - timeline: one entry a second: at (the song position: "song row 04",
-  "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
-  position then, as the last one seen, up to a minute before the call;
-  notes say why none showed), rms, peak, bands (in the bands order),
+  "phrase 1A step 8", "stopped"; "playing, position not on screen (song
+  row 04 seen 2.1 s before)" when the M8 played but the screen showed no
+  position, as the track display, the clock (serve --clock) or
+  start_playback told; "song row 04 (seen 2.1 s before)" when the view
+  couldn't tell (the EQs), up to a minute before the call; notes say why
+  none showed), rms, peak, bands (in the bands order),
   centroid_hz, loudest_hz. Positions come from the screen, a tenth of a
   second or so behind the audio.
 - recent=true answers at once from the last seconds omm8 recorded in
@@ -116,6 +119,9 @@ type position struct {
 	at   time.Time
 	text string // "" when the screen showed none
 	why  string // why none: the view, a prompt
+	// playing is, with no text, that the M8 played all the same: its track
+	// display or its clock said so, or the m8_listen started it.
+	playing bool
 }
 
 // listen records and measures the M8's audio, and answers.
@@ -217,7 +223,7 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	watch, stopWatch := context.WithCancel(ctx)
 	var watched sync.WaitGroup
 	watched.Go(func() {
-		watchPositions(watch, s.model, func(p position) {
+		s.watchPositions(watch, func(p position) {
 			s.listening.saw(p)
 			mu.Lock()
 			seen = append(seen, p)
@@ -228,13 +234,15 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 
 	playback := "not started: listened to what played"
 	started := false
+	var pressed, plays time.Time // PLAY pressed, and seen playing
 	s.listening.join()
 	if in.StartPlayback {
 		// Decided in the turn, from the screen: a song the user started
 		// meanwhile is never restarted.
 		res := s.turns.Do(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 			var err error
-			started, _, err = ed.Start(row, func() { armed.Store(true) })
+			started, _, err = ed.Start(row, func() { pressed = time.Now(); armed.Store(true) })
+			plays = time.Now()
 			return nil, err
 		})
 		switch {
@@ -292,9 +300,45 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 
 	sum := audio.Summarize(an.Windows(true), dev.Rate, opts)
 	mu.Lock()
-	where := positions{seen: seen, start: rec.Started().Add(time.Duration(float64(skipped) / float64(dev.Rate) * float64(time.Second)))}
+	seen = slices.Clone(seen)
 	mu.Unlock()
+	// The model's screens and the clock's changes come by separate ways.
+	byTime := func(a, b position) int { return a.at.Compare(b.at) }
+	slices.SortStableFunc(seen, byTime)
+	start := rec.Started().Add(time.Duration(float64(skipped) / float64(dev.Rate) * float64(time.Second)))
+	if started {
+		seen = startedAt(seen, row, start, pressed, plays)
+	}
+	where := positions{seen: seen, start: start}
 	return "ok\n" + compactJSON(listenReport(sum, where, s.mix(), rec.Name(), playback, notes))
+}
+
+// startedAt are the positions seen during a recording, from start, whose
+// m8_listen started the song at song row row: it pressed PLAY at pressed
+// (the recording counts from then, start is the audio's guess of it), and
+// saw the song play by plays. Song row row stands from the recording's
+// start; a "stopped" seen until plays is a screen from before PLAY; and
+// where the screen shows no position, the song plays until a stop is seen.
+func startedAt(seen []position, row int, start, pressed, plays time.Time) []position {
+	out := []position{{at: start, text: fmt.Sprintf("song row %02X", row)}}
+	if pressed.Before(start) {
+		out[0].at = pressed
+	}
+	stopped := false
+	for _, p := range seen {
+		switch {
+		case p.at.Before(pressed):
+			continue
+		case p.text == "stopped" && !p.at.After(plays):
+			continue
+		case p.text == "stopped":
+			stopped = true
+		case p.text == "" && !stopped:
+			p.playing = true
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // mix is the mixer's MIX volume as last seen, or nil.
@@ -305,12 +349,38 @@ func (s *Server) mix() any {
 	return nil
 }
 
+// clockSays is whether the M8's MIDI clock says the song plays, when it
+// can tell (known).
+type clockSays struct{ known, plays bool }
+
+// clockPlays is what the M8's MIDI clock says of playback at now: known
+// only with serve --clock, the clock ticking and a start or stop seen
+// (SYNC OUT on CLK+TRANSP+SPP).
+func (s *Server) clockPlays(now time.Time) clockSays {
+	c, _ := s.liveClock(now)
+	if c == nil || !c.Ticking || !s.clk.clock.State(now).Transport {
+		return clockSays{}
+	}
+	return clockSays{known: true, plays: c.Running}
+}
+
 // songPosition is where the screen shows playback: "song row 04", "song
-// rows 1:04 2:05", "phrase 1A step 8", "stopped"; or "" and why not.
-func songPosition(ui model.UI) (text, why string) {
+// rows 1:04 2:05", "phrase 1A step 8", "stopped"; or "" and why not, and
+// playing when the M8 plays all the same, as its track display or its
+// clock says. blind are the views that leave the track display blank:
+// there, and under a prompt, only the clock tells whether the song plays,
+// never the screen.
+func songPosition(ui model.UI, blind []string, clock clockSays) (text, why string, playing bool) {
+	shows := ui.Prompt == nil && !slices.Contains(blind, ui.Kind) // the track display
+	playing = shows && (len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0)
+	if clock.known {
+		playing = clock.plays
+	}
 	switch {
+	case ui.Prompt != nil && clock.known && !playing:
+		return "stopped", "", false
 	case ui.Prompt != nil:
-		return "", "a prompt covered the screen"
+		return "", "a prompt covered the screen", playing
 	case (ui.Kind == "song" || ui.Kind == "live") && len(ui.SongPlayRows) > 0:
 		// One row for all only when every playing track shows it: a track
 		// playing off the screen's rows shows no marker, only its note in
@@ -327,7 +397,7 @@ func songPosition(ui model.UI) (text, why string) {
 		}
 		if len(rows) == 1 && len(off) == 0 {
 			for r := range rows {
-				return fmt.Sprintf("song row %02X", r), ""
+				return fmt.Sprintf("song row %02X", r), "", true
 			}
 		}
 		var parts []string
@@ -338,22 +408,21 @@ func songPosition(ui model.UI) (text, why string) {
 		if len(off) > 0 {
 			text += ", track " + strings.Join(off, " ") + " off screen"
 		}
-		return text, ""
-	case ui.PlayRow != nil && ui.Number != nil:
+		return text, "", true
+	case ui.PlayRow != nil && ui.Number != nil && map[string]bool{"phrase": true, "chain": true, "table": true}[ui.Kind]:
 		unit := map[string]string{"phrase": "step", "chain": "row", "table": "row"}[ui.Kind]
-		if unit != "" {
-			return fmt.Sprintf("%s %02X %s %X", ui.Kind, *ui.Number, unit, *ui.PlayRow), ""
-		}
-	case len(ui.Playing) == 0 && ui.PlayRow == nil && len(ui.Sounding()) == 0:
-		return "stopped", ""
-	case (ui.Kind == "song" || ui.Kind == "live") && ui.CursorRow != nil:
+		return fmt.Sprintf("%s %02X %s %X", ui.Kind, *ui.Number, unit, *ui.PlayRow), "", true
+	case !playing && (shows || clock.known):
+		return "stopped", "", false
+	case (ui.Kind == "song" || ui.Kind == "live") && ui.CursorRow != nil && playing:
 		// Notes play, but no marker shows: the rows playing are scrolled off.
-		return "", fmt.Sprintf("the rows playing were off the %s view's screen (its cursor on row %02X)", ui.Kind, *ui.CursorRow)
+		return "", fmt.Sprintf("the rows playing were off the %s view's screen (its cursor on row %02X)", ui.Kind, *ui.CursorRow), true
+	case ui.Kind == "":
+		return "", "the screen wasn't read", playing
+	case !shows:
+		return "", "the " + ui.Kind + " view shows neither the song position nor the track display", playing
 	}
-	if ui.Kind == "" {
-		return "", "the screen wasn't read"
-	}
-	return "", "the " + ui.Kind + " view shows no song position"
+	return "", "the " + ui.Kind + " view shows no song position", playing
 }
 
 // positions are the screen's positions during a recording.
@@ -380,12 +449,26 @@ func (p positions) at(offset time.Duration) any {
 		return p.seen[cur].text
 	}
 	for i := cur; i >= 0; i-- {
-		if ps := p.seen[i]; ps.text != "" {
-			return fmt.Sprintf("%s (seen %.1f s before)", ps.text, t.Sub(ps.at).Seconds())
+		ps := p.seen[i]
+		switch {
+		case ps.text == "":
+			continue
+		case p.seen[cur].playing && ps.text == "stopped": // playback started since
+			return playingUnseen
+		case p.seen[cur].playing:
+			return fmt.Sprintf("%s (%s seen %.1f s before)", playingUnseen, ps.text, t.Sub(ps.at).Seconds())
 		}
+		return fmt.Sprintf("%s (seen %.1f s before)", ps.text, t.Sub(ps.at).Seconds())
+	}
+	if p.seen[cur].playing {
+		return playingUnseen
 	}
 	return nil
 }
+
+// playingUnseen is a position when the M8 plays but the screen doesn't
+// show where.
+const playingUnseen = "playing, position not on screen"
 
 // blind is why the screen showed no position, at some point.
 func (p positions) blind() []string {
@@ -470,17 +553,25 @@ func listenReport(s audio.Summary, where positions, mix any, source, playback st
 	return report
 }
 
-// watchPositions gives add each screen the model records, with its song
-// position, until ctx ends.
-func watchPositions(ctx context.Context, m *model.Model, add func(position)) {
+// watchPositions gives add each screen the model records, and each change
+// of what the MIDI clock says of playback, with its song position, until
+// ctx ends.
+func (s *Server) watchPositions(ctx context.Context, add func(position)) {
 	var last time.Time
+	var lastClock clockSays
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if ui := m.UI(); !ui.Seen.Equal(last) {
-			last = ui.Seen
-			text, why := songPosition(ui)
-			add(position{at: ui.Seen, text: text, why: why})
+		now := time.Now()
+		ui, clock := s.model.UI(), s.clockPlays(now)
+		if !ui.Seen.Equal(last) || clock != lastClock {
+			at := ui.Seen
+			if ui.Seen.Equal(last) || at.IsZero() { // the clock changed
+				at = now
+			}
+			last, lastClock = ui.Seen, clock
+			text, why, playing := songPosition(ui, s.profile().Firmware.Layout.NoTrackDisplay, clock)
+			add(position{at: at, text: text, why: why, playing: playing})
 		}
 		select {
 		case <-ctx.Done():
