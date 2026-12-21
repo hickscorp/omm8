@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -81,6 +82,28 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
 	dl, _ := port.(interface{ SetWriteDeadline(time.Time) error })
+	if dl != nil {
+		// Stopping ends a write waiting for m8c at once. The deadline is
+		// the port's: cleared on return, or the next Run's replies on the
+		// same PTY would fail. The lock keeps a late stop from setting it
+		// again after that.
+		var mu sync.Mutex
+		done := false
+		stop := context.AfterFunc(ctx, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if !done {
+				dl.SetWriteDeadline(time.Now())
+			}
+		})
+		defer func() {
+			stop()
+			mu.Lock()
+			defer mu.Unlock()
+			done = true
+			dl.SetWriteDeadline(time.Time{})
+		}()
+	}
 	dropping := false
 	for {
 		select {
@@ -91,7 +114,10 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 				return err
 			}
 		case data, ok := <-stream:
-			if !ok {
+			// select picks at random among ready cases: with frames
+			// queued, it could write several more, each waiting
+			// writeWait, before it sees ctx is done.
+			if !ok || ctx.Err() != nil {
 				return nil
 			}
 			if dl != nil {

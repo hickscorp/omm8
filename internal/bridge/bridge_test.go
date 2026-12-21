@@ -153,7 +153,7 @@ func TestRunTwice(t *testing.T) {
 	}
 
 	go (&Bridge{Conn: conn}).Run(ctx, pty)
-	fd, err := unix.Open(pty.Path, unix.O_RDWR|unix.O_NOCTTY, 0)
+	fd, err := unix.Open(pty.Path, unix.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK, 0) // non-blocking: the read deadline below works
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestNoM8c(t *testing.T) {
 	stop()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(time.Second):
 		t.Fatal("Run did not stop: a write to the PTY is blocked")
 	}
 }
