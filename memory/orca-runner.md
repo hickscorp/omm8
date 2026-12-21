@@ -1,16 +1,14 @@
 ---
 name: orca-runner
-description: Where omm8's Forgejo CI runs (Orca, rootless Podman, host network) and where that setup is documented
+description: Where omm8's Forgejo CI runs (a self-hosted runner with rootless Podman and the host network, no Docker); its setup lives outside this repository
 metadata:
   type: reference
 ---
 
-omm8's CI (`runs-on: orca`) runs on the host Orca, runner `ci`, as the user `runner`, with rootless
-Podman: there is no Docker there. Job containers use Orca's host network, so what Orca reaches, a
-job reaches (api.github.com and uploads.github.com do, checked 2026-12-20). To try something as a
-job would: `ssh runner@orca.hq.internal 'podman run --rm --network host IMAGE ...'`.
+omm8's CI (`runs-on: orca`) runs on a self-hosted Forgejo runner with rootless Podman: there is no
+Docker there. Job containers use the runner host's network, so what that host reaches, a job reaches
+(api.github.com and uploads.github.com do, checked 2026-12-20).
 
-The setup (runner config, cache, labels) lives in the user's Infrastructure project
-(`~/Documents/Infrastructure` on the host, not mounted in the dev container):
-`services/apps/forgejo-runner/ci/config.yaml`, `md/hosts/orca.md`. Its Claude transcripts are under
-the host's `~/.claude/projects/` folder for that project. Related: [[omm8-direction]].
+The runner's setup (config, cache, labels) lives in the user's infrastructure project, which the dev
+container doesn't mount. Ask the user when a CI problem needs it; never write its host names,
+accounts or paths here: this repository is public. Related: [[omm8-direction]], [[no-personal-paths]].

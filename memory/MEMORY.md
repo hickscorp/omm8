@@ -1,6 +1,7 @@
 - [omm8 direction](omm8-direction.md): design principles: shared M8, snapshots not events, declarative writes, MIDI for live moves, macros checked on screen, model profiles, pure Go
 - [Repository audiences](repo-audiences.md): the repo is for development; users start from the README with a release binary, no checkout; all tooling in the dev container
-- [Orca runner](orca-runner.md): CI runs on Orca with rootless Podman and the host network, no Docker; its setup is in the Infrastructure project
+- [CI runner](orca-runner.md): CI runs on a self-hosted runner with rootless Podman and the host network, no Docker; its setup lives outside the repository, never named here
+- [Developer skills are private](dev-skills-private.md): skills for developing omm8 live in the gitignored .claude/skills/, never in the repository
 - [No personal paths](no-personal-paths.md): never commit host paths or account names; main is public on GitHub
 - [Feature branches](feature-branches.md): one feature branch per change, pushed to origin, in its own worktree when another session holds the main checkout; the user opens PRs and merges, so give them the merge order; never commit to main
 - [Generative follow-ups](generative-followups.md): ideas 1-6 merged; listening (idea 7) postponed; conductor GRV and the gate/octave recipes not yet played on the M8
