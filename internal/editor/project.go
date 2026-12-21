@@ -18,6 +18,12 @@ func (e *Editor) GotoProject() (view.View, error) {
 	return v, err
 }
 
+// GotoProjectItem puts the cursor on item of the project view's row label
+// ("PROJECT", "LOAD"), read on screen. It only moves the cursor.
+func (e *Editor) GotoProjectItem(label, item string) (view.View, error) {
+	return e.gotoProjectItem(label, item)
+}
+
 // ProjectLabel is the label of the project setting name means: the label
 // itself, or a label the screen cuts short ("LIVE QUANTIZE" is "LIVE
 // QUANTIZ"). It is "" when the project has no such setting.
