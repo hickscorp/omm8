@@ -168,9 +168,9 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 			}
 		}
 		b.logf("bridge: the other side connected")
-		return b.Conn.Redraw(ctx)
+		b.redraw(ctx)
 	case 'R':
-		return b.Conn.Redraw(ctx)
+		b.redraw(ctx)
 	case 'D': // m8c leaving: omm8 keeps the M8
 		b.logf("bridge: the other side disconnected")
 		b.letGo()
@@ -202,4 +202,19 @@ func (b *Bridge) letGo() {
 		b.Conn.SetPlayerButtons(0)
 		b.logf("bridge: let go of the buttons the other side held")
 	}
+}
+
+// redrawWait bounds how long a redraw m8c asks for waits for omm8's
+// action under way: omm8's longest writes take seconds, not minutes.
+const redrawWait = 30 * time.Second
+
+// redraw asks the M8 for a full redraw for the other side, once omm8's
+// action under way has ended, without holding up the other side's
+// buttons meanwhile.
+func (b *Bridge) redraw(ctx context.Context) {
+	go func() {
+		if err := b.Conn.RedrawWhenIdle(ctx, redrawWait); err != nil && ctx.Err() == nil {
+			b.logf("bridge: redraw for the other side: %v", err)
+		}
+	}()
 }

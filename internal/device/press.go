@@ -10,24 +10,39 @@ import (
 	"omm8/internal/wire"
 )
 
-// SetButtons sends a button state: omm8's own press.
+// SetButtons sends a button state: omm8's own press. The M8 gets it with
+// the buttons the player holds.
 func (c *Conn) SetButtons(b wire.Buttons) error {
 	c.mu.Lock()
 	c.state.LastPress = time.Now()
 	c.mu.Unlock()
-	return c.send(wire.Controller(b))
+	c.buttonsMu.Lock()
+	defer c.buttonsMu.Unlock()
+	c.ownButtons = b
+	return c.send(wire.Controller(b | c.playerButtons))
 }
 
-// SetPlayerButtons sends the player's button state, from the bridge: the
-// screen changes it causes are the player's, not omm8's. It wakes the
-// waiters, so the layers above see the player's press at once.
+// SetPlayerButtons sends the player's button state, from the bridge or the
+// web UI, with the buttons omm8 holds: the screen changes it causes are
+// the player's, not omm8's. It wakes the waiters, so the layers above see
+// the player's press at once.
 func (c *Conn) SetPlayerButtons(b wire.Buttons) error {
 	c.mu.Lock()
 	c.state.LastPlayerPress = time.Now()
 	c.state.PlayerPresses++
 	c.notify()
 	c.mu.Unlock()
-	return c.send(wire.Controller(b))
+	c.buttonsMu.Lock()
+	defer c.buttonsMu.Unlock()
+	c.playerButtons = b
+	return c.send(wire.Controller(c.ownButtons | b))
+}
+
+// PlayerHeld is the buttons the player holds down now.
+func (c *Conn) PlayerHeld() wire.Buttons {
+	c.buttonsMu.Lock()
+	defer c.buttonsMu.Unlock()
+	return c.playerButtons
 }
 
 // timing is the press timing of the connected hardware.

@@ -312,3 +312,21 @@ func TestClaim(t *testing.T) {
 		t.Fatalf("after the user's move: claimed %v, %s", tu.Claimed(), res.Text())
 	}
 }
+
+// While the player holds a button, no action starts, forced or not: the
+// M8 would get omm8's presses combined with it.
+func TestPlayerHoldingAButton(t *testing.T) {
+	r, tu := newRig(t)
+	tu.Wait = 0
+	r.conn.SetPlayerButtons(wire.Shift)
+	ran := false
+	res := tu.Do(context.Background(), Options{Force: true}, func(*editor.Editor) (any, error) { ran = true; return nil, nil })
+	if res.Status != Busy || ran || !strings.Contains(res.Reason, "holding shift") {
+		t.Fatalf("status %s, ran %v: %s", res.Status, ran, res.Text())
+	}
+	r.conn.SetPlayerButtons(0)
+	res = tu.Do(context.Background(), Options{Force: true}, func(*editor.Editor) (any, error) { ran = true; return nil, nil })
+	if res.Status != OK || !ran {
+		t.Fatalf("after letting go: %s", res.Text())
+	}
+}

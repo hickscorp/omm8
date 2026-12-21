@@ -228,6 +228,12 @@ func (t *Turns) Do(ctx context.Context, opt Options, action func(*editor.Editor)
 				"Retry in a moment, or pass force=true if the user asked for this now."}
 		}
 	}
+	// Never forced: the M8 gets the union of both hands' buttons, so a
+	// SHIFT the player holds would turn omm8's DOWN into SHIFT+DOWN.
+	if held := conn.PlayerHeld(); held != 0 {
+		return Result{Status: Busy, Notes: notes(released), Reason: fmt.Sprintf("the user is holding %s on the M8, "+
+			"and omm8's presses would combine with it. Nothing was changed. Retry once they let go", held)}
+	}
 	if busy := t.inTheMiddle(conn, opt.Force); busy != "" {
 		return Result{Status: Busy, Notes: notes(released), Reason: busy + ". Nothing was changed.", Screen: conn.Render()}
 	}

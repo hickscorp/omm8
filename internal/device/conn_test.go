@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"omm8/internal/raster"
 	"omm8/internal/wire"
 )
 
@@ -288,5 +289,67 @@ func TestRedrawsAreNoChange(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	if n := counted(colored('S', 1, 3, red)); n != 1 {
 		t.Errorf("a change long after counted %d, want 1", n)
+	}
+}
+
+// The M8 gets the union of omm8's and the player's buttons: neither lets go
+// of what the other holds, and a handshake lets go of both.
+func TestButtonsUnion(t *testing.T) {
+	f := newFake()
+	c := connect(t, f)
+	last := func() wire.Buttons {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.buttons[len(f.buttons)-1]
+	}
+	c.SetPlayerButtons(wire.Shift)
+	c.SetButtons(wire.Edit)
+	if b := last(); b != wire.Shift|wire.Edit {
+		t.Fatalf("omm8's EDIT: sent %s", b)
+	}
+	c.SetPlayerButtons(0)
+	if b := last(); b != wire.Edit {
+		t.Fatalf("the player let go: sent %s, want omm8's EDIT still down", b)
+	}
+	if c.PlayerHeld() != 0 {
+		t.Fatalf("player holds %s", c.PlayerHeld())
+	}
+	c.SetPlayerButtons(wire.Down)
+	if err := c.Handshake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b := last(); b != 0 || c.PlayerHeld() != 0 {
+		t.Fatalf("after a handshake: sent %s, player holds %s", b, c.PlayerHeld())
+	}
+}
+
+// A redraw m8c asks for waits for omm8's action under way to end.
+func TestRedrawWhenIdle(t *testing.T) {
+	c := connect(t, newFake())
+	clears := func() (n int) {
+		c.WithScreen(func(s *raster.Screen) { n = s.Clears })
+		return n
+	}
+	before := clears()
+	end := c.BeginAction()
+	done := make(chan error, 1)
+	go func() { done <- c.RedrawWhenIdle(context.Background(), 5*time.Second) }()
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("redrew during an action: %v", err)
+	default:
+	}
+	if clears() != before {
+		t.Fatal("the screen was cleared during an action")
+	}
+	end()
+	select {
+	case err := <-done:
+		if err != nil || clears() == before {
+			t.Fatalf("after the action: %v, clears %d", err, clears())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no redraw after the action ended")
 	}
 }

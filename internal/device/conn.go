@@ -65,6 +65,13 @@ type Conn struct {
 	acting int                      // omm8 actions running
 	held   wire.Buttons             // modifiers kept down by a 'chord~'
 
+	// The M8 has one set of buttons, pressed by omm8 and by the player (the
+	// bridge, the web UI): it is sent the union of both, as two hands on it
+	// would press, so neither lets go of what the other holds.
+	buttonsMu     sync.Mutex   // orders button states, and guards the two below
+	ownButtons    wire.Buttons // omm8's, as last set
+	playerButtons wire.Buttons // the player's, as last set
+
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
 	closed bool          // Close was called (c.mu)
@@ -383,6 +390,7 @@ func (c *Conn) BeginAction() (end func()) {
 		once.Do(func() {
 			c.mu.Lock()
 			c.acting--
+			c.notify() // RedrawWhenIdle waits for it
 			c.mu.Unlock()
 		})
 	}
@@ -413,7 +421,7 @@ func (c *Conn) Close() error {
 	c.mu.Unlock()
 	// Best effort: the port may already be gone. Buttons held by a 'chord~'
 	// go up first, with time for the M8 to take it before the disconnect.
-	_ = c.send(wire.Controller(0))
+	c.releaseAll()
 	_, gap := c.timing()
 	time.Sleep(gap)
 	_ = c.send(wire.Disconnect)
@@ -585,7 +593,7 @@ func (c *Conn) Handshake(ctx context.Context) error {
 		}
 		// An earlier session that ended without letting go (killed, or a
 		// crash) may have left a button down: release everything.
-		_ = c.send(wire.Controller(0))
+		c.releaseAll()
 		// The clear comes first; then the title and the grid.
 		if _, err := c.waitFor(ctx, hw.Drawn, func() bool { return c.screen.CharCount() >= hw.DrawnChars }); err != nil {
 			return err
@@ -638,4 +646,28 @@ func (c *Conn) Unverified() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.unverified
+}
+
+// releaseAll lets go of every button, omm8's (those held by a 'chord~'
+// included) and the player's, and forgets them, so what is recorded as
+// down matches what the M8 was last sent.
+func (c *Conn) releaseAll() {
+	c.mu.Lock()
+	c.held = 0
+	c.mu.Unlock()
+	c.buttonsMu.Lock()
+	defer c.buttonsMu.Unlock()
+	c.ownButtons, c.playerButtons = 0, 0
+	_ = c.send(wire.Controller(0))
+}
+
+// RedrawWhenIdle is Redraw for the other side of the bridge (m8c), which
+// doesn't take turns: it waits up to timeout for omm8's action under way
+// to end, since a full redraw in the middle of one would read as the
+// screen changing under it, and a handshake would let go of its buttons.
+func (c *Conn) RedrawWhenIdle(ctx context.Context, timeout time.Duration) error {
+	if _, err := c.waitFor(ctx, timeout, func() bool { return c.acting == 0 }); err != nil {
+		return err
+	}
+	return c.Redraw(ctx)
 }
