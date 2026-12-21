@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -200,5 +202,76 @@ func TestSongPageMissing(t *testing.T) {
 	}
 	if got := songPageMissing(whole, 1, 3); got != -1 {
 		t.Errorf("rows 1-2 of a whole page: row %d missing", got)
+	}
+}
+
+// A song-row copy cancelled while selecting, or whose OPTION is dropped
+// twice, closes the selection: the next write finds the cursor, and a
+// retry works.
+func TestInsertSongRowsLeavesNoSelection(t *testing.T) {
+	t.Run("cancelled", func(t *testing.T) {
+		r := songRig(t)
+		ctx, cancel := context.WithCancel(r.ctx)
+		defer cancel()
+		r.m8.Do(func(m *vm8.M8) {
+			m.AfterPress = func(m *vm8.M8) {
+				if m.Selecting() {
+					cancel()
+				}
+			}
+		})
+		ed := New(ctx, r.conn, r.model, r.obs)
+		if _, err := ed.InsertSongRows(2, 0, 2, 1, 2); !errors.Is(err, context.Canceled) {
+			r.fail(t, ed, fmt.Errorf("want a cancel, got %v", err))
+		}
+		r.m8.Do(func(m *vm8.M8) { m.AfterPress = nil })
+		if r.m8.Selecting() {
+			t.Fatal("the selection is still open")
+		}
+		ed = r.editor()
+		if _, err := ed.SetSong(map[SongCell]*int{{3, 3}: ptr(9)}); err != nil {
+			r.fail(t, ed, err)
+		}
+	})
+	t.Run("option dropped", func(t *testing.T) {
+		r := songRig(t)
+		armed := false
+		r.m8.Do(func(m *vm8.M8) {
+			m.AfterPress = func(m *vm8.M8) {
+				if m.Selecting() && !armed { // the OPTIONs that copy
+					armed, m.DropPresses = true, map[wire.Buttons]int{wire.Option: 2}
+				}
+			}
+		})
+		ed := r.editor()
+		if _, err := ed.InsertSongRows(2, 0, 2, 1, 2); err == nil || !strings.Contains(err.Error(), "unchanged") {
+			r.fail(t, ed, fmt.Errorf("want a failure before the paste, got %v", err))
+		}
+		if r.m8.Selecting() {
+			t.Fatal("the selection is still open")
+		}
+		ed = r.editor()
+		if _, err := ed.InsertSongRows(2, 0, 2, 1, 2); err != nil {
+			r.fail(t, ed, err)
+		}
+		want := " 01 02 03\n 04 05 06\n 01 02 --\n 04 05 --\n 07 08 --\n -- -- --\n -- -- --\n -- -- --\n"
+		if got := songOf(r.m8); got != want {
+			t.Fatalf("song:\n%s\nwant\n%s", got, want)
+		}
+	})
+}
+
+// A song view without a cursor (a selection left open) gets one OPTION,
+// which closes the selection, before a move gives up.
+func TestMoveCursorClosesSelection(t *testing.T) {
+	r := songRig(t)
+	r.m8.UserPress(wire.Shift | wire.Option)
+	if !r.m8.Selecting() {
+		t.Fatal("no selection opened")
+	}
+	ed := r.editor()
+	ed.Observe()
+	if _, err := ed.SetSong(map[SongCell]*int{{3, 3}: ptr(9)}); err != nil {
+		r.fail(t, ed, err)
 	}
 }

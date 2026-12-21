@@ -294,6 +294,9 @@ func (m *M8) SetLast(col string, v int) { m.last[col] = v }
 // Picking tells whether the effect picker is open.
 func (m *M8) Picking() bool { return m.picking }
 
+// Selecting tells whether a selection is open (select.go).
+func (m *M8) Selecting() bool { return m.sel != nil }
+
 // PressLocked is a user's press, made with the lock held.
 func (m *M8) PressLocked(chord wire.Buttons) {
 	held := m.buttons

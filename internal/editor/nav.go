@@ -310,11 +310,23 @@ func (e *Editor) MoveCursor(row *int, column string) (view.View, error) {
 		return v, errorf("no grid in %s view", v.Kind)
 	}
 	var err error
+	closed := false
 	// Press all the moves at once, then read where the cursor ended: a
 	// press dropped during playback leaves it short, and the next pass
 	// makes up the difference.
 	for range 6 {
 		if v.CursorRow == nil || v.CursorColumn == nil || !slices.Contains(order, *v.CursorColumn) {
+			// A selection left open hides the cursor, and omm8 can't read
+			// one: OPTION closes it (copying it), and does nothing else in
+			// the song view.
+			if v.Kind == "song" && !closed {
+				closed = true
+				if _, err = e.Press("option"); err != nil {
+					return v, err
+				}
+				v = e.waitFor(func(w view.View) bool { return w.CursorRow != nil }, e.waits().Copied)
+				continue
+			}
 			return v, errorf("cursor not found on %s", v.Summary())
 		}
 		var moves []string

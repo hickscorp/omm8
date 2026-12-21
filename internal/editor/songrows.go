@@ -151,7 +151,7 @@ func insertedSong(before songRead, at, from, count, t0, t1 int) map[model.Key]st
 // copySongRows selects count rows from song row from on, in tracks t0-t1,
 // and copies them (OPTION ends the selection with a copy). A dropped press
 // leaves the song unchanged, and is an *Error.
-func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
+func (e *Editor) copySongRows(from, count, t0, t1 int) (v view.View, err error) {
 	if _, err := e.GotoView("song"); err != nil {
 		return e.View(), err
 	}
@@ -159,6 +159,14 @@ func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
 	if _, err := e.MoveCursor(&row, fmt.Sprintf("track%d", t0)); err != nil {
 		return e.View(), err
 	}
+	// From shift+option on, a failure (a press dropped, the call cancelled)
+	// may leave the selection open: it hides the cursor, and turns the
+	// player's next EDIT+OPTION into a cut. Close it, even when cancelled.
+	defer func() {
+		if err != nil {
+			_, _ = e.closeSelection("song")
+		}
+	}()
 	moves := []string{"shift+option"}
 	if count > 1 {
 		moves = append(moves, fmt.Sprintf("down*%d", count-1))
@@ -167,8 +175,7 @@ func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
 		moves = append(moves, fmt.Sprintf("right*%d", t1-t0))
 	}
 	moves = append(moves, "option")
-	v, err := e.Press(strings.Join(moves, " "))
-	if err != nil {
+	if v, err = e.Press(strings.Join(moves, " ")); err != nil {
 		return v, err
 	}
 	// After a copy the cursor is on the row below the selection, in the
