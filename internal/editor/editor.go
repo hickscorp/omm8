@@ -96,14 +96,10 @@ type Editor struct {
 	// while other tracks had one, when omm8 wrote their song cells.
 	stillTracks map[int]bool
 	at          *view.Position // where the editor last put the cursor
-	// instrumentWas is the instrument the instrument view showed before
-	// omm8 stepped the table view through other instruments' tables
-	// (which makes them current) to reach a table above them: Restore
-	// puts it back.
-	instrumentWas *int
-	lastEditTap   time.Time // last lone EDIT
-	lastEditAny   time.Time // last chord with EDIT
-	started       time.Time // when the action began
+	trail       trail          // what Restore puts back besides the view (nav.go)
+	lastEditTap time.Time      // last lone EDIT
+	lastEditAny time.Time      // last chord with EDIT
+	started     time.Time      // when the action began
 }
 
 // New returns an editor for one action. model and obs may be nil.
@@ -162,11 +158,11 @@ func (e *Editor) View() view.View {
 	for range blink.Tries {
 		e.conn.WithScreen(func(s *raster.Screen) { v = view.ParseWith(s, e.layout()) })
 		if v.CursorText != nil || v.Kind == "unknown" {
-			return v
+			return e.saw(v)
 		}
 		time.Sleep(blink.Gap)
 	}
-	return v
+	return e.saw(v)
 }
 
 // lines is the screen's text.

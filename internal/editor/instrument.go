@@ -147,21 +147,11 @@ func (e *Editor) OpenTable(number int) (view.View, error) {
 // openAuxTable shows table number, above lastInstrument: the table view
 // opens on the current instrument's table and steps its number there. On
 // the M8 (6.6.5) each table it passes up to lastInstrument makes that
-// instrument the current one; Restore puts the first one back.
+// instrument the current one; Restore puts the first one back (trail).
 func (e *Editor) openAuxTable(number, lastInstrument int) (view.View, error) {
 	v, err := e.gotoNumberedView("table")
 	if err != nil {
 		return v, err
-	}
-	if v.Number != nil && e.instrumentWas == nil {
-		c := *v.Number
-		first := c + 1 // stepTo's first step: by 16 while it can
-		if number-c >= 16 {
-			first = c + 16
-		}
-		if c <= lastInstrument && first <= lastInstrument {
-			e.instrumentWas = &c
-		}
 	}
 	return e.stepTo(v, "table", number)
 }
