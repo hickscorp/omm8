@@ -141,11 +141,12 @@ func (e *Editor) placedDrawn(kind string) map[string]string {
 	params := e.params()
 	out := map[string]string{}
 	for _, n := range e.placedNames(kind) {
-		p, ok := params[n]
+		name, _ := e.shownName(kind, n, params)
+		p, ok := params[name]
 		if !ok || !e.layout().PlacedDrawn(kind, n, p.Value) {
 			return nil
 		}
-		out[n] = strings.TrimSpace(p.Value)
+		out[name] = strings.TrimSpace(p.Value)
 	}
 	return out
 }

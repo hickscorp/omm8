@@ -89,6 +89,9 @@ type Layout struct {
 	// scale's are its note names. They are named here, not read. A kind
 	// without cells is read like the other parameter screens.
 	Placed map[string][]Cell
+	// PlacedLabels are the other labels a placed value may show left of
+	// it on its row, by its name: the value is then named as shown.
+	PlacedLabels map[string][]string
 
 	// EQTypes and EQModes are the names an EQ band's TYPE and MODE take,
 	// in the order the M8 steps through them.
@@ -189,6 +192,12 @@ func (l *Layout) PlacedDrawn(kind, name, value string) bool {
 		re, _ = formats.LoadOrStore(format, regexp.MustCompile(`^(?:`+format+`)$`))
 	}
 	return re.(*regexp.Regexp).MatchString(value)
+}
+
+// PlacedNames are the names a placed value may have: its own, then the
+// labels the screen may show for it instead (PlacedLabels).
+func (l *Layout) PlacedNames(name string) []string {
+	return append([]string{name}, l.PlacedLabels[name]...)
 }
 
 // formats are the CellFormats compiled, by pattern.
@@ -374,6 +383,10 @@ func (f Firmware) clone() Firmware {
 	for k, cells := range l.Placed {
 		l.Placed[k] = slices.Clone(cells)
 	}
+	l.PlacedLabels = maps.Clone(l.PlacedLabels)
+	for k, labels := range l.PlacedLabels {
+		l.PlacedLabels[k] = slices.Clone(labels)
+	}
 	l.Blocks = slices.Clone(l.Blocks)
 	l.CharPicker.Layouts = slices.Clone(l.CharPicker.Layouts)
 	l.CharPicker.Keys = slices.Clone(l.CharPicker.Keys)
@@ -501,6 +514,9 @@ var firmware6 = Firmware{
 			// The EQ editors, seen on 6.6.5: the same table on each.
 			"mix eq": eqCells(), "modfx eq": eqCells(), "delay eq": eqCells(), "reverb eq": eqCells(),
 		},
+		// The mixer's first row read SPEAKER VOL on a Model:02 with 6.6.5
+		// (the manual says OUTPUT VOL).
+		PlacedLabels: map[string][]string{"OUTPUT VOL": {"SPEAKER VOL"}},
 		// From the manual [p. 32-33], in its order.
 		EQTypes: []string{"LOWCUT", "LOWSHELF", "BELL", "BANDPASS", "HI.SHELF", "HI.CUT", "ALLPASS"},
 		EQModes: []string{"STEREO", "MID", "SIDE", "LEFT", "RIGHT"},

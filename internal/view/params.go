@@ -83,7 +83,7 @@ func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 		lines := toLines(s.Lines())
 		kind, _, _ := title(lines, lay)
 		if cells := lay.Placed[kind]; len(cells) > 0 {
-			return placedParams(lines, cells)
+			return placedParams(lines, cells, lay.PlacedLabels)
 		}
 		blocks = slices.Contains(lay.Blocks, kind)
 	}
@@ -258,15 +258,22 @@ func nameParams(found []*foundParam, blocks bool) map[string]Param {
 }
 
 // placedParams reads values at the places the profile gives (the mixer).
-// A value not drawn yet is "".
-func placedParams(lines []line, cells []profile.Cell) map[string]Param {
+// A value not drawn yet is "". A value whose row shows one of its other
+// labels (labels, by name) left of it is named as shown.
+func placedParams(lines []line, cells []profile.Cell, labels map[string][]string) map[string]Param {
 	params := map[string]Param{}
 	for _, c := range cells {
-		value := ""
+		value, name := "", c.Name
 		if c.Row < len(lines) {
 			value = strings.TrimSpace(lines[c.Row].cell(c.Col, c.Width))
+			left := strings.TrimSpace(lines[c.Row].cell(0, c.Col))
+			for _, l := range labels[c.Name] {
+				if strings.HasSuffix(left, l) {
+					name = l
+				}
+			}
 		}
-		params[c.Name] = Param{c.Row, c.Col, value}
+		params[name] = Param{c.Row, c.Col, value}
 	}
 	return params
 }

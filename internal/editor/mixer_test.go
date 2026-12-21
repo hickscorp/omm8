@@ -43,6 +43,23 @@ func TestSetMixer(t *testing.T) {
 	if err != nil || params["DJF"] != "80" || params["TRACK 3"] != "A0" || len(params) != 24 {
 		t.Fatalf("read %v %v", params, err)
 	}
+	// The output level is answered as the screen labels it (SPEAKER VOL on
+	// 6.6.5), and set by either name.
+	if _, ok := params["OUTPUT VOL"]; ok || params["SPEAKER VOL"] != "E8" || got["mixer SPEAKER VOL"] != "F0>E8" {
+		t.Fatalf("output level: read %v, receipts %v", params, got)
+	}
+	ed = r.editor()
+	if _, err := ed.SetMixer(map[string]string{"SPEAKER VOL": "E0"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Mixer["OUTPUT VOL"] != 0xE0 {
+			t.Errorf("OUTPUT VOL = %02X, want E0", m.Mixer["OUTPUT VOL"])
+		}
+	})
+	if e, ok := r.model.Get(model.MixerKey("SPEAKER VOL")); !ok || e.Value != "E0" {
+		t.Fatalf("model SPEAKER VOL %+v", e)
+	}
 
 	// A label the mixer doesn't have changes nothing.
 	presses := r.m8.Presses()

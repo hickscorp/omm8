@@ -673,11 +673,18 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 			}
 		}
 	case (v.Kind == Mixer || v.Kind == Effects || IsEQ(v.Kind) || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
-		names := m.placed[v.Kind]
-		for _, l := range names {
-			if value, ok := v.Params[l]; !ok || !m.layout.PlacedDrawn(v.Kind, l, value) {
+		var names []string // as shown: a value may show another label (SPEAKER VOL)
+		for _, l := range m.placed[v.Kind] {
+			name := l
+			for _, n := range m.layout.PlacedNames(l) {
+				if _, ok := v.Params[n]; ok {
+					name = n
+				}
+			}
+			if value, ok := v.Params[name]; !ok || !m.layout.PlacedDrawn(v.Kind, l, value) {
 				return // half drawn
 			}
+			names = append(names, name)
 		}
 		for _, l := range names {
 			k := Key{Kind: v.Kind, Column: l}
