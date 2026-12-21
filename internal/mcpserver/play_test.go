@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -117,5 +118,32 @@ func TestListenPlayingOffScreen(t *testing.T) {
 	}
 	if notes := fmt.Sprint(v["notes"]); !strings.Contains(notes, "no song position while the rows playing were off the song view's screen (its cursor on row 00)") {
 		t.Errorf("notes: %s", notes)
+	}
+}
+
+// Once m8_midi_mappings read the song's mappings, m8_midi_cc says a CC the
+// song doesn't map moves nothing, instead of asking to read them.
+func TestCCNotMappedInTheSong(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s := New(ctx, Options{})
+	t.Cleanup(s.Close)
+	s.midi = &fakeMIDI{}
+	if got := contentText(s.midiCC(119, 64, nil, 0, nil)); !strings.Contains(got, "If it is mapped, m8_midi_mappings tells omm8") {
+		t.Fatalf("before reading: %s", got)
+	}
+	s.mappings(map[string]map[string]string{
+		"00": {"CH": "1", "CTL": "1", "V": "--", "MIN": "00", "MAX": "FF", "DEST": "I00:CUTOFF"},
+		"01": {"CH": "1", "CTL": "5", "V": "--", "MIN": "00", "MAX": "FF", "DEST": "MIX:VOL"},
+	})
+	if got := contentText(s.midiCC(119, 64, nil, 0, nil)); !strings.Contains(got, "CC 119 is not mapped in this song") {
+		t.Errorf("unmapped: %s", got)
+	}
+	if got := contentText(s.midiCC(5, 64, nil, 0, nil)); !strings.Contains(got, "CC 5 is mapped in this song, but not to an instrument parameter") {
+		t.Errorf("mapped elsewhere: %s", got)
+	}
+	if got := contentText(s.midiCC(1, 64, nil, 0, nil)); !strings.Contains(got, "(instrument 00 CUTOFF)") || strings.Contains(got, "note:") {
+		t.Errorf("mapped: %s", got)
 	}
 }

@@ -299,6 +299,9 @@ type learnedMap struct {
 // stale (a reconnect, a load, a prompt): the song may have others now.
 // s.mu is held; since is s.model.StaleSince(), read before taking it.
 func (s *Server) forgetStale(since time.Time) {
+	if s.mapsRead.Before(since) {
+		s.mapsRead, s.mappedCCs = time.Time{}, nil
+	}
 	for on, ls := range s.midiMaps {
 		ls = slices.DeleteFunc(ls, func(l learnedMap) bool { return l.at.Before(since) })
 		if len(ls) == 0 {
@@ -325,6 +328,9 @@ func (s *Server) learnMap(on ccOn, key model.Key) {
 		}
 	}
 	s.midiMaps[on] = append(s.midiMaps[on], learnedMap{key, time.Now()})
+	if s.mappedCCs != nil {
+		s.mappedCCs[on.cc] = true
+	}
 }
 
 // mappedOn are the channels omm8 knows cc is mapped on, in order. s.mu is
@@ -398,6 +404,8 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 		delete(s.ramps, key)
 	}
 	moves := slices.Clone(s.midiMaps[key])
+	// The song's mappings, when read: a CC none maps moves nothing.
+	read, mapped := !s.mapsRead.IsZero(), s.mappedCCs[cc]
 	var names []string
 	for _, l := range moves {
 		names = append(names, l.key.Name())
@@ -418,6 +426,12 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 	case len(on) > 0:
 		note = fmt.Sprintf("\nnote: omm8 knows CC %d as mapped on channel %s, not %d: the M8 may ignore it there, "+
 			"and what it changes on screen counts as the user's.", cc, ints(on), ch)
+	case read && !mapped:
+		note = fmt.Sprintf("\nnote: CC %d is not mapped in this song, as m8_midi_mappings read it: it moves nothing, "+
+			"unless mapped since (m8_midi_map maps it).", cc)
+	case read:
+		note = fmt.Sprintf("\nnote: CC %d is mapped in this song, but not to an instrument parameter on channel %d, which omm8 would follow: "+
+			"what it changes on screen counts as the user's.", cc, ch)
 	default:
 		// omm8 keeps the mappings in memory only: after a restart, a CC
 		// mapped in the song still works, but omm8 can't tell what it moves.
@@ -553,7 +567,7 @@ type mapping struct {
 // the screen; its CC and channel are decimal.
 func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
 	out := []mapping{}
-	learned := map[ccOn][]learnedMap{}
+	learned, ccs := map[ccOn][]learnedMap{}, map[int]bool{}
 	now := time.Now()
 	for _, n := range slices.Sorted(maps.Keys(rows)) {
 		r := rows[n]
@@ -567,6 +581,7 @@ func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
 			mp.Value = &val
 		}
 		out = append(out, mp)
+		ccs[cc] = true
 		// "I00:CUTOFF": instrument 00's CUTOFF.
 		ch, err := strconv.Atoi(strings.TrimSpace(mp.Channel))
 		if inst, label, ok := strings.Cut(mp.Destination, ":"); ok && err == nil && len(inst) == 3 && inst[0] == 'I' {
@@ -578,7 +593,7 @@ func (s *Server) mappings(rows map[string]map[string]string) map[string]any {
 	}
 	// What the song maps now: a mapping the player deleted is forgotten.
 	s.mu.Lock()
-	s.midiMaps = learned
+	s.midiMaps, s.mapsRead, s.mappedCCs = learned, now, ccs
 	s.mu.Unlock()
 	return map[string]any{"mappings": out, "count": len(out)}
 }
