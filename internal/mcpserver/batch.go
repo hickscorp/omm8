@@ -48,7 +48,7 @@ type batchIn struct {
 	Steps      []BatchStep `json:"steps,omitempty"`
 	Background bool        `json:"background,omitempty" jsonschema:"Answer at once and run the steps in the background (m8_state shows them)"`
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
-	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed and the last one"`
+	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, m8_state's and the last one"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
 	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
 }
@@ -426,7 +426,8 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 			status = "FAILED"
 			answer = fmt.Sprintf("FAILED: the answer doesn't contain %s\n%s", quote(st.Expect), answer)
 		}
-		if status != "" || !quiet || i == len(steps)-1 {
+		// m8_state took the user's changes for its answer: quiet keeps it.
+		if status != "" || !quiet || i == len(steps)-1 || st.Tool == "m8_state" {
 			blocks = append(blocks, fmt.Sprintf("-- step %d: %s at %d ms\n%s", i+1, st.Tool, ms(at), answer))
 		}
 		if status == "" {

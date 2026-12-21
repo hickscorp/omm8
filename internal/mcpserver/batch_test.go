@@ -341,3 +341,14 @@ func TestBatchEndedExpires(t *testing.T) {
 	}
 }
 
+// A quiet batch keeps m8_state's answer: it took the user's changes.
+func TestBatchQuietKeepsState(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	out := call(t, cs, "m8_batch", map[string]any{"quiet": true, "steps": []map[string]any{
+		{"tool": "m8_state"}, {"tool": "m8_docs"},
+	}})
+	if !strings.Contains(out, "-- step 1: m8_state at ") || !strings.Contains(out, `"changes"`) {
+		t.Fatalf("quiet:\n%s", out)
+	}
+}
