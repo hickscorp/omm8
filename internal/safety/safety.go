@@ -82,6 +82,10 @@ func Check(v view.View, b wire.Buttons, count int, fw *profile.Firmware) error {
 		return &Error{Reason: fmt.Sprintf("refusing %s on a view omm8 doesn't know (%s): in file browsers and "+
 			"settings EDIT loads, deletes or changes things", b, v.Summary()), unread: true}
 	}
+	if b&(wire.Shift|wire.Edit) == wire.Shift|wire.Edit && slices.Contains(sf.SnapshotRecall, v.Kind) {
+		return &Error{Reason: fmt.Sprintf("refusing %s on the %s view: it recalls the song snapshot, which replaces "+
+			"the whole song, the user's changes since included. Only when the user asks for it (allow_dangerous)", b, v.Kind)}
+	}
 	// The effect picker opens from a grid cell, and refuses nothing more.
 	grid := slices.Contains(gridKinds, v.Kind) || v.Kind == "picker"
 	// On a name, edit+option deletes the character under the cursor.

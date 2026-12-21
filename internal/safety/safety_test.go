@@ -283,3 +283,26 @@ func TestCheckConnCountsThePlayer(t *testing.T) {
 		t.Fatal("down with the player's EDIT passed on an unmeasured M8")
 	}
 }
+
+// SHIFT+EDIT on the mixer and the project view recalls the song snapshot,
+// which replaces the whole song (manual p. 31, 39): refused. On a phrase
+// it pastes, as before.
+func TestSnapshotRecall(t *testing.T) {
+	fw := profile.Fallback().Firmware
+	for _, v := range []view.View{
+		{Kind: "mixer", CursorText: ptr("E0"), CursorColumn: ptr("MIX")},
+		{Kind: "project", CursorText: ptr("120.00"), CursorColumn: ptr("TEMPO")},
+		{Kind: "project", CursorText: ptr("A"), CursorColumn: ptr("NAME")},
+	} {
+		if err := Check(v, wire.Shift|wire.Edit, 1, &fw); err == nil || !strings.Contains(err.Error(), "snapshot") {
+			t.Errorf("shift+edit on %s %s: %v", v.Kind, *v.CursorColumn, err)
+		}
+		if err := Check(v, wire.Edit|wire.Up, 1, &fw); err != nil && v.Kind == "mixer" {
+			t.Errorf("edit+up on the mixer: %v", err)
+		}
+	}
+	phrase := view.View{Kind: "phrase", CursorText: ptr("C-4"), CursorColumn: ptr("note")}
+	if err := Check(phrase, wire.Shift|wire.Edit, 1, &fw); err != nil {
+		t.Errorf("shift+edit on a phrase: %v", err)
+	}
+}

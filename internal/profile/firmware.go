@@ -310,6 +310,9 @@ type Safety struct {
 	DangerousProjectItems []string
 	// SafeProjectRows are project rows whose items only open views.
 	SafeProjectRows []string
+	// SnapshotRecall are the views where SHIFT+EDIT recalls the song
+	// snapshot, which replaces the whole song.
+	SnapshotRecall []string
 	// KeyjazzRecords are the views where a keyjazz note is written into
 	// the cell under the cursor instead of only heard: view kind to the
 	// column it happens on.
@@ -352,6 +355,7 @@ func (f Firmware) clone() Firmware {
 	f.SongFX = slices.Clone(f.SongFX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
+	f.Safety.SnapshotRecall = slices.Clone(f.Safety.SnapshotRecall)
 	f.Safety.KeyjazzRecords = maps.Clone(f.Safety.KeyjazzRecords)
 	return f
 }
@@ -549,6 +553,9 @@ var firmware6 = Firmware{
 			"RENDER", "BUNDLE",
 		},
 		SafeProjectRows: []string{"MIDI"},
+		// The manual (p. 31, 39): SHIFT+EDIT on these recalls the song
+		// snapshot. Whether the M8 asks first is unmeasured.
+		SnapshotRecall: []string{"mixer", "project"},
 		// The manual: notes are inserted with the cursor on a phrase's note
 		// column, previewed elsewhere. Keyjazz too (fw 6.6.5): it wrote the
 		// step's volume and instrument, and cleared its note.
