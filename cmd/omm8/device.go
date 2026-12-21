@@ -15,8 +15,8 @@ import (
 	"omm8/internal/transport"
 )
 
-// detect lists the USB serial devices and marks the M8; it fails if there
-// is none.
+// detect lists the USB serial devices and marks the M8, and says when
+// another program has it; it fails if there is none.
 func detect(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("detect", flag.ContinueOnError)
 	if err := fs.Parse(args); err != nil {
@@ -31,6 +31,9 @@ func detect(ctx context.Context, args []string, out io.Writer) error {
 		}
 		if c.IsM8(ids) {
 			mark = "  <- M8"
+			if transport.Busy(c.Path) {
+				mark += " (in use: m8c or another omm8 has it)"
+			}
 			if found == "" {
 				found = c.Path
 			}
