@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_press` edits the effect settings view (chorus, delay, reverb) without `allow_dangerous`, and writes start from it: omm8 didn't know its title, `EFFECT SETTINGS`, so the safety guard refused every EDIT there and writes answered that the M8 showed an unknown view.
 - `m8_save` presses EDIT on SAVE again, twice at most, when the M8 dropped it during playback: the save failed with `PROJECT > SAVE did not show 'SELECT SAVE DIRECTORY'`.
 - `m8_state` says `claimed: false` as soon as the user uses the M8 after `m8_claim`: it said `true` until the next write.
 

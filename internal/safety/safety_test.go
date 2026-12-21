@@ -9,6 +9,7 @@ import (
 
 	"omm8/internal/device"
 	"omm8/internal/profile"
+	"omm8/internal/raster"
 	"omm8/internal/view"
 	"omm8/internal/vm8"
 	"omm8/internal/wire"
@@ -223,5 +224,34 @@ func TestUnmeasuredRefusesEdit(t *testing.T) {
 	c.SetUnverified(true)
 	if err := Press(ctx, c, "edit", false); err != nil {
 		t.Fatalf("EDIT with --unverified: %v", err)
+	}
+}
+
+// The effect settings view (below the mixer) is known, as the mixer is:
+// EDIT changes its values, and on INPUT EQ opens the EQ editor.
+func TestEffectSettings(t *testing.T) {
+	p := profile.Fallback()
+	s := raster.NewScreen(raster.ConfigFor(p))
+	cell := p.Hardware.Fonts[0].Cell
+	label, value := wire.Color{R: 0x60, G: 0x60, B: 0xFF}, wire.Color{R: 0xFF, G: 0xFF, B: 0xFF}
+	draw := func(row, col int, text string, fg wire.Color) {
+		for i, ch := range []byte(text) {
+			s.Apply(wire.DrawChar{Char: ch, X: (col + i) * cell.X, Y: row * cell.Y, FG: fg})
+		}
+	}
+	draw(3, 1, "EFFECT SETTINGS", value)
+	draw(12, 1, "DELAY  TIME L:R", label)
+	draw(12, 22, "30:30", value)
+	v := view.ParseWith(s, &p.Firmware.Layout)
+	if v.Kind != "effect settings" {
+		t.Fatalf("read as %s", v.Summary())
+	}
+	for _, b := range []wire.Buttons{wire.Edit, wire.Edit | wire.Up} {
+		if err := Check(v, b, 1, &p.Firmware); err != nil {
+			t.Errorf("%s refused: %v", b, err)
+		}
+	}
+	if Check(v, wire.Edit|wire.Option, 1, &p.Firmware) == nil {
+		t.Error("edit+option allowed: it deletes on grids only")
 	}
 }

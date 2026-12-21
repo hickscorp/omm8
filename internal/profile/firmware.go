@@ -284,7 +284,7 @@ var firmware6 = Firmware{
 		Titles: map[string]string{
 			"SONG": "song", "CHAIN": "chain", "PHRASE": "phrase", "INST.": "instrument",
 			"TABLE": "table", "GROOVE": "groove", "SCALE": "scale", "PROJECT": "project",
-			"MIXER": "mixer", "EFFECTS": "effects", "EQ": "eq",
+			"MIXER": "mixer", "EFFECTS": "effects", "EFFECT SETTINGS": "effect settings", "EQ": "eq",
 			"INSTRUMENT POOL": "instrument pool", "INST. MODS": "inst. mods",
 		},
 		LiveTitle: "LIVE",
