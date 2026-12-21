@@ -4,6 +4,8 @@
   "description": "Shared by the editor (Code Spell Checker) and make md. Words are case-insensitive: add the project's terms here, not to user settings.",
   "language": "en-GB,en",
   "words": [
+    "GOARCH",
+    "httptest",
     "FLUTEALCHEMY",
     "TSPFA",
     "CHAC",

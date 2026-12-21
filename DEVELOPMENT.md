@@ -79,6 +79,7 @@ The [README](README.md) and the pages it links to are for people who use a relea
 | [md/releases.md](md/releases.md)                         | Versions, and how a release is made.                                      |
 | [md/listening.md](md/listening.md)                       | Design: the agent hearing the M8 (levels, clipping, silences, spectrum).  |
 | [md/unreachable-screens.md](md/unreachable-screens.md)   | Design: reaching tables 80 to FF, and the other screens omm8 can't open.  |
+| [md/remote.md](md/remote.md)                             | Design: MCP over HTTP with tokens, and the M8 on a Raspberry Pi.          |
 | [internal/reference/topics/](internal/reference/topics/) | The M8 reference the agent reads (`m8_docs`).                             |
 | [AGENTS.md](AGENTS.md), [memory/](memory/)               | Instructions and shared memory for agents working on omm8.                |
 
@@ -90,4 +91,5 @@ The [README](README.md) and the pages it links to are for people who use a relea
 - Speed: fewer screen round trips for long edits.
 - Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings and the scale editor first, then the instrument pool, the EQ editors and the MIDI mappings list. Then tools for writing generative tables.
 - Listening: the agent hears the M8's USB audio as levels, clipping, silences and spectrum, tied to the song position ([md/listening.md](md/listening.md)).
+- Remote omm8: MCP over HTTP with token auth, so agents on any computer reach an M8 plugged into a Raspberry Pi on the network ([md/remote.md](md/remote.md)).
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).
