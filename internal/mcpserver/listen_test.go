@@ -204,9 +204,12 @@ func TestHearing(t *testing.T) {
 		t.Error("m8_state has audio without --audio")
 	}
 	s.startHearing(s.ctx)
-	time.Sleep(1500 * time.Millisecond)
-	state := call(t, cs, "m8_state", nil)
-	if !strings.Contains(state, `"audio": {"clipping":null,"last_s":1.`) || !strings.Contains(state, `"peak_dbfs":[-6,-120]`) {
+	// Once a second is recorded, m8_state sums it up.
+	eventually(t, "a second recorded", func() bool {
+		ws, _, _, err := s.hear.recent(hearState)
+		return err == nil && len(ws) >= 10
+	})
+	if state := call(t, cs, "m8_state", nil); !strings.Contains(state, `"audio": {"clipping":null,"last_s":`) || !strings.Contains(state, `"peak_dbfs":[-6,-120]`) {
 		t.Errorf("m8_state: %s", state)
 	}
 	start := time.Now()
@@ -267,13 +270,22 @@ func TestListensOverlap(t *testing.T) {
 	_, m8, s := client(t)
 	withAudio(s, sine440, sine440)
 	m8.Song[0][0] = 0x01
-	one, two := 1.0, 3.0
+	one, two := 1.0, 4.0
 	var first, second string
 	var wg sync.WaitGroup
-	wg.Go(func() { first = s.listen(s.ctx, listenIn{Seconds: &one, StartPlayback: true}) })
-	time.Sleep(200 * time.Millisecond)
+	firstDone := make(chan struct{})
+	wg.Go(func() {
+		defer close(firstDone)
+		first = s.listen(s.ctx, listenIn{Seconds: &one, StartPlayback: true})
+	})
+	eventually(t, "the first listen starts the song", m8.Playing)
 	wg.Go(func() { second = s.listen(s.ctx, listenIn{Seconds: &two, StartPlayback: true}) })
-	time.Sleep(2500 * time.Millisecond) // the first has ended, the second records
+	eventually(t, "both listen", func() bool {
+		s.listening.mu.Lock()
+		defer s.listening.mu.Unlock()
+		return s.listening.n == 2
+	})
+	<-firstDone // the second still records
 	if !m8.Playing() {
 		t.Error("the first listen stopped the song the second records")
 	}

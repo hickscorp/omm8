@@ -125,12 +125,11 @@ func TestWriteAndRead(t *testing.T) {
 	}
 	// The user changes a cell on the M8: m8_state reports it, once.
 	m8.Do(func(m *vm8.M8) { m.Song[1][0] = 0x0A })
-	time.Sleep(300 * time.Millisecond)
 	// The web UI's m8_state sees it too, and doesn't take it from the agent.
-	res, err := s.Call(context.Background(), "m8_state", nil)
-	if err != nil || res.Error || !strings.Contains(res.Text, "song row 01 track 1") {
-		t.Fatalf("UI state: %v %+v", err, res)
-	}
+	eventually(t, "the UI's m8_state reports the change", func() bool {
+		res, err := s.Call(context.Background(), "m8_state", nil)
+		return err == nil && !res.Error && strings.Contains(res.Text, "song row 01 track 1")
+	})
 	out = call(t, cs, "m8_state", nil)
 	var st struct {
 		View    string
@@ -376,10 +375,9 @@ func TestWriteKeepsLiveMode(t *testing.T) {
 		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
 		m.PlayRows = map[int]int{1: 0}
 	})
-	time.Sleep(300 * time.Millisecond)
-	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"live": true`) {
-		t.Fatalf("state: %s", out)
-	}
+	eventually(t, "m8_state says live", func() bool {
+		return strings.Contains(call(t, cs, "m8_state", nil), `"live": true`)
+	})
 	out := call(t, cs, "m8_write_phrase", map[string]any{
 		"track": 2, "song_row": "00", "chain_row": "0",
 		"steps": []map[string]any{{"row": "0", "note": "E-4"}},
@@ -402,7 +400,6 @@ func TestWriteKeepsLiveMode(t *testing.T) {
 func TestCueEntersLiveMode(t *testing.T) {
 	t.Parallel()
 	cs, m8, _ := client(t)
-	time.Sleep(300 * time.Millisecond)
 	// The test has no MIDI port: the cue itself fails, after live mode.
 	cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "m8_midi_cue", Arguments: map[string]any{"song_row": "00"}})
 	live := false
