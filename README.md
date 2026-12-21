@@ -120,3 +120,7 @@ Since 6.6, the M8 updates itself from its SD card: copy the Model02 `.bin` from 
 | [md/cli.md](md/cli.md)                       | The `omm8` command, the web UI and m8c.                                         |
 | [CHANGELOG.md](CHANGELOG.md)                 | What each release changed.                                                      |
 | [DEVELOPMENT.md](DEVELOPMENT.md)             | Working on omm8.                                                                |
+
+## License
+
+omm8 is free for any noncommercial use (personal, hobby, research, teaching, a charity) under the [PolyForm Noncommercial License 1.0.0](LICENSE): use it, change it and share it, with the license. Commercial use needs the author's permission. The libraries built into omm8 keep their own licenses, which come with each release in `THIRD_PARTY_LICENSES`.
