@@ -101,10 +101,22 @@ stamps and `start_playback`.
 
 - **Coexistence:** omm8 and `parecord` recorded the M8's input at the same
   time, both complete.
-- **On the device:** `m8_listen` connected, recorded through PipeWire, stamped
-  `stopped` and `song row 00`, and stopped the playback it started. The song
-  played was silent (instrument 00 was NONE), so a real signal still has to go
-  through it.
+- **On the device:** a WAVSYNTH phrase written for the test at song row F0,
+  played with `start_playback`, read -9 dBFS RMS, centred (correlation 1),
+  loudest in the bass, and the playback stopped afterwards. What it taught:
+  - A pulse wave is off centre: its DC leaked into the lowest bins and was the
+    "loudest frequency" (5 Hz). The loudest frequency and the centroid now
+    start at the first band's 20 Hz.
+  - A track playing off the screen's rows has no play marker, only its note
+    in the track display. A single "song row" is given only when every
+    sounding track shows it; otherwise the rows are listed, with the tracks
+    off screen.
+  - The positions lag the audio by a second or so during playback (the
+    observer waits for a quiet screen: _The observer can starve_ in
+    [architecture.md](architecture.md#known-gaps)), and the tool says so.
+  - Clipping could not be provoked without raising the mixer: an instrument
+    at AMP FF stays at -7.9 dBFS through its LIM (CLIP) and MIX E0. The
+    synthetic tests cover it.
 - **Choices:** a clip is a run of 3 samples at -0.01 dBFS or above on one
   rail. With `start_playback`, the seconds count from just before PLAY. In a
   view that shows no position, a window gets the last position seen and its

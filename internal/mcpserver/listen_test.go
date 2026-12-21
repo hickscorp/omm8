@@ -158,6 +158,7 @@ func TestSongPosition(t *testing.T) {
 		{model.UI{Kind: "song"}, "stopped", ""},
 		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{1: 4, 2: 4}}, "song row 04", ""},
 		{model.UI{Kind: "song", Playing: []int{1, 2}, SongPlayRows: map[int]int{2: 5, 1: 4}}, "song rows 1:04 2:05", ""},
+		{model.UI{Kind: "song", Playing: []int{7, 8}, SongPlayRows: map[int]int{7: 0, 8: 0}, NowPlaying: map[int]string{1: "C-4"}}, "song rows 7:00 8:00, track 1 off screen", ""},
 		{model.UI{Kind: "phrase", Number: &n, PlayRow: &step, Playing: []int{1}}, "phrase 1A step 8", ""},
 		{model.UI{Kind: "instrument", Playing: []int{1}}, "", "the instrument view shows no song position"},
 		{model.UI{Kind: "song", Prompt: &prompt}, "", "a prompt covered the screen"},

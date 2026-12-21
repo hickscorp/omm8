@@ -72,7 +72,8 @@ nothing, so it can run while the user plays.
 - timeline: one entry a second: at (the song position: "song row 04",
   "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
   position then), rms, peak, bands (in the bands order), centroid_hz,
-  loudest_hz.
+  loudest_hz. Positions come from the screen: during playback they can
+  lag the audio by a second or so.
 - Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
 		func(ctx context.Context, in listenIn) (*mcp.CallToolResult, error) {
 			return text(s.listen(ctx, in)), nil
@@ -259,11 +260,20 @@ func songPosition(ui model.UI) (text, why string) {
 	case ui.Prompt != nil:
 		return "", "a prompt covered the screen"
 	case ui.Kind == "song" && len(ui.SongPlayRows) > 0:
+		// One row for all only when every playing track shows it: a track
+		// playing off the screen's rows shows no marker, only its note in
+		// the track display.
 		rows := map[int]bool{}
 		for _, r := range ui.SongPlayRows {
 			rows[r] = true
 		}
-		if len(rows) == 1 {
+		var off []string
+		for _, t := range slices.Sorted(maps.Keys(ui.Sounding())) {
+			if _, ok := ui.SongPlayRows[t]; !ok {
+				off = append(off, fmt.Sprint(t))
+			}
+		}
+		if len(rows) == 1 && len(off) == 0 {
 			for r := range rows {
 				return fmt.Sprintf("song row %02X", r), ""
 			}
@@ -272,7 +282,11 @@ func songPosition(ui model.UI) (text, why string) {
 		for _, t := range slices.Sorted(maps.Keys(ui.SongPlayRows)) {
 			parts = append(parts, fmt.Sprintf("%d:%02X", t, ui.SongPlayRows[t]))
 		}
-		return "song rows " + strings.Join(parts, " "), ""
+		text := "song rows " + strings.Join(parts, " ")
+		if len(off) > 0 {
+			text += ", track " + strings.Join(off, " ") + " off screen"
+		}
+		return text, ""
 	case ui.PlayRow != nil && ui.Number != nil:
 		unit := map[string]string{"phrase": "step", "chain": "row", "table": "row"}[ui.Kind]
 		if unit != "" {
@@ -376,6 +390,9 @@ func listenReport(s audio.Summary, where positions, mix any, source, playback st
 	}
 	if max(s.Peak[0], s.Peak[1]) <= audio.Floor {
 		notes = append(notes, "digital silence throughout: is the song playing, and the mixer's MIX up?")
+	}
+	if mix == nil {
+		notes = append(notes, "the mixer's MIX not seen yet: m8_mixer reads it")
 	}
 	report := map[string]any{
 		"source":      source,

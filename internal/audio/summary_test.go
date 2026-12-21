@@ -201,3 +201,14 @@ func TestEmpty(t *testing.T) {
 		t.Errorf("empty = %+v", s)
 	}
 }
+
+// A signal off centre (a pulse wave's DC) is no frequency: the loudest is
+// the tone's.
+func TestOffset(t *testing.T) {
+	off := func(t float64) float64 { return 0.4 + sine(220, 0.3)(t) }
+	s := clip(t, 1, part{1, off, nil})
+	for _, sg := range s.Segments {
+		near(t, "loudest", sg.Loudest, 220, 6)
+	}
+	near(t, "centroid", s.Centroid, 220, 60)
+}

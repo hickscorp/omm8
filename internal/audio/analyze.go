@@ -171,7 +171,9 @@ func (a *Analyzer) finish() {
 	// Parseval, with the window's loss of power put back.
 	scale := 2 / (float64(n) * h2)
 	var mags, weighted, loudest float64
-	for k := 1; k < n/2; k++ {
+	// Below Bands[0].Low is DC and what leaks of it: a pulse wave is off
+	// centre, and its offset would be the loudest frequency.
+	for k := int(math.Ceil(Bands[0].Low / binHz)); k < n/2; k++ {
 		f := float64(k) * binHz
 		m := cmplx.Abs(a.spec[k])
 		p := m * m
