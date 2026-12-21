@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_goto` refuses half a position (`song_row` without `track`, or `chain_row` without them or on another view than `phrase`): it went to the view alone and answered ok, somewhere else than asked.
 - `m8_song_rows` with `count` below 1 says so, instead of that the rows would go past row FF.
 - `m8_set_song` refuses a song cell given twice, as the other writes refuse a row given twice: it kept the last one.
 - `m8_song_rows` refuses a `tracks` it can't read whole, such as `"1,3"` or `"3abc"`: it read the first number and inserted in that track only.

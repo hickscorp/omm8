@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -138,6 +139,14 @@ anything: an empty cell is an error (m8_write_phrase creates).`,
 		func(ctx context.Context, in gotoIn) (*mcp.CallToolResult, error) {
 			opt := turns.Options{Force: in.Force, Restore: new(bool), ShowScreen: true}
 			return s.edit(ctx, opt, guarded(func(ed *editor.Editor) (any, error) {
+				// Half a position is refused: going to the view alone would
+				// answer ok somewhere else.
+				switch {
+				case (in.SongRow == nil) != (in.Track == nil):
+					return nil, errors.New("song_row and track go together")
+				case in.ChainRow != nil && (in.View != "phrase" || in.SongRow == nil):
+					return nil, errors.New("chain_row names a phrase, with song_row and track: view 'phrase' only")
+				}
 				if in.SongRow != nil && in.Track != nil {
 					row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
 					_, err := ed.OpenExisting(row, track, phraseChainRow(in.View, in.ChainRow))

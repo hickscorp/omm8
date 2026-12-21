@@ -32,3 +32,19 @@ func TestSetSongCellTwice(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+// m8_goto refuses half a position rather than go to the view alone.
+func TestGotoHalfPosition(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	for _, args := range []map[string]any{
+		{"view": "phrase", "song_row": "10"},
+		{"view": "chain", "track": 2},
+		{"view": "chain", "song_row": "00", "track": 1, "chain_row": "0"},
+		{"view": "phrase", "chain_row": "0"},
+	} {
+		if out := call(t, cs, "m8_goto", args); !strings.HasPrefix(out, "FAILED: ") {
+			t.Errorf("%v: %s", args, out)
+		}
+	}
+}
