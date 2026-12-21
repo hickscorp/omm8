@@ -75,3 +75,23 @@ func TestClockTempoAfterAGap(t *testing.T) {
 		t.Errorf("BPM %v after a gap, want 140", st.BPM)
 	}
 }
+
+// Ticks alone (SYNC OUT on CLOCK) say nothing of the transport: Running
+// is then unknown, not false. Reset forgets it all.
+func TestClockWithoutTransport(t *testing.T) {
+	var c Clock
+	t0 := time.Unix(1000, 0)
+	end := ticksAt(&c, t0, 2*TicksPerBeat, 120)
+	if st := c.State(end); st.Transport || st.Running || !st.Ticking || st.BPM != 120 {
+		t.Fatalf("ticks alone: %+v", st)
+	}
+	c.Feed([]byte{stop}, end)
+	if st := c.State(end); !st.Transport || st.Running {
+		t.Fatalf("after a stop: %+v", st)
+	}
+	c.Feed([]byte{start}, end)
+	c.Reset()
+	if st := c.State(end); st.Transport || st.Running || st.Ticking || !st.Seen.IsZero() || st.Ticks != 0 {
+		t.Fatalf("after Reset: %+v", st)
+	}
+}

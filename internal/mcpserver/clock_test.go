@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +75,60 @@ func TestClockSilent(t *testing.T) {
 	})
 	if _, why := s.liveClock(time.Now()); !strings.HasPrefix(why, "no clock from the M8") {
 		t.Errorf("live strip: %q", why)
+	}
+}
+
+// With SYNC OUT on CLOCK the M8 sends ticks and no start or stop: m8_state
+// then leaves running out and says why, rather than say false while the
+// song plays. A device that closes takes what it said with it.
+func TestClockWithoutTransport(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	first := true
+	s.listenMIDI = func(ctx context.Context, card string, c *midi.Clock) error {
+		if first {
+			first = false
+			c.Feed([]byte{0xFA, 0xF8, 0xF8}, time.Now()) // playing, then unplugged
+			return errors.New("gone")
+		}
+		<-ctx.Done()
+		return nil
+	}
+	s.startClock(s.ctx)
+	eventually(t, "the device to close", func() bool {
+		return strings.Contains(call(t, cs, "m8_state", nil), "not listening (gone)")
+	})
+	if st := s.clk.clock.State(time.Now()); st.Running || !st.Seen.IsZero() {
+		t.Errorf("after the device closed: %+v", st)
+	}
+
+	s2 := New(s.ctx, Options{})
+	t.Cleanup(s2.Close)
+	s2.listenMIDI = func(ctx context.Context, _ string, c *midi.Clock) error {
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case now := <-tick.C:
+				c.Feed([]byte{0xF8}, now)
+			}
+		}
+	}
+	s2.startClock(s2.ctx)
+	var clock map[string]any
+	eventually(t, "a tempo", func() bool {
+		var state map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(s2.state("test")), &state); err != nil {
+			t.Fatal(err)
+		}
+		clock = nil
+		json.Unmarshal(state["clock"], &clock)
+		bpm, _ := clock["bpm"].(float64)
+		return bpm > 0
+	})
+	if _, ok := clock["running"]; ok || !strings.Contains(fmt.Sprint(clock["note"]), "no start or stop") || clock["position"] != nil {
+		t.Errorf("ticks alone: %v", clock)
 	}
 }

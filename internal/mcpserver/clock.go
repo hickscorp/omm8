@@ -73,6 +73,9 @@ func (s *Server) startClock(ctx context.Context) {
 				k.status = ""
 				k.mu.Unlock()
 				err = s.listenMIDI(ctx, h.MIDIName, &k.clock)
+				// The device opened next may play another song, or none:
+				// what this one said no longer holds.
+				k.clock.Reset()
 			}
 			if ctx.Err() != nil {
 				return
@@ -135,6 +138,12 @@ func (s *Server) clockState() any {
 		return why
 	}
 	st := map[string]any{"running": c.Running}
+	// Without a start, continue or stop (SYNC OUT on CLOCK, or omm8 began
+	// listening while the song played), whether it runs is unknown.
+	transport := s.clk.clock.State(time.Now()).Transport
+	if !transport {
+		delete(st, "running")
+	}
 	if !c.Ticking {
 		st["bpm"] = nil
 		st["note"] = "no ticks in the last 0.5 s: the M8 stopped sending its clock"
@@ -146,7 +155,11 @@ func (s *Server) clockState() any {
 		st["beat_ms"] = math.Round(beat)
 		st["bar_ms"] = math.Round(4 * beat)
 	}
-	if c.Running {
+	switch {
+	case !transport:
+		st["note"] = "no start or stop from the M8 since omm8 began listening: whether the song plays is m8_state's playing. " +
+			"SYNC OUT on CLK+TRANSP+SPP sends them, and the position (from the next start)"
+	case c.Running:
 		st["position"] = fmt.Sprintf("%d.%d.%d", c.Bar, c.Beat, c.Step)
 		st["position_is"] = "bar.beat.step from where playback started (16 steps a bar)"
 	}
