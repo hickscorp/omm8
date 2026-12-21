@@ -41,7 +41,7 @@ func (e *Editor) Home() (view.View, error) {
 			return v, nil
 		}
 		was := v.Position()
-		chord, ok := e.prof.Firmware.Nav.BackToMain[v.Kind]
+		chord, ok := e.backChord(v.Kind)
 		switch {
 		case ok:
 		case v.MapLevel != nil && *v.MapLevel < 0:
@@ -63,6 +63,23 @@ func (e *Editor) Home() (view.View, error) {
 		return v, errorf("could not find the way back from %s; see the screen", v.Summary())
 	}
 	return v, nil
+}
+
+// backChord is the chord that takes a step back toward the main row from a
+// view of kind: the profile's BackToMain, else the Back of the hop that
+// opens it (effect settings, scale, pool, modulators). The view map's
+// level is only a fallback: a theme of one colour hides it.
+func (e *Editor) backChord(kind string) (string, bool) {
+	nav := &e.prof.Firmware.Nav
+	if chord, ok := nav.BackToMain[kind]; ok {
+		return chord, true
+	}
+	for _, h := range []profile.Hop{nav.Effects, nav.Scale, nav.Pool, nav.Mods, nav.Groove} {
+		if h.Kind != "" && h.Kind == kind && h.Back != "" {
+			return h.Back, true
+		}
+	}
+	return "", false
 }
 
 // GotoView moves along the main row (song, chain, phrase, instrument,
