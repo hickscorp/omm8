@@ -381,28 +381,39 @@ func (s *Server) serveUIRetrying(ctx context.Context, listen string, logf func(s
 // ServePTY gives m8c a pseudo-terminal that behaves like the M8, linked
 // from link (if not empty), until ctx ends. It reconnects to the M8 when
 // the connection is lost.
+//
+// The link is made once the M8 is connected: its port is exclusive, so a
+// second omm8 that can't have the M8 leaves the first's link alone. On the
+// way out the link is removed only if it still points to this pty.
 func (s *Server) ServePTY(ctx context.Context, link string, logf func(string, ...any)) error {
 	pty, err := bridge.OpenPTY()
 	if err != nil {
 		return err
 	}
 	defer pty.Close()
-	where := pty.Path
-	if link != "" {
-		// Replace a link left by an earlier run, but never another kind of file.
-		if fi, err := os.Lstat(link); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+	linked := false
+	defer func() {
+		if to, err := os.Readlink(link); linked && err == nil && to == pty.Path {
 			os.Remove(link)
 		}
-		if err := os.Symlink(pty.Path, link); err != nil {
-			return err
-		}
-		defer os.Remove(link)
-		where = link + " -> " + pty.Path
+	}()
+	if link == "" {
+		logf("omm8: m8c's device: %s", pty.Path)
 	}
-	logf("omm8: m8c's device: %s", where)
 	go func() { <-ctx.Done(); pty.Close() }() // ends a blocked read
 	for ctx.Err() == nil {
 		conn, err := s.Connect(ctx)
+		if err == nil && link != "" && !linked {
+			// Replace a link left by an earlier run, but never another kind of file.
+			if fi, err := os.Lstat(link); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+				os.Remove(link)
+			}
+			if err := os.Symlink(pty.Path, link); err != nil {
+				return err
+			}
+			linked = true
+			logf("omm8: m8c's device: %s -> %s", link, pty.Path)
+		}
 		if err == nil {
 			err = (&bridge.Bridge{Conn: conn, Model: s.model, Logf: logf}).Run(ctx, pty)
 		}

@@ -157,7 +157,7 @@ On a loopback address (the default), the UI answers only requests that name a lo
 
 ## m8c
 
-Only one program can hold the M8's serial port. With `--pty LINK` (for example `--pty ~/m8c-tty`), omm8 keeps the port and creates a pseudo-terminal that behaves like the M8, linked from `LINK`. m8c opened on that device gets the M8's display stream, and its buttons and keyjazz reach the M8 through omm8, as the player's presses. omm8 answers m8c's handshake itself, so m8c quitting doesn't end omm8's session.
+Only one program can hold the M8's serial port. With `--pty LINK` (for example `--pty ~/m8c-tty`), omm8 keeps the port and creates a pseudo-terminal that behaves like the M8, linked from `LINK` once it has the M8, so a second omm8 leaves the first's link alone. m8c opened on that device gets the M8's display stream, and its buttons and keyjazz reach the M8 through omm8, as the player's presses. omm8 answers m8c's handshake itself, so m8c quitting doesn't end omm8's session.
 
 m8c has to be told to open that device rather than search for the M8 by its USB ID. This was checked with a stand-in for m8c on the Model:02, not yet with m8c itself.
 
