@@ -112,7 +112,7 @@ Other instrument commands named only in the changelog (semantics: confirm in the
 
 ### Phrase shaping and flow
 
-- `HOP` in a phrase on step k with value `0Y` (X unspecified): ends the phrase when it reaches step k and jumps to row Y of the NEXT phrase in the song. The HOP step itself takes no time: the phrase plays steps 0 to k-1 (seen on fw 6.6.5: `HOP00` on step 3 played steps 0, 1 and 2, never 3). A `HOP` or `THO` row in a table takes no time either. Use `HOP00` on step 12 (hex `0C`) for a 12-step (3/4) phrase; use `HOPFF` to stop the track [p. 70].
+- `HOP` in a phrase on step k with value `0Y` (X unspecified): ends the phrase when it reaches step k and jumps to row Y of the NEXT phrase in the song. The HOP step itself takes no time: the phrase plays steps 0 to k-1 (seen on fw 6.6.5: `HOP00` on step 3 played steps 0, 1 and 2, never 3). A table row whose `HOP` hops, or whose `THO` moves the column, takes no time either; once a counted table `HOP` has hopped its X times, its row lasts a row and what is on it plays (seen on fw 6.6.5). Use `HOP00` on step 12 (hex `0C`) for a 12-step (3/4) phrase; use `HOPFF` to stop the track [p. 70].
 - `SNG XX`: relative song-row jump for this track [p. 71]. Seen on fw 6.6.5: `SNG 04` on a phrase's last step hops 4 rows forward, and a hop to an empty row is ignored. Backwards jumps: encoding not stated (UNVERIFIED, likely 80-FF).
 - `RMX XY`: remix other tracks' phrase positions (X = track selector, Y = target step); see help text [p. 71]. Seen on fw 6.6.5: `RMX00` sends the tracks to its left back to step 0.
 - `NTH XY`: play something only every n-th loop; read the on-screen help while editing [p. 71].
