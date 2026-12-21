@@ -98,7 +98,10 @@ type Editor struct {
 	at          *view.Position // where the editor last put the cursor
 	// trackWas is the song cursor before the mixer's track row moved
 	// its track, on the way to the mix's EQ: ReadEQ puts it back.
+	// mixerWas is the mixer's cursor when the mix's EQ opened from the
+	// mixer itself, where no song view showed the track.
 	trackWas    *view.Position
+	mixerWas    *place
 	trail       trail     // what Restore puts back besides the view (nav.go)
 	lastEditTap time.Time // last lone EDIT
 	lastEditAny time.Time // last chord with EDIT

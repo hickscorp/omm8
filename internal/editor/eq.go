@@ -23,7 +23,8 @@ func (e *Editor) EQNames() []string {
 
 // OpenEQ opens the EQ editor called name: its button's view, the cursor
 // on the button, then EDIT. On the way to the mix's, the mixer's track row
-// moves the song's track column: ReadEQ puts it back.
+// moves the song's track column: ReadEQ puts it back (opened from the
+// mixer itself, with the mixer's cursor).
 func (e *Editor) OpenEQ(name string) (view.View, error) {
 	b, ok := e.prof.Firmware.Nav.EQ[name]
 	if !ok {
@@ -40,6 +41,14 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 		v, song, err = e.reach("mixer", "the mixer")
 		if e.trackWas == nil {
 			e.trackWas = song
+		}
+		// Already on the mixer: no song view showed the track, and the
+		// mixer's cursor, on a track, is the song's track column, which
+		// the walk to the button may cross.
+		if err == nil && song == nil && e.mixerWas == nil {
+			if at, ok := e.cursorPlace(); ok && at != (place{b.Row, b.Col}) {
+				e.mixerWas = &at
+			}
 		}
 	case e.prof.Firmware.Nav.Effects.Kind:
 		v, err = e.GotoEffects()
@@ -73,7 +82,8 @@ func (e *Editor) OpenEQ(name string) (view.View, error) {
 
 // ReadEQ returns the values of EQ name, by band and parameter ("LOW
 // GAIN"). It ends the EQ's action: the song's track column, which the
-// mixer's track row moved on the way, is put back, as SetMixer does.
+// mixer's track row moved on the way, is put back, as SetMixer does; when
+// the EQ opened from the mixer itself, the mixer's cursor is.
 func (e *Editor) ReadEQ(name string) (map[string]string, error) {
 	values, err := e.readEQ(name)
 	e.eqTrackBack(err)
@@ -88,11 +98,20 @@ func (e *Editor) readEQ(name string) (map[string]string, error) {
 	return e.placedValues(e.prof.Firmware.Nav.EQ[name].Kind)
 }
 
-// eqTrackBack puts back the song's track column OpenEQ moved (trackWas).
+// eqTrackBack puts back the song's track column OpenEQ moved (trackWas),
+// or the mixer's cursor it found the mixer with (mixerWas), which is the
+// track column when on a track. Best effort, after a failure too; not
+// when the user took the cursor, nor when the action was cancelled.
 func (e *Editor) eqTrackBack(err error) {
-	song := e.trackWas
-	e.trackWas = nil
+	song, mixer := e.trackWas, e.mixerWas
+	e.trackWas, e.mixerWas = nil, nil
 	e.putTrackBack(song, err)
+	if mixer == nil || IsInterference(err) || e.ctx.Err() != nil {
+		return
+	}
+	if _, gerr := e.GotoMixer(); gerr == nil {
+		_, _ = e.MoveToPlace("the mixer's cursor", mixer.row, mixer.col)
+	}
 }
 
 // SetEQ sets values of EQ name by band and parameter: "LOW GAIN": "-3",

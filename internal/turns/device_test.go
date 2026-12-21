@@ -230,6 +230,25 @@ func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step stri
 		}
 		return nil, nil2(ed.SetProject(map[string]string{"TRANSPOSE": p["TRANSPOSE"]}))
 	})
+	// A read started from the project view ends there, on the item the
+	// cursor was on (dev-open-2): LOAD, where nothing presses EDIT. The
+	// cursor goes there in a step of its own, which doesn't put it back.
+	no := false
+	if hook != nil {
+		hook("the project's LOAD")
+	}
+	if res := tu.Do(ctx, Options{Restore: &no}, func(ed *editor.Editor) (any, error) {
+		return nil, nil2(ed.GotoProjectItem("PROJECT", "LOAD"))
+	}); res.Status != OK {
+		t.Logf("the project's LOAD: %s", res.Text())
+		t.FailNow()
+	}
+	look(fmt.Sprintf("chain %02X from the project", chain), func(ed *editor.Editor) (any, error) {
+		return ed.ReadGrid("chain", chain)
+	})
+	if ui := tu.model.UI(); ui.Kind != "project" || ui.CursorText == nil || strings.TrimSpace(*ui.CursorText) != "LOAD" {
+		t.Errorf("chain %02X from the project: the cursor was not put back on LOAD: %+v", chain, positionOf(ui))
+	}
 	look("groove 00", func(ed *editor.Editor) (any, error) {
 		if err := fromPhrase(ed); err != nil {
 			return nil, err

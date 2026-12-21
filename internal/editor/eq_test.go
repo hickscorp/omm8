@@ -99,3 +99,29 @@ func TestSetEQCursorLate(t *testing.T) {
 		}
 	})
 }
+
+// Read from the mixer itself, its cursor on a track: the walk to the EQ
+// button crosses the track row, which moved the song's track column, and
+// nothing put it back, as reach saw no song view (features-14).
+func TestReadEQFromTheMixerPutsTheTrackBack(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.GotoMixer(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.MoveToParam("TRACK 3"); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	was := ed.View().Position()
+	if _, err := ed.ReadEQ("MIX"); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	if v := ed.View(); v.Position() != was {
+		t.Errorf("the mix's EQ read left the M8 on %s, want %+v (presses %v)", v.Summary(), was, ed.Log)
+	}
+	if v, err := ed.GotoView("song"); err != nil || v.CursorColumn == nil || *v.CursorColumn != "track3" {
+		t.Fatalf("song cursor after the mix's EQ: %s (%v)", v.Summary(), err)
+	}
+}
