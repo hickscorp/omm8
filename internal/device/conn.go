@@ -74,6 +74,8 @@ type Conn struct {
 
 	// keyjazzOn: a keyjazz note was sent and no note off since (sendMu).
 	keyjazzOn bool
+	// stuck: why a write timed out, after which none is tried (sendMu).
+	stuck error
 
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
@@ -447,10 +449,31 @@ func (c *Conn) send(b []byte) error {
 
 // sendLocked is send with sendMu held.
 func (c *Conn) sendLocked(b []byte) error {
+	if c.stuck != nil {
+		return c.stuck // a write already timed out: nothing more goes through
+	}
 	if c.rec != nil {
 		_ = c.rec.Write(recording.ToM8, b)
 	}
+	// A write the M8 doesn't take would hold sendMu, the buttons and the
+	// turns for good, and Close behind them: give it a deadline, on ports
+	// that have them (the serial port).
+	c.mu.Lock()
+	wait := c.profile().Hardware.Waits.Send
+	c.mu.Unlock()
+	dl, _ := c.port.(interface{ SetWriteDeadline(time.Time) error })
+	if dl != nil && dl.SetWriteDeadline(time.Now().Add(wait)) != nil {
+		dl = nil // no deadlines on this file
+	}
 	_, err := c.port.Write(b)
+	if dl != nil {
+		dl.SetWriteDeadline(time.Time{})
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		c.fail(fmt.Errorf("the M8 took no message within %v: if it is frozen, restart it", wait))
+		c.stuck = c.Err()
+		return c.stuck
+	}
 	return err
 }
 

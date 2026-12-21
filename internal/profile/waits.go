@@ -9,6 +9,10 @@ import "time"
 // promised.
 type Waits struct {
 	Handshake Handshake
+	// Send: a message the M8 has not taken within Send fails the
+	// connection. An M8 that stopped reading while still plugged in would
+	// otherwise hold every write, and Close, for good.
+	Send time.Duration
 	// Redraw is the text a press redraws, waited for by the editor after
 	// each press it checks on screen.
 	Redraw Redraw
@@ -158,6 +162,8 @@ var frameWaits = Waits{
 		DrawnChars: 40,
 		Settle:     Settle{Quiet: 80 * time.Millisecond, Limit: 500 * time.Millisecond},
 	},
+	// Not measured: a message is a few bytes, which USB takes at once.
+	Send:       time.Second,
 	Redraw:     Redraw{First: 150 * time.Millisecond, Quiet: 15 * time.Millisecond, Limit: 120 * time.Millisecond},
 	Pressed:    Settle{Quiet: 30 * time.Millisecond, Limit: 300 * time.Millisecond},
 	BeforeEdit: Settle{Quiet: 60 * time.Millisecond, Limit: 500 * time.Millisecond},

@@ -3,8 +3,10 @@ package device
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,5 +111,77 @@ func TestRedrawWaitsForTheScreen(t *testing.T) {
 	}
 	if !strings.Contains(c.Render(), "SONG") {
 		t.Fatalf("Redraw returned before the screen was drawn:\n%s", c.Render())
+	}
+}
+
+// stuckM8 is a fake M8 that stops taking messages, as an M8 that stopped
+// reading while still plugged in: a write waits until its deadline.
+type stuckM8 struct {
+	*fakeM8
+	stuck    atomic.Bool
+	dmu      sync.Mutex
+	deadline time.Time
+}
+
+func (s *stuckM8) SetWriteDeadline(t time.Time) error {
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	s.deadline = t
+	return nil
+}
+
+func (s *stuckM8) Write(b []byte) (int, error) {
+	if !s.stuck.Load() {
+		return s.fakeM8.Write(b)
+	}
+	for {
+		s.dmu.Lock()
+		d := s.deadline
+		s.dmu.Unlock()
+		if !d.IsZero() && time.Now().After(d) {
+			return 0, os.ErrDeadlineExceeded
+		}
+		select {
+		case <-s.closed:
+			return 0, os.ErrClosed
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+// A write the M8 doesn't take fails the connection after the profile's
+// Send wait, rather than holding the buttons, and Close, for good.
+func TestSendDeadline(t *testing.T) {
+	s := &stuckM8{fakeM8: newFake()}
+	defer s.Close() // ends a blocked write if the deadline did not
+	c, err := New(s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.stuck.Store(true)
+	done := make(chan error, 1)
+	go func() { done <- c.SetButtons(wire.Down) }()
+	select {
+	case err := <-done:
+		if err == nil || c.Err() == nil {
+			t.Fatalf("a write the M8 never took: %v, connection error %v", err, c.Err())
+		}
+		if !strings.Contains(err.Error(), "took no message") {
+			t.Fatalf("error %q", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a write the M8 never took is still waiting")
+	}
+	closed := make(chan struct{})
+	go func() { c.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("Close waits on a write the M8 never took")
 	}
 }
