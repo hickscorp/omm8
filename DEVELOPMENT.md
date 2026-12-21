@@ -75,6 +75,7 @@ The [README](README.md) and the pages it links to are for people who use a relea
 | [md/dev-container.md](md/dev-container.md)               | The dev container: what it mounts, what it assumes, Docker, plain Podman. |
 | [md/tools.md](md/tools.md)                               | Downloads, firmware flashing, reboots, audio recording, MCP helpers.      |
 | [md/architecture.md](md/architecture.md)                 | Packages, profiles for other M8 models, concurrency, tests, what is left. |
+| [md/backlog.md](md/backlog.md)                           | What the last review left for later, and what only the M8 can confirm.    |
 | [md/protocol-notes.md](md/protocol-notes.md)             | What the M8 taught us.                                                    |
 | [md/releases.md](md/releases.md)                         | Versions, and how a release is made.                                      |
 | [md/listening.md](md/listening.md)                       | Design: the agent hearing the M8 (levels, clipping, silences, spectrum).  |
