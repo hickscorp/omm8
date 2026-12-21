@@ -789,7 +789,11 @@ func (m *M8) adjust(dir wire.Buttons) {
 	d := dc - dr*big
 	switch col {
 	case "note":
-		if *p != Off {
+		switch {
+		case *p == Off:
+		case dc != 0:
+			*p = m.noteStep(*p, dc)
+		default:
 			*p = clamp(*p+d, 0, 119)
 		}
 	case "volume": // the M8 stops at its highest volume

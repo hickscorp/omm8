@@ -193,3 +193,34 @@ func TestVolumeNearTheTop(t *testing.T) {
 		}
 	}
 }
+
+// Notes step along the project's scale: with scale 02 (C minor) edit+left
+// takes D-4 to C-4, then A#3, one press each. A step of one note of the
+// scale is omm8's own, and a note the scale skips is refused.
+func TestNotesStepAlongTheScale(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Project.Scale = 2 })
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	note := func() (n int) { r.m8.Do(func(m *vm8.M8) { n = m.Phrases[0][0].Note }); return n }
+	for _, want := range []string{"D-4", "A#3", "G-4", "D-5", "F-3"} {
+		ed = r.editor()
+		if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr(want)}}, false); err != nil {
+			r.fail(t, ed, err)
+		}
+		if n, _ := view.ParseNote(want); note() != n {
+			t.Fatalf("note %s, want %s (presses %v)", view.NoteName(note()), want, ed.Log)
+		}
+	}
+	// C#3 is not in C minor: edit+right from C-3 shows D-3.
+	ed = r.editor()
+	if _, err := ed.WritePhrase(map[int]Step{0: {Note: ptr("C#3")}}, false); err == nil || IsInterference(err) ||
+		!strings.Contains(err.Error(), "C#3 is not a note of the project's scale") {
+		t.Fatalf("C#3 in C minor: %v (presses %v)", err, ed.Log)
+	}
+	if n := view.NoteName(note()); n != "C-3" && n != "D-3" {
+		t.Fatalf("note %s after C#3", n)
+	}
+}
