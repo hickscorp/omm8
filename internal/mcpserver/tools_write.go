@@ -352,9 +352,9 @@ Labels and values are checked before the first press.`,
 params, only read it. The EQs: MIX (the main mix, from the mixer's EQ),
 MODFX, DELAY and REVERB (each effect's input, from the effect settings).
 - Three bands, LOW, MID and HIGH, each with GAIN (dB, such as "-3" or
-  "2.5"), FREQ (Hz, "800" or "2K"), Q, TYPE (LOWCUT LOWSHELF BELL
-  BANDPASS HI.SHELF HI.CUT ALLPASS) and MODE (STEREO MID SIDE LEFT
-  RIGHT). Names are the band, a space and the parameter: "MID FREQ".
+  "2.5", up to 40), FREQ (Hz, "800" or "2K"), Q, TYPE (LOWCUT
+  LOWSHELF BELL BANDPASS HI.SHELF HI.CUT ALLPASS) and MODE (STEREO MID
+  SIDE LEFT RIGHT). Names are the band, a space and the parameter: "MID FREQ".
 - Numbers are stepped until the screen shows them; where the M8 has no
   such value, it stops on the nearest: the answer shows what it is.
   FREQ moves by ratios, so the values it can reach depend on where it
