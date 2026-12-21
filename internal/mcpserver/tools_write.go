@@ -105,19 +105,20 @@ func (s *Server) addWriteTools(ts toolset) {
 		AllowShared bool         `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
 		Force       bool         `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_write_phrase", `Write notes into the phrase played by `+"`track`"+` (1-8) at song row `+"`song_row`"+`
-(hex 00-FF), chain row `+"`chain_row`"+` (hex 0-F). A missing chain or phrase is
-created (new unused numbers). While the song plays, a new chain is built
-out of the way and put in its song cell once its phrase is written, so the
-track never plays it empty; if the write fails, it is taken back out of the
-song (when the user stepped in, the answer says where it was left). A
-chain shorter than the others of its song row still makes its track run
-ahead: write its other rows before the song reaches it, or restart
-playback. An empty song cell above song_row on the track is a loop point:
-playback from above it never reaches this chain. Only the given fields of the given steps change. A phrase used elsewhere (title mark) is refused unless
-allow_shared, since the change would apply to every use. Every value is
-checked on screen. Returns 'ok' and the receipts of the cells written
-('FAILED: why' or 'STOPPED: ...' with the screen otherwise).`,
+	tool(ts, "m8_write_phrase", `Write steps into the phrase played on track (1-8) at song_row (00-FF),
+chain_row (0-F). An empty song cell or chain row gets a new chain or
+phrase (unused numbers).
+- Only the given fields of the given steps change.
+- While the song plays, a new chain is built out of the way and put in
+  its song cell once written, so the track never plays it empty.
+- An empty song cell above song_row on this track is a loop point:
+  playback started above it never reaches this chain.
+- A chain shorter than the others of its song row makes its track drift:
+  write its other rows before the song reaches them.
+- A phrase used in several places is refused unless allow_shared=true.
+- Answers ok and the receipts; FAILED or STOPPED with the screen
+  otherwise. A chain it created is then taken out of the song again
+  (when the user stepped in, the answer says where it was left).`,
 		func(ctx context.Context, in writePhraseIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				_, err := ed.WritePhraseAt(must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track)), must(rowArg(in.ChainRow, "chain_row")),
@@ -133,10 +134,11 @@ checked on screen. Returns 'ok' and the receipts of the cells written
 		ChainRow *string `json:"chain_row,omitempty" jsonschema:"Chain row 0-F (hex), for a phrase"`
 		Force    bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_goto", `Go to a view: 'song', 'chain', 'phrase', 'instrument' or 'table'.
-With song_row + track (and chain_row for phrase), first puts the song
-cursor there and follows the chain (and phrase) in it. Never creates
-anything: an empty cell is an error (m8_write_phrase creates).`,
+	tool(ts, "m8_goto", `Show a view: song, chain, phrase, instrument or table, and leave the M8
+there (the user's cursor isn't put back). With song_row + track (+
+chain_row for a phrase), first moves the song cursor there and opens the
+chain (and phrase) in that cell. Never creates anything: an empty cell is
+an error (m8_write_phrase creates).`,
 		func(ctx context.Context, in gotoIn) (*mcp.CallToolResult, error) {
 			opt := turns.Options{Force: in.Force, Restore: new(bool), ShowScreen: true}
 			return s.edit(ctx, opt, guarded(func(ed *editor.Editor) (any, error) {
@@ -167,33 +169,29 @@ anything: an empty cell is an error (m8_write_phrase creates).`,
 		Mods   map[string]string `json:"mods,omitempty" jsonschema:"Modulator parameters, such as {\"MOD1\": \"AHD ENV\", \"MOD1 DEST\": \"VOLUME\", \"MOD1 DEC\": \"C0\"}"`
 		Force  bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_instrument", `Set up instrument `+"`number`"+` (hex 00-7F): optionally its TYPE (e.g.
-WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL; the
-type changes which parameters exist), then parameters by their on-screen
-label, e.g. {"CUTOFF": "60", "RES": "40", "SHAPE": "05", "FILTER": "01"}.
-Hex values are set exactly; named values (ON/OFF, types) are stepped until
-the screen shows them (spaces and punctuation don't count: LOW-PASS is
-01LOWPASS), and are set before the hex values. A named value that isn't in
-its list fails the call, and the parameters it had set are put back (a
-TYPE it changed stays). A parameter of several cells side by side takes
-them all, as shown: CHORD "01 00 03 07 0A 00 00", LEV/FB "80/00 60/10
-80/00 40/00". NAME is text, and an FM synth's RATIO has decimal parts:
-both are refused before anything is written.
-`+"`mods`"+` sets its modulators (the view above the instrument's), by
-modulator and label: "MOD1" (its type: AHD ENV, ADSR ENV, DRUM ENV, LFO,
-TRIG ENV, TRACKING), "MOD1 DEST", "MOD1 AMT", "MOD1 ATK"... as m8_read
-'instrument' shows them under "mods". Every name is checked before
-anything changes, except those of a modulator given another type in the
-same call (an LFO has FREQ, no DEC): they are checked once it has it.
-Returns 'ok', the receipts, and all parameters of the instrument as they
-are now (they depend on the type), its modulators under "mods".
-A new TYPE on an edited instrument makes the M8 ask LOSE CHANGES TO
-INSTRUMENT?: omm8 answers OK only for an instrument it set up itself from
-NONE since it connected, which the user hasn't changed (the receipt says
-so); for any other it answers CANCEL and fails, changing nothing.
-The M8 opens instruments only from a phrase: the song needs a chain
-with a phrase in it (on a new project, write one first with
-m8_write_phrase).`,
+	tool(ts, "m8_instrument", `Set up instrument number (00-7F): its type, parameters and modulators.
+Answers ok, the receipts, and every parameter as it now is (modulators
+under "mods").
+- type: WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT,
+  EXTERNAL; it decides which parameters exist. The M8 asks LOSE CHANGES
+  TO INSTRUMENT? before changing an edited instrument's type: omm8
+  answers OK only for an instrument it set up from NONE since it
+  connected and the user hasn't touched; otherwise the call fails,
+  changing nothing.
+- params: by on-screen label, such as {"CUTOFF": "60", "RES": "40"}. Hex
+  values are set exactly. Named values (ON/OFF, types) are stepped to
+  until shown; spaces and punctuation don't count (LOW-PASS matches
+  01LOWPASS). A parameter of several cells takes them all, as shown:
+  CHORD "01 00 03 07 0A 00 00", LEV/FB "80/00 60/10 80/00 40/00". NAME
+  and an FM synth's RATIO are refused.
+- mods: by modulator and label, as m8_read shows them: "MOD1" (AHD ENV,
+  ADSR ENV, DRUM ENV, LFO, TRIG ENV, TRACKING), "MOD1 DEST", "MOD1 AMT",
+  "MOD1 ATK"...
+- Every label is checked before the first press (a modulator's, once its
+  new type is set). A named value not in its list fails the call, and
+  the parameters it had set are put back (a changed type stays).
+- The M8 opens instruments only from a phrase: on a new project, write
+  one with m8_write_phrase first.`,
 		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				n := must(instrumentArg(in.Number, "number"))
@@ -208,21 +206,19 @@ m8_write_phrase).`,
 		Params map[string]string `json:"params,omitempty" jsonschema:"Levels by name, hex 00-FF, such as {\"MIX\": \"E0\", \"TRACK 3\": \"A0\"}; none only reads"`
 		Force  bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_mixer", `Set levels of the mixer by name (hex 00-FF), then return every level as
-it is now; without params, only read them. Names:
-- OUTPUT VOL: the M8's output (above F0 is loud); MIX: the song's main mix
-- TRACK 1 to TRACK 8: the track volumes
-- MX, DE, RE: the chorus (ModFX), delay and reverb returns
-- INPUT, USB: the audio inputs, and their sends INPUT MX, INPUT DE,
-  INPUT RE, USB MX, USB DE, USB RE
-- LIM: the limiter; DJF: the DJ filter (80 off, lower low-pass, higher
-  high-pass); OTT: parallel compression (00-80 mixes it in)
-Each level is set exactly and checked on screen; names and values are
-checked before the first press, so a typo changes nothing. The mixer's
-track row moves the song view's track column: it is put back. Returns
-'ok', the receipts (cells 'mixer MIX'...) and the levels. To change levels
-in time with the song, use the mixer FX in a phrase instead (VMV, VT1-VT8,
-DJC...: m8_docs('effects')).`,
+	tool(ts, "m8_mixer", `Set mixer levels by name (hex 00-FF), then answer every level as it now
+is; without params, only read them.
+- OUTPUT VOL: the M8's output (above F0 is loud). MIX: the song's mix.
+- TRACK 1 to TRACK 8: the track volumes.
+- MX, DE, RE: the chorus (ModFX), delay and reverb returns.
+- INPUT, USB: the audio inputs; their sends INPUT MX, INPUT DE, INPUT
+  RE, USB MX, USB DE, USB RE.
+- LIM: limiter. DJF: DJ filter (80 off, lower low-pass, higher
+  high-pass). OTT: parallel compression (00-80 mixes it in).
+Names and values are checked before the first press. To move levels in
+time with the song, use mixer effects in a phrase (VMV, VT1-VT8, DJC...:
+m8_docs effects). The effect settings (delay time, reverb size...) have no
+tool: m8_press on the view below the mixer.`,
 		func(ctx context.Context, in mixerIn) (*mcp.CallToolResult, error) {
 			params := map[string]string{}
 			for l, v := range in.Params {
@@ -246,20 +242,16 @@ DJC...: m8_docs('effects')).`,
 		Settings map[string]string `json:"settings,omitempty" jsonschema:"Settings by name, such as {\"TEMPO\": \"92.5\", \"SCALE\": \"01\"}; none only reads"`
 		Force    bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_project", `Set the project's settings by name, then return them as they are now;
-without settings, only read them. Names:
-- TEMPO: beats per minute, such as "120" or "92.5" (hundredths kept)
-- TRANSPOSE: the whole song's transpose, hex 00-FF (01 is +1, FF is -1)
-- GROOVE, SCALE, LIVE QUANTIZE: a hex number ("01"), or the name the M8
-  shows after it ("C MAJOR", "CHAIN LEN")
-- NAME: the song's name, which SAVE uses as its file name: up to 12
-  capitals, digits, spaces and _ - + ! @ # $ % ^ & = ( ), typed with the
-  character picker; it can't end with '-' or a space
-Each value is set exactly and checked on screen; names and values are
-checked before the first press, so a typo changes nothing. Returns 'ok',
-the receipts (cells 'project TEMPO'...) and the settings, as the M8 shows
-them ("TEMPO": "092.50", "SCALE": "01C MAJOR", "NAME": "LOFI90------":
-'-' is an empty character).`,
+	tool(ts, "m8_project", `Set project settings by name, then answer them as the M8 shows them;
+without settings, only read them.
+- TEMPO: beats per minute, such as "120" or "92.5" (shown "092.50").
+- TRANSPOSE: the whole song's transpose, hex (01 is +1, FF is -1).
+- GROOVE, SCALE, LIVE QUANTIZE: a hex number ("01") or the name the M8
+  shows after it ("C MAJOR", "CHAIN LEN"); shown as "01C MAJOR".
+- NAME: the file name m8_save uses: up to 12 of A-Z 0-9 space and
+  _ - + ! @ # $ % ^ & = ( ), not ending in - or a space. Shown padded
+  with '-' (an empty character).
+Names and values are checked before the first press.`,
 		func(ctx context.Context, in projectIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				settings := map[string]string{}
@@ -288,14 +280,16 @@ them ("TEMPO": "092.50", "SCALE": "01C MAJOR", "NAME": "LOFI90------":
 		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it"`
 		Force     bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_save", `Save the song to the M8's SD card (PROJECT > SAVE), under the project's
-NAME, or under `+"`name`"+`, typed into NAME first. Only when the user asked
-to save. It saves into `+"`directory`"+` (default /SONGS), which must be the
-directory the M8's save browser offers. A song of that name there already
-is not replaced unless `+"`overwrite`"+` is true: the M8's question is
-answered CANCEL and the call fails, saving nothing. Returns 'ok' and
-{"path": "/SONGS/LOFI90.m8s", "overwrote": false}, with the receipt of
-NAME when it changed.`,
+	tool(ts, "m8_save", `Save the song to the SD card (PROJECT > SAVE). Only when the user asked
+to save.
+- Saves under the project's NAME, or under name, typed into NAME first
+  (see m8_project).
+- directory (default /SONGS) must be the one the M8's save browser offers.
+- A song of that name there is replaced only with overwrite=true (only
+  when the user asked to replace it); otherwise nothing is saved and the
+  call fails.
+- Answers ok and {"path": "/SONGS/LOFI90.m8s", "overwrote": false}, with
+  NAME's receipt when it changed.`,
 		func(ctx context.Context, in saveIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				if in.Name != nil {
@@ -311,16 +305,13 @@ NAME when it changed.`,
 		Cells []SongCell `json:"cells"`
 		Force bool       `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_set_song", `Put chains into song cells (or empty them). Idempotent: cells that
-already hold the chain are not touched. Typing an existing chain number
-reuses that chain (same phrases); use m8_write_phrase to create new ones.
-Each track goes down the song on its own, and an empty cell is that
-track's loop point: it jumps back to the first row after the empty cell
-above. A track that is empty on the starting row is not silent: it jumps
-back the same way and plays the chains above it, so a section played in
-unused rows below the song plays the song's other tracks too. To rest a
-track for a section, give it a chain of empty phrases (same length as
-the other chains in the row), not an empty cell.`,
+	tool(ts, "m8_set_song", `Put chains into song cells, or empty them (chain ""). Idempotent.
+- An existing chain number reuses that chain and its phrases;
+  m8_write_phrase creates new chains.
+- An empty cell is its track's loop point, and a track empty on the
+  start row plays the chains above it: rest a track with a chain of
+  empty phrases, as long as the row's other chains, not an empty cell.
+- A cell given twice is refused.`,
 		func(ctx context.Context, in setSongIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				cells := map[editor.SongCell]*int{}
@@ -348,21 +339,18 @@ the other chains in the row), not an empty cell.`,
 		Tracks string  `json:"tracks,omitempty" jsonschema:"Tracks the insert covers, like '1-8' (default), '3' or '2-4'"`
 		Force  bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_song_rows", `Insert song rows: copies of count rows from row `+"`from`"+`, or
-count empty rows without it, at row `+"`at`"+`, in `+"`tracks`"+` (default all).
-The rows from `+"`at`"+` down move down by count in those tracks, as the
-M8's own paste does: duplicate a section with from=its first row and
-at=the row below it, add an intro with at=00 and no from (then
-m8_set_song the new rows). The source rows are read before the insert,
-so a copy that overlaps them works.
-All or nothing: it reads the song from the first row it touches to FF
-before pressing anything, and refuses when a chain would be pushed past
-row FF. A press dropped while selecting changes nothing (it says so: try
-again). After the paste it checks every moved row, and if the song isn't
-what the insert should give, it writes the rows back as they were and
-fails. Not idempotent: each call inserts again, so check the receipts or
-m8_read the song before calling it a second time. Takes a few seconds
-per screen of song rows read.`,
+	tool(ts, "m8_song_rows", `Insert song rows at row at, in tracks (default 1-8): count copies of the
+rows from row from on, or count empty rows without from. The rows from at
+down move down by count in those tracks.
+- Duplicate a section: from = its first row, at = the row after it. Add
+  an intro: at=00 and no from, then m8_set_song the new rows.
+- All or nothing: refused before any press when a chain would be pushed
+  past row FF. After the paste every moved row is checked, and the rows
+  are written back when the result is wrong. A press dropped while
+  selecting changes nothing (the answer says to try again).
+- Not idempotent: each call inserts again. Check the receipts before
+  calling it again.
+- Slow: a few seconds for each 16 song rows it reads.`,
 		func(ctx context.Context, in songRowsIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				at := must(hexArg(in.At, "at"))
@@ -389,11 +377,11 @@ per screen of song rows read.`,
 		AllowShared bool        `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
 		Force       bool        `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_set_chain", `Set the rows of chain `+"`chain`"+` (hex): phrase numbers and transposes.
-Idempotent. exact=true makes the chain exactly `+"`rows`"+` (other rows
-emptied). The chain must be in a song cell: omm8 looks where it saw it,
-then reads the song rows. A chain in several song cells is refused unless
-allow_shared, since the change applies to every use.`,
+	tool(ts, "m8_set_chain", `Set rows of chain (hex): each a phrase number and a transpose.
+Idempotent; exact=true empties the rows not given. A row can be a range
+("0-B"): each row of it gets the same phrase and transpose.
+- The chain must be in the song.
+- A chain in several song cells is refused unless allow_shared=true.`,
 		func(ctx context.Context, in setChainIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Rows == nil {
 				return failed("exact=true without rows would empty chain %s: pass rows: [] to empty it on purpose", in.Chain), nil
@@ -421,13 +409,15 @@ allow_shared, since the change applies to every use.`,
 		AllowShared bool    `json:"allow_shared,omitempty" jsonschema:"Clone a phrase in a chain used in several song cells (the new number shows in every use)"`
 		Force       bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_clone", `Copy the chain in a song cell, or the phrase on a row of that chain
-(chain_row), into a new unused number, with the M8's own clone, and put
-the new number in its place: a variation then needs only the cells that
-differ (m8_set_chain, m8_set_phrase on the new number). deep=true clones
-the chain's phrases too. Answers the new number. Not idempotent: each
-call clones again. To copy into another place, put the original there
-first (m8_set_song, m8_set_chain), then clone it there.`,
+	tool(ts, "m8_clone", `Copy the chain in a song cell (or with chain_row, the phrase on that row
+of it) into a new unused number with the M8's clone, and put the copy in
+its place. Answers the new number.
+- deep=true copies the chain's phrases too, each into a new number.
+- For a variation: clone, then set only the cells that differ
+  (m8_set_chain, m8_set_phrase on the new number).
+- Not idempotent: each call clones again. To copy to another place, put
+  the original there first (m8_set_song, m8_set_chain), then clone it
+  there.`,
 		func(ctx context.Context, in cloneIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row, track := must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track))
@@ -473,14 +463,14 @@ first (m8_set_song, m8_set_chain), then clone it there.`,
 		Ticks  []string `json:"ticks" jsonschema:"Ticks per step (hex), 1 to 16 steps, such as [\"08\",\"04\"] for a swing; 00 skips a step"`
 		Force  bool     `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_groove", `Make groove `+"`number`"+` exactly `+"`ticks`"+`: ticks per step, one per
-row, and the rows after them emptied (the groove loops there). The
-default grooves are 06 06: 6 ticks a step, 24 per beat; ["08","04"] is a
-swing at the same tempo. Idempotent. The groove view opens from a phrase,
-so the song needs one. Rows are written one by one, so a groove in use
-plays the half-written groove for a moment: to change the groove of a
-playing song without a stumble, write an unused groove number, then
-switch to it with m8_project GROOVE (it applies at once).`,
+	tool(ts, "m8_groove", `Make groove number exactly ticks: ticks per step, one per row; the rows
+after them are emptied (the groove loops there). Idempotent.
+- The default groove is 06 06: 6 ticks a step, 24 a beat. ["08","04"]
+  swings at the same tempo.
+- The groove view opens from a phrase: the song needs one.
+- Rows are written one at a time, so a groove in use plays half-written
+  for a moment. On a playing song, write an unused groove number, then
+  switch to it with m8_project GROOVE (it applies at once).`,
 		func(ctx context.Context, in grooveIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				ticks := make([]int, len(in.Ticks))
@@ -499,11 +489,11 @@ switch to it with m8_project GROOVE (it applies at once).`,
 		AllowShared bool         `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
 		Force       bool         `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_set_phrase", `Set the steps of phrase `+"`phrase`"+` (hex), wherever the M8 is. Idempotent:
-only cells that differ are touched. exact=true makes the phrase exactly
-`+"`steps`"+` (steps and fields not given are cleared). The phrase must be in a
-chain of the song: omm8 looks where it saw it, then reads the song's
-chains (create one with m8_write_phrase).`,
+	tool(ts, "m8_set_phrase", `Set steps of phrase (hex), by number. Idempotent: only cells that differ
+are pressed; exact=true clears the steps and fields not given.
+- The phrase must be in a chain of the song (m8_write_phrase creates one
+  in place).
+- A phrase used in several places is refused unless allow_shared=true.`,
 		func(ctx context.Context, in setPhraseIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Steps == nil {
 				return failed("exact=true without steps would empty phrase %s: pass steps: [] to empty it on purpose", in.Phrase), nil
@@ -521,12 +511,13 @@ chains (create one with m8_write_phrase).`,
 		Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
 		Force      bool        `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_set_table", `Set the table of instrument `+"`instrument`"+` (hex): per row a transpose,
-volume and up to 3 effects. Tables run alongside every note of the
-instrument, one row per `+"`tic`"+` ticks (the instrument's TBL.TIC, hex; 01 is
-fastest, 06 = one 16th note at the default groove) and loop at the end;
-use THO00 on a row to loop back early (HOP only moves its own column).
-Idempotent; exact=true empties the rows not given. Read m8_docs('tables').`,
+	tool(ts, "m8_set_table", `Set the table of instrument (hex): per row a transpose, a volume and up
+to 3 effects. Idempotent; exact=true empties the rows not given.
+- A table runs alongside every note of its instrument, one row per tic
+  ticks (TBL.TIC, hex: 01 is fastest, 06 one 16th note at the default
+  groove), and loops at its end. THO00 on a row loops back early (HOP
+  only jumps its own column).
+- Read m8_docs tables first.`,
 		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
 			if in.Exact && in.Rows == nil {
 				return failed("exact=true without rows would empty the table of instrument %s: pass rows: [] to empty it on purpose",
