@@ -665,8 +665,13 @@ func (r reopening) NoteOff(channel, note int) error {
 
 func (r reopening) Close() error { return nil }
 
-// maxNoteMS is the longest note m8_keyjazz and m8_midi_note play.
+// maxNoteMS is the longest note m8_midi_note plays.
 const maxNoteMS = 60_000
+
+// maxKeyjazzMS is the longest note m8_keyjazz plays: it holds the M8 for
+// the whole note (an action between would press buttons with a key held),
+// and every other tool waits meanwhile, m8_state included.
+const maxKeyjazzMS = 5_000
 
 // maxSweepMS bounds a CC sweep: its changes count as omm8's while it
 // runs, and a player's edit of that parameter would go unseen.
