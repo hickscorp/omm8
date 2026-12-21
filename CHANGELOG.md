@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- The instructions agents get when they connect are rewritten as short sections of rules: how to make music with the user (key and scale, one audible idea at a time, in time, say what changed), the M8's structure, how the song plays, reading, writing, the statuses answers start with, sharing the M8, batches and the low-level tools.
 - Every `force`, `exact` and `allow_shared` argument of the tools is described in their schemas.
 - `m8_play` answers with warnings about how the song will play from its row, from the song rows omm8 has seen: a track that loops at an empty row before its chains below, one empty on the start row that plays the chains above instead, or one with nothing on or above it. Its error when nothing plays says why, when omm8 knows. The instructions agents get when they connect explain how tracks loop at empty song cells.
 - Song reads (`m8_read` of the song, and the reads `m8_song_rows` relies on) read a page again when a row or a cell on it is half drawn, instead of taking it for empty: an insert could then push a chain past row FF, or lose one when putting the rows back.
