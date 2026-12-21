@@ -147,6 +147,8 @@ func (e *Editor) SetPool(levels map[int]map[string]string) (view.View, error) {
 	if err != nil {
 		return v, err
 	}
+	// Every slot is checked before the first level changes: cursor moves
+	// only, cheaper than reading the whole pool.
 	for _, n := range insts {
 		row := n
 		if v, err = e.MoveCursor(&row, "NAME"); err != nil {
@@ -155,6 +157,8 @@ func (e *Editor) SetPool(levels map[int]map[string]string) (view.View, error) {
 		if name := cellAt(v, n, "NAME"); emptySlot(name) {
 			return v, errorf("instrument %02X is an empty slot: nothing to set", n)
 		}
+	}
+	for _, n := range insts {
 		for _, c := range slices.Sorted(maps.Keys(levels[n])) {
 			value := strings.ToUpper(strings.TrimSpace(levels[n][c]))
 			if v, err = e.setHexAt(n, c, &value); err != nil {
