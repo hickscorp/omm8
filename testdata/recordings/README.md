@@ -33,6 +33,7 @@ They let omm8 be tested without a device, and they are how a new model gets desc
 | `eq-editors.bin`              | 6.6.5    | The mix EQ from the mixer, then the MODFX, delay and reverb input EQs from the effect settings, opened with EDIT and read.                                                               |
 | `midi-mappings.bin`           | 6.6.5    | A CC mapped to instrument 00's CUTOFF (`ASSIGNED MIDIMAP`), live mode, then the MIDI MAPPING list: its V stepped, a mapping deleted.                                                     |
 | `scale-offset.bin`            | 6.6.5    | Scale 0E (IN-SEN) above the groove view: C's OFFSET stepped to -01 with edit+left (the sign left of the cursor), then back. Cut from a longer session: its first second, then the scale. |
+| `project-over-mappings.bin`   | 6.6.5    | Back from the MIDI MAPPING list to the project view (`m8_midi_mappings`), ending where `LIVE QUANTIZ` reads `00CHA` above the list. Cut from a longer session.                           |
 
 ## Golden files
 
