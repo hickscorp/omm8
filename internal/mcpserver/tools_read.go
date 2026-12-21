@@ -127,7 +127,7 @@ track).`,
 			}
 			t, ok := reference.Topic(in.Topic)
 			if !ok {
-				return text(fmt.Sprintf("Unknown topic %s. Topics: %s", quote(in.Topic), topics)), nil
+				return failed("unknown topic %s. Topics: %s", quote(in.Topic), topics), nil
 			}
 			return text(t), nil
 		})
@@ -142,17 +142,22 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 		return s.readAt(ctx, what, in)
 	}
 	grid := what == "chain" || what == "phrase" || what == "table" || what == "groove"
+	if !grid && what != "song" && what != "instrument" {
+		return failed("what must be song, chain, phrase, table, groove or instrument, got %s", quote(in.What)), nil
+	}
 	if (grid || what == "instrument") && in.Number == nil {
 		return failed("a number is needed (or, for a chain or phrase, song_row and track)"), nil
 	}
 	n := 0
 	if in.Number != nil {
-		arg := hexArg
-		if what == "instrument" {
-			arg = s.instrumentArg // 00-7F
-		}
 		var err error
-		if n, err = arg(*in.Number, "number"); err != nil {
+		switch what {
+		case "instrument", "table", "groove": // up to the M8's last
+			n, err = s.numberArg(what, *in.Number, "number")
+		default:
+			n, err = hexArg(*in.Number, "number")
+		}
+		if err != nil {
 			return failed("%v", err), nil
 		}
 	}
@@ -209,14 +214,26 @@ func (s *Server) readAt(ctx context.Context, what string, in readIn) (*mcp.CallT
 	case what == "chain" && in.ChainRow != nil:
 		return failed("chain_row names a phrase: read what=phrase"), nil
 	}
-	return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-		row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
-		g, err := ed.ReadGridAt(row, track, phraseChainRow(what, in.ChainRow))
+	// Checked before the turn: a wrong argument presses nothing.
+	row, err := hexArg(*in.SongRow, "song_row")
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	track, err := trackArg(*in.Track)
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	chainRow, err := phraseChainRow(what, in.ChainRow)
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+		g, err := ed.ReadGridAt(row, track, chainRow)
 		if err != nil {
 			return nil, err
 		}
 		return gridAnswer(what, g), nil
-	}))
+	})
 }
 
 // readSong reads song rows on screen, keyed by hex row, with the lengths

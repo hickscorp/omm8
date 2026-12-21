@@ -66,7 +66,7 @@ func TestScaleTool(t *testing.T) {
 			t.Errorf("%s: %s", label, out)
 		}
 	}
-	if out := call(t, cs, "m8_scale", map[string]any{"number": "10"}); !strings.Contains(out, "scales are 00-0F") {
+	if out := call(t, cs, "m8_scale", map[string]any{"number": "10"}); !strings.HasPrefix(out, "FAILED: number must be 00-0F") {
 		t.Errorf("number: %s", out)
 	}
 }

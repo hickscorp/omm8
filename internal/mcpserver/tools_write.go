@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -141,26 +140,46 @@ chain_row for a phrase), first moves the song cursor there and opens the
 chain (and phrase) in that cell. Never creates anything: an empty cell is
 an error (m8_write_phrase creates).`,
 		func(ctx context.Context, in gotoIn) (*mcp.CallToolResult, error) {
-			opt := turns.Options{Force: in.Force, Restore: new(bool), ShowScreen: true}
-			return s.edit(ctx, opt, guarded(func(ed *editor.Editor) (any, error) {
-				// Half a position is refused: going to the view alone would
-				// answer ok somewhere else.
-				switch {
-				case (in.SongRow == nil) != (in.Track == nil):
-					return nil, errors.New("song_row and track go together")
-				case in.ChainRow != nil && (in.View != "phrase" || in.SongRow == nil):
-					return nil, errors.New("chain_row names a phrase, with song_row and track: view 'phrase' only")
+			// Half a position is refused: going to the view alone would
+			// answer ok somewhere else. Arguments are checked before the
+			// turn: a wrong one presses nothing.
+			switch {
+			case (in.SongRow == nil) != (in.Track == nil):
+				return failed("song_row and track go together"), nil
+			case in.ChainRow != nil && (in.View != "phrase" || in.SongRow == nil):
+				return failed("chain_row names a phrase, with song_row and track: view 'phrase' only"), nil
+			}
+			var row, track int
+			var chainRow *int
+			if in.SongRow != nil {
+				var err error
+				if row, err = hexArg(*in.SongRow, "song_row"); err != nil {
+					return failed("%v", err), nil
 				}
-				if in.SongRow != nil && in.Track != nil {
-					row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
-					_, err := ed.OpenExisting(row, track, phraseChainRow(in.View, in.ChainRow))
+				if track, err = trackArg(*in.Track); err != nil {
+					return failed("%v", err), nil
+				}
+				if chainRow, err = phraseChainRow(in.View, in.ChainRow); err != nil {
+					return failed("%v", err), nil
+				}
+			}
+			opt := turns.Options{Force: in.Force, Restore: new(bool), ShowScreen: true}
+			return s.edit(ctx, opt, func(ed *editor.Editor) (any, error) {
+				switch {
+				case in.SongRow != nil && in.View == "song":
+					// Moving the song cursor creates nothing, even on an
+					// empty cell.
+					_, err := ed.OpenSongCell(row, track, false)
+					return nil, err
+				case in.SongRow != nil:
+					_, err := ed.OpenExisting(row, track, chainRow)
 					if err != nil || in.View == "phrase" {
 						return nil, err
 					}
 				}
 				_, err := ed.GotoView(in.View)
 				return nil, err
-			}))
+			})
 		})
 
 	type instrumentIn struct {
@@ -302,15 +321,18 @@ Labels and values are checked before the first press.`,
 				}
 				params[name] = v
 			}
-			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				n := must(hexArg(in.Number, "number"))
+			n, err := s.numberArg("scale", in.Number, "number") // before the turn: a wrong one presses nothing
+			if err != nil {
+				return failed("%v", err), nil
+			}
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				if len(params) > 0 {
 					if _, err := ed.SetScale(n, params); err != nil {
 						return nil, err
 					}
 				}
 				return ed.ReadScale(n)
-			}))
+			})
 		})
 
 	type eqIn struct {
@@ -450,12 +472,26 @@ to save.
   NAME's receipt when it changed.`,
 		func(ctx context.Context, in saveIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				old := ""
 				if in.Name != nil {
+					project, err := ed.ReadProject()
+					if err != nil {
+						return nil, err
+					}
+					old = strings.TrimRight(strings.TrimSpace(project["NAME"]), "-") // "-" is an empty character
 					if _, err := ed.SetProject(map[string]string{"NAME": *in.Name}); err != nil {
 						return nil, err
 					}
 				}
-				return ed.Save(or(in.Directory, "/SONGS"), in.Overwrite)
+				saved, err := ed.Save(or(in.Directory, "/SONGS"), in.Overwrite)
+				// Nothing saved: the project keeps its name.
+				if err != nil && in.Name != nil && old != "" && !strings.EqualFold(old, strings.TrimSpace(*in.Name)) {
+					if _, rerr := ed.SetProject(map[string]string{"NAME": old}); rerr != nil {
+						return nil, fmt.Errorf("%w; NAME stays %s (putting %s back: %v)", err, quote(*in.Name), quote(old), rerr)
+					}
+					return nil, fmt.Errorf("%w; NAME is back to %s", err, quote(old))
+				}
+				return saved, err
 			})
 		})
 
@@ -682,12 +718,18 @@ after them are emptied (the groove loops there). Idempotent.
   for a moment. On a playing song, write an unused groove number, then
   switch to it with m8_project GROOVE (it applies at once).`,
 		func(ctx context.Context, in grooveIn) (*mcp.CallToolResult, error) {
+			// The number is checked before the turn: past the M8's last
+			// groove, nothing is pressed.
+			number, err := s.numberArg("groove", in.Number, "number")
+			if err != nil {
+				return failed("%v", err), nil
+			}
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				ticks := make([]int, len(in.Ticks))
 				for i, t := range in.Ticks {
 					ticks[i] = must(hexArg(t, fmt.Sprintf("ticks[%d]", i)))
 				}
-				_, err := ed.SetGroove(must(hexArg(in.Number, "number")), ticks)
+				_, err := ed.SetGroove(number, ticks)
 				return nil, err
 			}))
 		})

@@ -189,11 +189,11 @@ func guarded(action func(*editor.Editor) (any, error)) func(*editor.Editor) (any
 }
 
 // phraseChainRow is the chain row naming a phrase by its song position,
-// for a phrase only (nil otherwise): chain_row, 0 by default. A bad value
-// ends the guarded action.
-func phraseChainRow(what string, chainRow *string) *int {
+// for a phrase only (nil otherwise): chain_row, 0 by default.
+func phraseChainRow(what string, chainRow *string) (*int, error) {
 	if what != "phrase" {
-		return nil
+		return nil, nil
 	}
-	return new(must(rowArg(or(chainRow, "0"), "chain_row")))
+	r, err := rowArg(or(chainRow, "0"), "chain_row")
+	return &r, err
 }

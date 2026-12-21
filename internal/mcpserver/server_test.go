@@ -193,7 +193,7 @@ func TestScreenAndDocs(t *testing.T) {
 	if out := call(t, cs, "m8_docs", nil); out != "Topics: effects, generative, instruments, live-performance, modulation, overview, shortcuts, tables" {
 		t.Fatalf("docs: %s", out)
 	}
-	if out := call(t, cs, "m8_docs", map[string]any{"topic": "nope"}); !strings.HasPrefix(out, "Unknown topic 'nope'.") {
+	if out := call(t, cs, "m8_docs", map[string]any{"topic": "nope"}); !strings.HasPrefix(out, "FAILED: unknown topic 'nope'.") {
 		t.Fatalf("docs: %s", out)
 	}
 }
@@ -614,5 +614,48 @@ func TestSetTableAuto(t *testing.T) {
 	m8.Do(func(m *vm8.M8) { got = m.Tables[0x83][0].FX[0].Value })
 	if got != 0x44 {
 		t.Errorf("table 83 row 0: PVB%02X, want PVB44", got)
+	}
+}
+
+// Arguments the reading tools, m8_goto, m8_scale and m8_groove can tell
+// are wrong are refused before the turn: no press, no screen in the answer.
+func TestArgumentsRefusedBeforeTheTurn(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"m8_read", map[string]any{"what": "groove", "number": "20"}, "number must be 00-1F"},
+		{"m8_read", map[string]any{"what": "sing"}, "what must be song, chain, phrase, table, groove or instrument, got 'sing'"},
+		{"m8_read", map[string]any{"what": "phrase", "song_row": "00", "track": 9}, "track must be 1-8"},
+		{"m8_read", map[string]any{"what": "phrase", "song_row": "00", "track": 1, "chain_row": "G"}, "chain_row must be hex"},
+		{"m8_scale", map[string]any{"number": "10"}, "number must be 00-0F"},
+		{"m8_groove", map[string]any{"number": "20", "ticks": []any{"06"}}, "number must be 00-1F"},
+		{"m8_goto", map[string]any{"view": "chain", "song_row": "00", "track": 0}, "track must be 1-8"},
+		{"m8_docs", map[string]any{"topic": "nope"}, "unknown topic 'nope'"},
+	} {
+		presses := m8.Presses()
+		if got := call(t, cs, c.tool, c.args); !strings.HasPrefix(got, "FAILED: "+c.want) || strings.Contains(got, "cursor:") {
+			t.Errorf("%s %v: %s", c.tool, c.args, got)
+		}
+		if m8.Presses() != presses {
+			t.Errorf("%s %v: pressed", c.tool, c.args)
+		}
+	}
+}
+
+// m8_goto view=song moves the song cursor, even to an empty cell: that
+// creates nothing.
+func TestGotoSongEmptyCell(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	out := call(t, cs, "m8_goto", map[string]any{"view": "song", "song_row": "05", "track": 3, "force": true})
+	if !strings.HasPrefix(out, "ok") || !strings.Contains(out, "cursor: row 11 col 10-11 '--'") {
+		t.Fatalf("goto: %s", out)
+	}
+	if m8.Song[5][2] != -1 {
+		t.Fatalf("a chain was created: %02X", m8.Song[5][2])
 	}
 }

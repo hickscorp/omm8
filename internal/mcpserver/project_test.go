@@ -70,3 +70,20 @@ func TestLoadTool(t *testing.T) {
 		}
 	})
 }
+
+// A save refused leaves the project's NAME as it was.
+func TestSaveRefusedKeepsName(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) { m.Songs["/SONGS/TAKEN.m8s"] = true })
+	call(t, cs, "m8_project", map[string]any{"settings": map[string]any{"NAME": "OLD"}, "force": true})
+	out := call(t, cs, "m8_save", map[string]any{"name": "taken", "force": true})
+	if !strings.HasPrefix(out, "FAILED") || !strings.Contains(out, "NAME is back to 'OLD'") {
+		t.Fatalf("refused: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if name := strings.TrimRight(string(m.Project.Name[:]), "\x00"); name != "OLD" {
+			t.Errorf("NAME %q", name)
+		}
+	})
+}
