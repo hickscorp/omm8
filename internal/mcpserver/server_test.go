@@ -82,12 +82,29 @@ func TestTools(t *testing.T) {
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
 	}
-	// The web UI lists the same tools, each with its input schema.
+	// The web UI lists the same tools, with the same descriptions and input
+	// schemas (its forms are built from them): it has no list of its own to
+	// fall behind.
 	uiTools, err := s.Tools(context.Background())
 	if err != nil || len(uiTools) != len(names) {
 		t.Fatalf("UI tools: %v, %d tools", err, len(uiTools))
 	}
+	agent := map[string]*mcp.Tool{}
+	for _, tl := range res.Tools {
+		agent[tl.Name] = tl
+	}
 	for _, tl := range uiTools {
+		a, ok := agent[tl.Name]
+		if !ok {
+			t.Fatalf("the UI lists %s, which agents don't see", tl.Name)
+		}
+		schema, err := json.Marshal(a.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tl.Description != a.Description || string(tl.InputSchema) != string(schema) {
+			t.Errorf("%s: the UI's description or schema differs from the agent's", tl.Name)
+		}
 		if !strings.Contains(string(tl.InputSchema), `"type":"object"`) {
 			t.Fatalf("%s: schema %s", tl.Name, tl.InputSchema)
 		}
