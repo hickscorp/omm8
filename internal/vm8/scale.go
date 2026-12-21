@@ -11,8 +11,9 @@ import (
 // notes (EN, then the offset in semitones and hundredths), TUNE, NAME,
 // and LOAD SAVE. The cursor keeps its column from row to row.
 //
-// How the M8 edits EN and the offsets wasn't seen: here edit+right turns a
-// note on and edit+left off, and the offsets, TUNE and NAME don't change.
+// edit+right and edit+left turn a note's EN between -- and ON, as
+// m8_scale did on the M8; how the offsets, TUNE and NAME are edited wasn't
+// seen, so here they don't change.
 
 // Scale is one of the M8's scales.
 type Scale struct {
