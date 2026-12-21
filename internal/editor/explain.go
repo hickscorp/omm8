@@ -25,12 +25,7 @@ func (e *Editor) ExplainTable(number int, v view.View) (explain.Table, bool) {
 		}
 	}
 	in.Tempo = e.Tempo()
-	fw := e.prof.Firmware
-	rules := explain.Rules{SongFX: fw.SongFX, TicksPerBeat: fw.TicksPerBeat, Help: map[string]string{}}
-	for _, c := range fw.FX {
-		rules.Help[c.Name] = c.Help
-	}
-	return in.Explain(rules), true
+	return in.Explain(e.ExplainRules()), true
 }
 
 // Tempo is the project's TEMPO as omm8 last saw it, in beats per minute;
@@ -52,3 +47,13 @@ func (e *Editor) Tempo() float64 {
 
 // TicksPerBeat is how many ticks a beat has on this M8.
 func (e *Editor) TicksPerBeat() int { return e.prof.Firmware.TicksPerBeat }
+
+// ExplainRules are this M8's facts that explanations need.
+func (e *Editor) ExplainRules() explain.Rules {
+	fw := e.prof.Firmware
+	rules := explain.Rules{SongFX: fw.SongFX, TicksPerBeat: fw.TicksPerBeat, Help: map[string]string{}}
+	for _, c := range fw.FX {
+		rules.Help[c.Name] = c.Help
+	}
+	return rules
+}

@@ -20,16 +20,17 @@ import (
 
 // readIn is m8_read's input.
 type readIn struct {
-	What     string  `json:"what" jsonschema:"song, chain, phrase, table, groove or instrument"`
-	Number   *string `json:"number,omitempty" jsonschema:"Chain, phrase, table, groove or instrument number (hex)"`
-	FirstRow *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
-	Rows     *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
-	SongRow  *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
-	Track    *int    `json:"track,omitempty" jsonschema:"With song_row: the track 1-8"`
-	ChainRow *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
-	Lengths  bool    `json:"lengths,omitempty" jsonschema:"For the song: also the length in rows of each chain, and the song rows whose chains differ in length"`
-	Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
-	Force    bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	What       string  `json:"what" jsonschema:"song, chain, phrase, table, groove or instrument"`
+	Number     *string `json:"number,omitempty" jsonschema:"Chain, phrase, table, groove or instrument number (hex)"`
+	FirstRow   *string `json:"first_row,omitempty" jsonschema:"First song row (hex), default 00"`
+	Rows       *int    `json:"rows,omitempty" jsonschema:"Song rows to read, default 16"`
+	SongRow    *string `json:"song_row,omitempty" jsonschema:"Instead of number, for a chain or phrase: the song row (hex) of its cell"`
+	Track      *int    `json:"track,omitempty" jsonschema:"With song_row: the track 1-8"`
+	ChainRow   *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
+	Lengths    bool    `json:"lengths,omitempty" jsonschema:"For the song: also the length in rows of each chain, and the song rows whose chains differ in length"`
+	Generative bool    `json:"generative,omitempty" jsonschema:"For the song: also where its randomness and control are: loops, chance, random commands, aux tables and who starts them, conductor tracks, grooves and commands on the whole song (reads what the rows play)"`
+	Refresh    bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
+	Force      bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 }
 
 // addReadTools adds m8_read, m8_state and m8_docs.
@@ -39,6 +40,10 @@ func (s *Server) addReadTools(ts toolset) {
   chain}}. lengths=true adds chain_rows (each chain's length in rows) and
   uneven_rows (song rows whose chains differ in length: their tracks drift
   apart).
+  generative=true adds where its randomness and control are (reading what
+  the rows play): loops and hops, chance, random commands, aux tables with
+  who starts them and what they do, instrument tables that roll dice,
+  conductor tracks (no notes), grooves, and commands on the whole song.
 - what=chain, phrase, table or groove: its non-empty rows. what=instrument:
   its parameters, its modulators under "mods".
 - Name it by number (hex), or a chain or phrase by its place: song_row +
@@ -164,7 +169,7 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 		switch what {
 		case "song":
-			return s.readSong(ed, first, rows, in.Lengths)
+			return s.readSong(ed, first, rows, in.Lengths, in.Generative)
 		case "instrument":
 			return ed.ReadInstrument(n)
 		}
@@ -193,20 +198,31 @@ func (s *Server) readAt(ctx context.Context, what string, in readIn) (*mcp.CallT
 
 // readSong reads song rows on screen, keyed by hex row, with the lengths
 // of their chains if asked.
-func (s *Server) readSong(ed *editor.Editor, first, n int, lengths bool) (any, error) {
+func (s *Server) readSong(ed *editor.Editor, first, n int, lengths, generative bool) (any, error) {
 	song, err := ed.ReadSong(first, n)
 	rows := map[string]map[int]string{}
 	for r, t := range song {
 		rows[fmt.Sprintf("%02X", r)] = t
 	}
-	if err != nil || !lengths {
+	if err != nil || !lengths && !generative {
 		return rows, err
 	}
-	chainRows, uneven, err := s.chainLengths(ed, song)
-	if err != nil {
-		return nil, err
+	out := map[string]any{"rows": rows}
+	if lengths {
+		chainRows, uneven, err := s.chainLengths(ed, song)
+		if err != nil {
+			return nil, err
+		}
+		out["chain_rows"], out["uneven_rows"] = chainRows, uneven
 	}
-	return map[string]any{"rows": rows, "chain_rows": chainRows, "uneven_rows": uneven}, nil
+	if generative {
+		m, counts, err := s.generativeMap(ed, song)
+		if err != nil {
+			return nil, err
+		}
+		out["generative"], out["read"] = m, counts
+	}
+	return out, nil
 }
 
 // seenGrid is a grid as m8_read gives it, from what omm8 has seen, when

@@ -12,6 +12,8 @@ Songs that come out different every time they play: few notes, and tables that r
 
 ## 2. Patterns
 
+To find these in a song, `m8_read` the song with `generative`: it lists the loops, chances, random commands, aux tables, conductor tracks, grooves and commands on the whole song.
+
 `m8_table_recipe` writes several of them with a few settings: `vibrato` (2.2), `drift` (2.3), `transpose` (2.5), and the `gate` and `octave` of m8_docs tables. Its answer has the rows, to change with `m8_set_table`.
 
 ### 2.1 A voice that changes on its own
