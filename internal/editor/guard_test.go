@@ -124,3 +124,48 @@ func TestHoldEditCancelledLetsGo(t *testing.T) {
 		t.Fatalf("held %s, sent %v", conn.Held(), sent)
 	}
 }
+
+// projectName is the project's NAME on the virtual M8.
+func projectName(r *rig) (name string) {
+	r.m8.Do(func(m *vm8.M8) { name = strings.TrimRight(string(m.Project.Name[:]), "\x00") })
+	return name
+}
+
+// A character picker that can't reach its character goes back to the one
+// that was there before letting go of EDIT, which writes the character
+// under its cursor: the name stays as it was.
+func TestCharPickerStoppedGoesBack(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		copy(m.Project.Name[:], "QQQQ")
+		m.DropPresses = map[wire.Buttons]int{wire.Edit | wire.Right: 3}
+	})
+	ed := r.editor()
+	_, err := ed.SetProject(map[string]string{"NAME": "MQQQ"})
+	if err == nil || !strings.Contains(err.Error(), "doesn't move") {
+		r.fail(t, ed, err)
+	}
+	if name := projectName(r); name != "QQQQ" {
+		t.Fatalf("name %q, want QQQQ as it was", name)
+	}
+	if r.conn.Held() != 0 {
+		t.Fatalf("left %s held", r.conn.Held())
+	}
+}
+
+// Presses dropped here and there in a walk through the character picker
+// don't end it: only presses dropped in a row mean it is stuck.
+func TestCharPickerDropsApart(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		copy(m.Project.Name[:], "QQQQ")
+		m.DropPresses = map[wire.Buttons]int{wire.Edit | wire.Down: 1, wire.Edit | wire.Right: 2}
+	})
+	ed := r.editor()
+	if _, err := ed.SetProject(map[string]string{"NAME": "MQQQ"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	if name := projectName(r); name != "MQQQ" {
+		t.Fatalf("name %q, want MQQQ", name)
+	}
+}
