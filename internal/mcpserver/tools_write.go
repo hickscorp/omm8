@@ -195,7 +195,7 @@ under "mods").
   one with m8_write_phrase first.`,
 		func(ctx context.Context, in instrumentIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				n := must(instrumentArg(in.Number, "number"))
+				n := must(s.instrumentArg(in.Number, "number"))
 				if _, err := ed.SetInstrument(n, or(in.Type, ""), in.Params, in.Mods); err != nil {
 					return nil, err
 				}
@@ -481,7 +481,12 @@ lost.
 			}
 			restore := false // the user's place was in the song replaced
 			return s.edit(ctx, turns.Options{Force: in.Force, Restore: &restore}, func(ed *editor.Editor) (any, error) {
-				return ed.Load(in.Path)
+				out, err := ed.Load(in.Path)
+				if err == nil { // the conductor omm8 wrote was the old song's
+					s.conductorAt.Store(nil)
+					s.conductor.Store(nil)
+				}
+				return out, err
 			})
 		})
 
@@ -777,7 +782,7 @@ func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]a
 		var picked string
 		switch {
 		case in.Instrument != "":
-			n = must(instrumentArg(in.Instrument, "instrument"))
+			n = must(s.instrumentArg(in.Instrument, "instrument"))
 		case in.Table == "auto":
 			if in.Tic != nil {
 				return nil, fmt.Errorf("tables 80-FF have no TBL.TIC: put a TIC command in a row to set the speed")

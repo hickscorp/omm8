@@ -143,7 +143,7 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 	if in.Number != nil {
 		arg := hexArg
 		if what == "instrument" {
-			arg = instrumentArg // 00-7F
+			arg = s.instrumentArg // 00-7F
 		}
 		var err error
 		if n, err = arg(*in.Number, "number"); err != nil {

@@ -32,7 +32,11 @@ func (e *Editor) reachGroove() (view.View, error) {
 	if v.Kind != hop.Kind {
 		var err error
 		if v, err = e.GotoView("phrase"); err != nil {
-			return v, annotate(err, "; the groove view opens from a phrase view, so the song needs one")
+			// The M8 doesn't go right from an empty song cell or chain
+			// row: go through cells that hold something.
+			if v, err = e.reachInstruments(); err != nil {
+				return v, annotate(err, "; the groove view opens from a phrase view, so the song needs one")
+			}
 		}
 		for range 2 { // presses are sometimes dropped during playback
 			if v, err = e.pressUntil(hop.There, func(w view.View) bool { return w.Kind == hop.Kind }, e.waits().Moved); err != nil {

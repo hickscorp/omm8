@@ -67,6 +67,10 @@ func TestRefused(t *testing.T) {
 		{In{Events: []Event{{Bar: 1, TBX: "81", Volume: "80", Transpose: ptr(2)}}}, "bar 1 has 4 commands (GRV01 TBX81 VMV80 TSP02)"},
 		{In{Events: []Event{{Bar: 30, TBX: "81"}}, Bars: 20}, "bar 30 is past the timeline's 20 bars"},
 		{In{Events: []Event{{Bar: 300, TBX: "81"}}}, "a chain holds 16 phrases of 16 bars, 256 at most"},
+		// Refused before a VMV is built for each bar.
+		{In{Events: []Event{{Bar: 1, Fade: &Fade{From: "E0", To: "00", Bars: 2_000_000_000}}}}, "fade: it ends at bar 2000000001: a chain holds"},
+		{In{Events: []Event{{Bar: 2_000_000_000, TBX: "81"}}}, "bar 2000000000: a chain holds"},
+		{In{Events: []Event{{Time: "99999999999999999999:00", TBX: "81"}}, Tempo: 120}, "is past 1024 minutes"},
 	} {
 		in := c.in
 		if in.BarTicks == 0 && !strings.Contains(c.want, "ticks") {

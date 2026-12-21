@@ -83,13 +83,20 @@ var (
 	fxText   = regexp.MustCompile(`^[A-Z0-9]{3}[0-9A-F]{2}$`)
 )
 
+// maxMinutes bounds a time, far past any timeline (256 bars).
+const maxMinutes = 1024
+
 // seconds is "m:ss" in seconds.
 func seconds(t string) (int, error) {
 	m := timeText.FindStringSubmatch(strings.TrimSpace(t))
 	if m == nil {
 		return 0, fmt.Errorf("time %q is not m:ss, such as 1:36", t)
 	}
-	min, _ := strconv.Atoi(m[1])
+	// The bound keeps a long number from overflowing.
+	min, err := strconv.Atoi(m[1])
+	if err != nil || min > maxMinutes {
+		return 0, fmt.Errorf("time %q is past %d minutes", t, maxMinutes)
+	}
 	sec, _ := strconv.Atoi(m[2])
 	return min*60 + sec, nil
 }
@@ -163,6 +170,10 @@ func Make(in In) (Plan, error) {
 		default:
 			return fail(errors.New("give bar (from 1) or time (m:ss)"))
 		}
+		// A chain holds Steps*Steps bars: refuse more before building them.
+		if bar >= Steps*Steps {
+			return fail(fmt.Errorf("bar %d: a chain holds %d phrases of %d bars, %d at most", bar+1, Steps, Steps, Steps*Steps))
+		}
 		n := 0
 		if e.TBX != "" {
 			t, err := hexArg(e.TBX, "tbx", 0xFF)
@@ -220,6 +231,9 @@ func Make(in In) (Plan, error) {
 			}
 			if length < 1 {
 				return fail(errors.New("fade: it lasts at least a bar (bars, or over m:ss)"))
+			}
+			if bar+length >= Steps*Steps {
+				return fail(fmt.Errorf("fade: it ends at bar %d: a chain holds %d phrases of %d bars, %d at most", bar+length+1, Steps, Steps, Steps*Steps))
 			}
 			for k := 0; k <= length; k++ {
 				add(bar+k, fmt.Sprintf("VMV%02X", from+(to-from)*k/length))

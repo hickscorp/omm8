@@ -198,6 +198,10 @@ type Server struct {
 	clk       clocking                     // the background MIDI clock (clock.go)
 	listening listeners                    // the m8_listen calls recording (listen.go)
 	manual    manualDoc                    // m8_manual's manual, loaded on first use (manual.go)
+
+	// conductorAt is where the last conductor m8_conductor wrote, or left
+	// half written, is: the only chain replace=true may empty.
+	conductorAt atomic.Pointer[conductorCell]
 }
 
 // New returns a server; it ends with ctx.

@@ -116,13 +116,20 @@ func rowRangeArg(value, what string) ([]int, error) {
 	return rows, nil
 }
 
-// instrumentArg is an instrument number: hex 00-7F.
-func instrumentArg(value, what string) (int, error) {
+// numberArg is the number of an instrument, groove, scale or table: hex,
+// up to the M8's last of that kind (its profile), checked before any press
+// (the M8 would stop at its last, short of it).
+func (s *Server) numberArg(kind, value, what string) (int, error) {
 	n, err := hexArg(value, what)
-	if err == nil && n > 0x7F {
-		err = fmt.Errorf("%s must be 00-7F, got %s", what, quote(value))
+	if top, ok := s.profile().Firmware.Nav.Last[kind]; err == nil && ok && n > top {
+		err = fmt.Errorf("%s must be 00-%02X (the M8's %ss), got %s", what, top, kind, quote(value))
 	}
 	return n, err
+}
+
+// instrumentArg is an instrument number: hex 00-7F on the Model:02.
+func (s *Server) instrumentArg(value, what string) (int, error) {
+	return s.numberArg("instrument", value, what)
 }
 
 // trackArg is a track, 1-8.
