@@ -11,7 +11,9 @@ flowchart LR
   player[The person playing it] <-->|buttons, headphones| m8
 ```
 
-![The web UI: the M8's song view, its buttons and the Tools card, beside whose turn it is, the last action and the changes seen](md/images/screenshot-0.1.0-1.png)
+[![omm8 composing on its own: Claude Code with the m8-autopilot skill on the left, omm8's web UI on the right](md/images/demo.gif)](https://github.com/hickscorp/omm8/releases/download/v0.4.0/omm8-demo.mp4)
+
+An agent composing a song on the M8 on its own, sped up. The [full video](https://github.com/hickscorp/omm8/releases/download/v0.4.0/omm8-demo.mp4) has the M8's sound.
 
 Tested on an M8 Model:02 with the large font, firmware 6.6.5.
 
@@ -70,6 +72,8 @@ Then open http://127.0.0.1:8008. It shows the M8's screen and takes its buttons 
 
 With an agent, the agent's own omm8 holds the M8, so don't run `omm8 bridge` next to it: add `--ui 127.0.0.1:8008` to the server's arguments instead (below), and the same page shows what the agent does.
 
+![The web UI: the M8's phrase view and its buttons, the Tools card, and beside them the Live levels, whose turn it is, the last action and the changes seen](md/images/web-ui.png)
+
 ## Connect an agent
 
 omm8 is a standard MCP server on stdio: `omm8 serve`. It connects to the M8 on the first tool call. With Claude Code:
@@ -94,6 +98,8 @@ omm8 comes with skills, instructions an agent follows for a whole session, one f
 | `m8-autopilot` | composes a whole song on its own while you play along on another instrument; a second agent, the "producer", answers its questions for you          |
 | `m8-perform`   | performs over a playing song through MIDI (filter rides, delay throws, cues to other sections), its CC moves never moving the cursor while you edit |
 | `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades it in and out and transposes it on a timeline, and tables that vary by chance  |
+
+![Claude Code with the m8-autopilot skill, mid-song: it tells each change as it makes it, while the M8 plays the song in live mode](md/images/agent-composing.png)
 
 Install them into the folder your agent reads skills from, then ask for what you want ("let's compose something in A minor", "make a song on your own while I play guitar"):
 
