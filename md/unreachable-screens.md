@@ -37,6 +37,9 @@ Not checked yet:
 - Where `shift+up` (to the instrument view) goes from a table above 7F.
 - Where a table's speed comes from above 7F, with no `TBL.TIC`: a `TIC` on
   the last row, or on the `TBX` row of the phrase.
+- Whether `TBX` runs a table on a track that plays no note. In
+  `GEN_FLUTEALCHEMY`, track 8 plays none and starts table 81 (a random `TSP`,
+  global transpose), yet 20 s of its audio showed no move of the chord.
 
 ## Plan
 
@@ -81,13 +84,62 @@ Build only what is small and asked for. The rest goes under _Next_ in
   [mcp-tools.md](mcp-tools.md) and the `tables` topic of `m8_docs`: tables
   80 to FF, reached by number. A line in [CHANGELOG.md](../CHANGELOG.md).
 
+## Then: tools for generative tables
+
+Once tables 80 to FF are reachable, omm8 can help agents write generative
+music: songs whose phrases hold few notes, and whose tables roll dice (`RNL`,
+`RND`, `CHA`) and run alongside the voices (`TBX`). The M8's demo
+`GEN_FLUTEALCHEMY` is built that way. These ideas go roughly from the
+cheapest to the largest; each is its own step, built when the user asks.
+
+1. **A free table, picked for you.** `table: "auto"` in `m8_set_table` takes
+   a table above 7F that no `TBL` or `TBX` omm8 has seen uses, as `m8_clone`
+   takes a free chain, and answers its number.
+2. **A `generative` topic in `m8_docs`.** The patterns, each with its rows:
+   `RNL` and `RND` beside the command they randomize; `CHA` for "sometimes";
+   `TIC` on the last row; a `HOP` loop; `TSP` in a table for key changes;
+   `VMV` with `REP` for a fade; a groove of one long step for a conductor
+   track; a phrase that loops on itself above an empty song row. Only
+   documentation, and every table an agent writes gets better.
+3. **Receipts that explain.** A table write answers, beside its receipts, what
+   the table does: how long its loop lasts at the current tempo, the chance
+   of each row, the range each `RNL` or `RND` covers (`TSPFA` with `RNL06`:
+   transposes the whole song every 4 s, 75% of the time). It flags the
+   commands that act on the whole song (`TSP`, `VMV`, `DJC`): in a table the
+   player shares, they change the player's song too. A pure function of the
+   rows and the tempo: no device time.
+4. **Recipes, written declaratively.** `m8_table_recipe` writes a named
+   pattern with a few settings: `vibrato` (chance, speed and depth at most),
+   `transpose` (range, chance, every how many bars), `drift` (a modulator's
+   rate), `gate`, `octave`. It expands to rows, writes them as `m8_set_table`
+   would, and answers the rows, so the agent sees them and can edit them.
+5. **A conductor timeline.** Events in bars or seconds ("start table 81 at
+   0:08, fade from 1:36 over 32 s, end at 2:08") become a groove of one long
+   step, a conductor phrase (`TBX`, `VMV` and `REP`, `SNG`) and an ending
+   phrase (`RMX`, `OFF`, `HOPFF`). Built on `m8_groove` and
+   `m8_write_phrase`.
+6. **A generative map in `m8_read`.** A song read with `generative` lists
+   where the randomness and the control are: loops (`HOP`), random and chance
+   commands, aux tables and who starts them, conductor tracks (long grooves),
+   commands on the whole song. That is what a person needs to explain a song
+   like `GEN_FLUTEALCHEMY`, and today it takes a read of every chain, phrase
+   and table.
+7. **Listening to the results.** With `m8_listen`
+   ([listening.md](listening.md)), play a generative song several times and
+   report how loudness and key vary between runs, whether a `REP` fade
+   bottoms out or wraps, and whether some roll of the dice clips.
+
+Ideas 2 and 3 come first: cheap, almost no device time, and they make every
+table an agent writes easier to understand.
+
 ## Working on it
 
 - Branch `feature/unreachable-screens`, in its own worktree.
 - Other sessions use the M8 too. Before any use of the device, ask them for
-  a gap, wait for each to answer, and tell them when it is over. Leave the
-  song as you found it: don't load, save or start a new project unless the
-  user asks.
+  a gap, wait for each to answer, and tell them when it is over.
+- `GEN_FLUTEALCHEMY` stays unchanged: reading it is fine, writing to it is
+  not. Every write, `make device` included, happens in a new song, after the
+  user agrees to start one. Don't load or save unless the user asks.
 - Done when `make build lint test race` pass, `make device` passes on the
   M8, and reading table 81 of `GEN_FLUTEALCHEMY` gives the rows below.
 
