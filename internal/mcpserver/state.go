@@ -19,9 +19,10 @@ const maxStateChanges = 40
 
 // changeReport is m8_state's changes: the user's, one per cell (from its
 // first value to its last), the latest maxStateChanges of them, and how
-// many were left out; then how many cells omm8 changed, which its own
-// answers (receipts) have already reported. Stepping one parameter from
-// SAW to PULSE shows each value in between: that is one change.
+// many were left out; then how many cells omm8 was seen changing on screen
+// (not every cell it wrote: one written and left at once may not be seen;
+// its answers' receipts list them all). Stepping one parameter from SAW to
+// PULSE shows each value in between: that is one change.
 func changeReport(changes []model.Change, now time.Time) (list []map[string]any, older, ours int) {
 	user := map[string]*model.Change{}
 	omm8 := map[string]bool{}
@@ -146,16 +147,20 @@ func (s *Server) state(reader string) string {
 	if ui.Message != "" {
 		message = ui.Message
 	}
-	isPlaying, playing := playback(ui)
+	isPlaying, playing := playback(ui, s.profile().Firmware.Layout.NoTrackDisplay)
+	var notes any = ui.NowPlaying
+	if isPlaying == nil { // the track display doesn't show
+		notes = nil
+	}
 	maps := s.midiMapsReport() // the CCs omm8 knows mapped, or null when there are none
 	state := map[string]any{
 		"view": ui.Kind, "number": number, "live": ui.Live, "claimed": s.turns.Claimed(),
-		"cursor":            map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText},
+		"cursor":            s.cursorReport(ui),
 		"playing":           isPlaying,
 		"playing_tracks":    playing,
 		"play_row":          ui.PlayRow,
 		"song_play_rows":    songPlayRows(ui.SongPlayRows),
-		"track_notes":       ui.NowPlaying,
+		"track_notes":       notes,
 		"prompt":            ui.Prompt,
 		"message":           message,
 		"user_active_s_ago": ago,
@@ -166,7 +171,7 @@ func (s *Server) state(reader string) string {
 		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
 		"sweeps":            s.sweepsReport(now),
-		"batches":           s.bat.report(now),
+		"batches":           s.bat.report(now, reader),
 		"unplayed":          s.model.Unplayed(),
 	}
 	if u := s.uiStatus.Load(); u != nil { // only with --ui
@@ -181,11 +186,11 @@ func (s *Server) state(reader string) string {
 	return compactJSON(state)
 }
 
-// playback is m8_state's playing and playing_tracks. A prompt covers the
-// track display, which is how playback shows: then whether the song plays is
-// unknown (null), not false.
-func playback(ui model.UI) (playing, tracks any) {
-	if ui.Prompt != nil {
+// playback is m8_state's playing and playing_tracks. Playback shows in the
+// track display, which a prompt covers and some views (blind) leave blank:
+// there whether the song plays is unknown (null), not false.
+func playback(ui model.UI, blind []string) (playing, tracks any) {
+	if ui.Prompt != nil || slices.Contains(blind, ui.Kind) {
 		return nil, nil
 	}
 	if len(ui.Playing) > 0 {
@@ -203,6 +208,25 @@ func songPlayRows(rows map[int]int) map[string]string {
 	out := map[string]string{}
 	for t, r := range rows {
 		out[fmt.Sprint(t)] = fmt.Sprintf("%02X", r)
+	}
+	return out
+}
+
+// cursorReport is m8_state's cursor. row is decimal, as it always was: on
+// the grid and list views row_hex is the same row in hex, as the other
+// tools take it ("10" for song row 16, "F" for a phrase's last step);
+// elsewhere row is the screen line, and there is no row_hex.
+func (s *Server) cursorReport(ui model.UI) map[string]any {
+	out := map[string]any{"row": ui.CursorRow, "column": ui.CursorColumn, "text": ui.CursorText}
+	if ui.CursorRow == nil {
+		return out
+	}
+	_, list := s.profile().Firmware.Layout.Lists[ui.Kind]
+	switch {
+	case ui.Kind == "chain" || ui.Kind == "phrase" || ui.Kind == "table" || ui.Kind == "groove":
+		out["row_hex"] = fmt.Sprintf("%X", *ui.CursorRow)
+	case ui.Kind == "song" || ui.Kind == "live" || list:
+		out["row_hex"] = fmt.Sprintf("%02X", *ui.CursorRow)
 	}
 	return out
 }

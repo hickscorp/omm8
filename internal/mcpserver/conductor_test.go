@@ -79,3 +79,89 @@ func TestConductorReplace(t *testing.T) {
 		t.Errorf("replacing the player's chain: %s", out)
 	}
 }
+
+// replace empties only a chain that still looks like the conductor omm8
+// wrote: another song's chain of the same number at the same cell (a song
+// loaded by hand) keeps its notes; after m8_load, omm8 forgets its record.
+func TestConductorReplaceAnotherSong(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Songs["/SONGS/JAM.m8s"] = true
+	})
+	args := map[string]any{"track": 8, "song_row": "00", "groove": "1F", "events": []any{map[string]any{"bar": 3, "tbx": "81"}}}
+	call(t, cs, "m8_conductor", args)
+	var phrase int
+	m8.Do(func(m *vm8.M8) {
+		phrase = m.Chains[m.Song[0][7]][0].Phrase
+		m.Phrases[phrase][4].Note = 48 // the song loaded by hand plays it
+	})
+	args["replace"] = true
+	if out := call(t, cs, "m8_conductor", args); !strings.Contains(out, "no longer looks like the conductor") ||
+		!strings.Contains(out, "plays C-4") {
+		t.Errorf("replacing a chain with notes: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if m.Phrases[phrase][4].Note != 48 {
+			t.Errorf("the note was emptied")
+		}
+		m.Phrases[phrase][4].Note = -1
+	})
+	call(t, cs, "m8_load", map[string]any{"path": "/SONGS/JAM", "allow_dangerous": true, "force": true})
+	if c := s.Conductor(); c != nil {
+		t.Errorf("the web UI still shows the old song's conductor: %+v", c)
+	}
+	if out := call(t, cs, "m8_conductor", args); !strings.Contains(out, "not the conductor omm8 last wrote") {
+		t.Errorf("replace after m8_load: %s", out)
+	}
+}
+
+// The groove is checked before anything is written: one that holds
+// something else, or one the M8 doesn't have, is refused.
+func TestConductorGroove(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Grooves[1][0], m.Grooves[1][1], m.Grooves[1][2] = 8, 4, 8
+	})
+	args := map[string]any{"track": 8, "song_row": "00", "groove": "01", "events": []any{map[string]any{"bar": 3, "tbx": "81"}}}
+	if out := call(t, cs, "m8_conductor", args); !strings.Contains(out, "groove 01 holds 08 04 08, not a new project's 06 06") {
+		t.Errorf("a groove in use: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if m.Song[0][7] >= 0 || m.Grooves[1][0] != 8 {
+			t.Errorf("written anyway: song cell %d, groove 01 %v", m.Song[0][7], m.Grooves[1][:3])
+		}
+	})
+	args["groove"] = "20"
+	if out := call(t, cs, "m8_conductor", args); !strings.HasPrefix(out, "FAILED: groove must be 00-1F") {
+		t.Errorf("groove 20: %s", out)
+	}
+}
+
+// A write that fails midway leaves its chain in the cell: replace=true
+// writes it again.
+func TestConductorHalfWritten(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+	})
+	args := map[string]any{"track": 8, "song_row": "00", "groove": "1F", "events": []any{
+		map[string]any{"bar": 3, "tbx": "81"}, map[string]any{"bar": 20, "fx": "QQQ00"},
+	}}
+	out := call(t, cs, "m8_conductor", args)
+	if !strings.HasPrefix(out, "FAILED") || !strings.Contains(out, "replace=true writes it again") {
+		t.Fatalf("a command the M8 doesn't have: %s", out)
+	}
+	args["replace"] = true
+	args["events"] = []any{map[string]any{"bar": 3, "tbx": "81"}, map[string]any{"bar": 20, "volume": "80"}}
+	if out := call(t, cs, "m8_conductor", args); !strings.HasPrefix(out, "ok") {
+		t.Errorf("replacing the half-written conductor: %s", out)
+	}
+}

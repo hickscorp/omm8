@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"omm8/internal/model"
+	"omm8/internal/vm8"
 )
 
 func TestChangeReport(t *testing.T) {
@@ -78,5 +79,50 @@ func TestCompactJSONNaN(t *testing.T) {
 	var v map[string]any
 	if err := json.Unmarshal([]byte(out), &v); err != nil || !strings.Contains(out, "not encoded") {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// The EQ editors and the MIDI mappings have no track display: there
+// m8_state can't tell whether the song plays (null), rather than false.
+func TestStatePlayingWithoutTrackDisplay(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Phrases[0][0].Note = 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"playing": true`) {
+		t.Fatalf("on the song view: %s", out)
+	}
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	call(t, cs, "m8_press", map[string]any{"chords": "edit"}) // the mixer ignores its first press
+	call(t, cs, "m8_press", map[string]any{"chords": "right*6"})
+	call(t, cs, "m8_press", map[string]any{"chords": "up"})
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "edit"}); !strings.Contains(out, "MIX EQ") {
+		t.Fatalf("not on the mix EQ: %s", out)
+	}
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"view": "mix eq"`) || !strings.Contains(out, `"playing": null`) ||
+		!strings.Contains(out, `"track_notes": null`) {
+		t.Fatalf("on the mix EQ: %s", out)
+	}
+	blind := s.profile().Firmware.Layout.NoTrackDisplay
+	if got, _ := playback(model.UI{Kind: "midi mapping"}, blind); got != nil {
+		t.Errorf("on the MIDI mappings: playing %v", got)
+	}
+}
+
+// The cursor's row is in hex too, as the other tools take it.
+func TestStateCursorRowHex(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	call(t, cs, "m8_press", map[string]any{"chords": "down*16"})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"row":16,"row_hex":"10"`) {
+		t.Fatalf("song row 10: %s", out)
+	}
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"view": "mixer"`) || strings.Contains(out, "row_hex") {
+		t.Fatalf("on the mixer, a screen line: %s", out)
 	}
 }

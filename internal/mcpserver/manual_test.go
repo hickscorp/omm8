@@ -30,6 +30,9 @@ func TestManualTool(t *testing.T) {
 	if out := call(t, cs, "m8_manual", map[string]any{"page": "1"}); !strings.Contains(out, "## p. 1\nOverview") {
 		t.Fatalf("page: %s", out)
 	}
+	if out := call(t, cs, "m8_manual", map[string]any{"page": 1}); !strings.Contains(out, "## p. 1\nOverview") {
+		t.Fatalf("page as a number: %s", out)
+	}
 	if out := call(t, cs, "m8_manual", map[string]any{"page": "9"}); out != `FAILED: the manual has no page '9'` {
 		t.Fatalf("no page: %s", out)
 	}

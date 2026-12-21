@@ -110,5 +110,12 @@ func (s *Server) generativeMap(ed *editor.Editor, song map[int]map[int]string) (
 			in.Grooves[n] = append(in.Grooves[n], int(v))
 		}
 	}
+	// An instrument's table plays at its TBL.TIC, as omm8 last saw it.
+	in.TICs = map[int]string{}
+	for i, own := range in.Instruments {
+		if tic, ok := s.model.Instrument(i)["TBL.TIC"]; ok && own {
+			in.TICs[i] = tic.Value
+		}
+	}
 	return in.Map(ed.ExplainRules()), counts, nil
 }

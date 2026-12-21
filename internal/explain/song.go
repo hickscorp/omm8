@@ -22,7 +22,9 @@ type SongIn struct {
 	Grooves                 map[int][]int
 	// Instruments are the instruments whose table is in Tables (00-7F).
 	Instruments map[int]bool
-	Tempo       float64
+	// TICs are the TBL.TIC (hex) omm8 has seen of those instruments.
+	TICs  map[int]string
+	Tempo float64
 }
 
 // AuxTable is a table a TBX or TBL starts, and what it does.
@@ -212,7 +214,7 @@ func (in SongIn) Map(rules Rules) SongMap {
 		g, ok := in.Tables[t]
 		a := AuxTable{Table: fmt.Sprintf("%02X", t), StartedBy: started[t]}
 		if ok {
-			a.Does = TableIn{Rows: TableRows(g), Instrument: in.Instruments[t], Tempo: in.Tempo}.Explain(tableRules)
+			a.Does = TableIn{Rows: TableRows(g), Instrument: in.Instruments[t], TIC: in.TICs[t], Tempo: in.Tempo}.Explain(tableRules)
 		} else {
 			a.Does = Table{Speed: "not read"}
 		}
@@ -227,7 +229,7 @@ func (in SongIn) Map(rules Rules) SongMap {
 		if !ok {
 			continue
 		}
-		does := TableIn{Rows: TableRows(g), Instrument: true, Tempo: in.Tempo}.Explain(tableRules)
+		does := TableIn{Rows: TableRows(g), Instrument: true, TIC: in.TICs[i], Tempo: in.Tempo}.Explain(tableRules)
 		if len(does.Chance)+len(does.Random)+len(does.Song) == 0 {
 			continue
 		}

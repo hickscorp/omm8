@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"strconv"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,7 +39,8 @@ const answerBudget = 6000
 func (s *Server) addManualTool(ts toolset) {
 	type manualIn struct {
 		Query string `json:"query,omitempty" jsonschema:"Words to look for, such as \"instrument pool\" or \"live quantize\""`
-		Page  string `json:"page,omitempty" jsonschema:"A page to read whole, by its printed number (the [p. N] answers cite)"`
+		// Page is a string or a number: answers cite pages as [p. 28].
+		Page any `json:"page,omitempty" jsonschema:"A page to read whole, by its printed number (the [p. N] answers cite), such as 28 or \"28\""`
 	}
 	tool(ts, "m8_manual", `Look something up in the M8's operation manual (Dirtywave's): with a
 query, the sections that match best, the best one whole when it is short,
@@ -54,11 +56,18 @@ what m8_docs doesn't cover.
 			if err != nil {
 				return failed("%v", err), nil
 			}
+			var page string
+			switch p := in.Page.(type) {
+			case string:
+				page = p
+			case float64: // a JSON number: 28, not 28.0
+				page = strconv.FormatFloat(p, 'f', -1, 64)
+			}
 			switch {
-			case in.Page != "":
-				i, ok := m.FindPage(in.Page)
+			case page != "":
+				i, ok := m.FindPage(page)
 				if !ok {
-					return failed("the manual has no page %s", quote(in.Page)), nil
+					return failed("the manual has no page %s", quote(page)), nil
 				}
 				return text(m.PageText(i)), nil
 			case in.Query != "":

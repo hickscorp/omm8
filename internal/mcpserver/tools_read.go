@@ -55,24 +55,30 @@ func (s *Server) addReadTools(ts toolset) {
 
 	tool(ts, "m8_state", `What omm8 knows now, as JSON, without pressing anything. Call it before
 acting, and often while the user plays.
-- view, number, cursor {row, column, text}; prompt (an open question)
+- view, number, cursor {row, row_hex, column, text}: on the song,
+  chain, phrase, table and groove views and the lists, row_hex is the
+  row in hex, as other tools take it (row is the same in decimal;
+  elsewhere, the screen line); prompt (an open question)
   and message (the M8's message line).
 - playing, playing_tracks; song_play_rows (song view: the row each
   playing track is on); play_row (chain, phrase or table view);
   track_notes (the track display: a keyjazz note stays shown after it
-  ends, and a note the user auditions reads as playing).
+  ends, and a note the user auditions reads as playing). playing and
+  track_notes are null (unknown) under a prompt and on the views without
+  a track display (the EQ editors, the MIDI mappings).
 - live: the M8 is in live mode (null until omm8 sees the song view).
   claimed: see m8_claim.
 - user_active_s_ago, user_last_action: whether the user is using the M8.
 - changes: the cells the user changed since your last m8_state, one per
   cell from its first value to its last (the latest 40; older_changes
-  counts the rest). omm8_changes: how many cells omm8 changed (its
-  answers listed them).
+  counts the rest). omm8_changes: how many cells omm8 was seen
+  changing on screen (one written and left at once may not be: the
+  receipts of its answers list every cell it wrote).
 - known: the numbers omm8 has seen, by kind. midi_maps: the CCs omm8
   knows mapped, by CC, with their channel. sweeps: the m8_midi_cc sweeps
   running (m8_batch stop=true stops them).
-- batches: m8_batch's background batches, running or recently ended (one
-  that failed, with why).
+- batches: m8_batch's background batches running, and those that ended
+  since your last m8_state or wait_s (one that failed, with why).
 - unplayed: chains omm8 put in the song that their track hasn't played
   since: "row 04 track 2: not played; played 00-01 x3 since" (rows seen
   in the song view), or "not observed" (no song view since). Gone once
@@ -123,7 +129,7 @@ track).`,
 			}
 			t, ok := reference.Topic(in.Topic)
 			if !ok {
-				return text(fmt.Sprintf("Unknown topic %s. Topics: %s", quote(in.Topic), topics)), nil
+				return failed("unknown topic %s. Topics: %s", quote(in.Topic), topics), nil
 			}
 			return text(t), nil
 		})
@@ -138,17 +144,22 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 		return s.readAt(ctx, what, in)
 	}
 	grid := what == "chain" || what == "phrase" || what == "table" || what == "groove"
+	if !grid && what != "song" && what != "instrument" {
+		return failed("what must be song, chain, phrase, table, groove or instrument, got %s", quote(in.What)), nil
+	}
 	if (grid || what == "instrument") && in.Number == nil {
 		return failed("a number is needed (or, for a chain or phrase, song_row and track)"), nil
 	}
 	n := 0
 	if in.Number != nil {
-		arg := hexArg
-		if what == "instrument" {
-			arg = instrumentArg // 00-7F
-		}
 		var err error
-		if n, err = arg(*in.Number, "number"); err != nil {
+		switch what {
+		case "instrument", "table", "groove": // up to the M8's last
+			n, err = s.numberArg(what, *in.Number, "number")
+		default:
+			n, err = hexArg(*in.Number, "number")
+		}
+		if err != nil {
 			return failed("%v", err), nil
 		}
 	}
@@ -164,8 +175,17 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 	}
 	if !in.Refresh && grid {
 		if seen, ok := s.seenGrid(what, n); ok {
-			b, _ := turns.JSON(map[string]any{"source": "seen", "rows": seen}, " ")
-			return text(string(b)), nil
+			out := map[string]any{"source": "seen", "rows": seen}
+			known, _ := s.model.Grid(what, n)
+			if known.Shared != nil {
+				out["shared"] = *known.Shared
+			}
+			// A chain or phrase whose shared mark omm8 hasn't seen is read
+			// on screen: agents check it before editing.
+			if what != "chain" && what != "phrase" || known.Shared != nil {
+				b, _ := turns.JSON(out, " ")
+				return text("ok\n" + string(b)), nil
+			}
 		}
 	}
 	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
@@ -175,7 +195,11 @@ func (s *Server) read(ctx context.Context, in readIn) (*mcp.CallToolResult, erro
 		case "instrument":
 			return ed.ReadInstrument(n)
 		}
-		return ed.ReadGrid(what, n)
+		g, err := ed.ReadGrid(what, n)
+		if err != nil {
+			return nil, err
+		}
+		return gridAnswer(what, g), nil
 	})
 }
 
@@ -192,10 +216,26 @@ func (s *Server) readAt(ctx context.Context, what string, in readIn) (*mcp.CallT
 	case what == "chain" && in.ChainRow != nil:
 		return failed("chain_row names a phrase: read what=phrase"), nil
 	}
-	return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-		row, track := must(hexArg(*in.SongRow, "song_row")), must(trackArg(*in.Track))
-		return ed.ReadGridAt(row, track, phraseChainRow(what, in.ChainRow))
-	}))
+	// Checked before the turn: a wrong argument presses nothing.
+	row, err := hexArg(*in.SongRow, "song_row")
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	track, err := trackArg(*in.Track)
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	chainRow, err := phraseChainRow(what, in.ChainRow)
+	if err != nil {
+		return failed("%v", err), nil
+	}
+	return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+		g, err := ed.ReadGridAt(row, track, chainRow)
+		if err != nil {
+			return nil, err
+		}
+		return gridAnswer(what, g), nil
+	})
 }
 
 // readSong reads song rows on screen, keyed by hex row, with the lengths
@@ -301,4 +341,18 @@ func (s *Server) chainLengths(ed *editor.Editor, song map[int]map[int]string) (l
 		}
 	}
 	return lengths, uneven, nil
+}
+
+// gridAnswer is m8_read's answer of a grid read on screen, in the shape of
+// one answered from what omm8 has seen: rows, source and, for a chain or
+// phrase, shared (and its number, when named by its place in the song).
+func gridAnswer(kind string, g editor.Grid) map[string]any {
+	out := map[string]any{"source": "screen", "rows": g.Rows}
+	if kind == "chain" || kind == "phrase" {
+		out["shared"] = g.Shared
+	}
+	if g.Number != "" {
+		out["number"] = g.Number
+	}
+	return out
 }

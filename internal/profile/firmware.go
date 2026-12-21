@@ -27,7 +27,9 @@ type Firmware struct {
 	// TicksPerBeat is how many ticks a beat has: the unit of a groove's
 	// steps and of a table's TIC.
 	TicksPerBeat int
-	Safety       Safety
+	// NewGroove is a groove of a new project, in ticks a step.
+	NewGroove []int
+	Safety    Safety
 }
 
 // FXCommand is an effect command and its help text at value 00.
@@ -64,6 +66,9 @@ type Layout struct {
 	// display on the right changes during playback.
 	ContentCols  int
 	TrackDisplay Area
+	// NoTrackDisplay are the views that leave the track display blank:
+	// there playback doesn't show.
+	NoTrackDisplay []string
 	// ViewMap is the map of views at the bottom right (S C P I T as its
 	// main row).
 	ViewMap Area
@@ -344,6 +349,7 @@ func (f Firmware) clone() Firmware {
 		l.Placed[k] = slices.Clone(cells)
 	}
 	l.Blocks = slices.Clone(l.Blocks)
+	l.NoTrackDisplay = slices.Clone(l.NoTrackDisplay)
 	l.CharPicker.Layouts = slices.Clone(l.CharPicker.Layouts)
 	l.CharPicker.Keys = slices.Clone(l.CharPicker.Keys)
 	f.Nav.MainRow = slices.Clone(f.Nav.MainRow)
@@ -354,6 +360,7 @@ func (f Firmware) clone() Firmware {
 	f.Nav.EQ = maps.Clone(f.Nav.EQ)
 	f.FX = slices.Clone(f.FX)
 	f.SongFX = slices.Clone(f.SongFX)
+	f.NewGroove = slices.Clone(f.NewGroove)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
 	f.Safety.SnapshotRecall = slices.Clone(f.Safety.SnapshotRecall)
@@ -416,6 +423,9 @@ var firmware6 = Firmware{
 		ContentCols: 34,
 		// "1 C-4" per track: rows 7-14 are tracks 1-8.
 		TrackDisplay: Area{FirstRow: 7, LastRow: 14, FirstCol: 34, LastCol: 39},
+		// Seen on 6.6.5 (testdata/recordings/model02): the EQ editors and
+		// the MIDI mappings leave it blank.
+		NoTrackDisplay: []string{"mix eq", "modfx eq", "delay eq", "reverb eq", "midi mapping"},
 		// The main row is found, not assumed: the effect settings view puts
 		// a row below the mixer's.
 		ViewMap:         Area{FirstRow: 18, LastRow: 22, FirstCol: 34, LastCol: 39},
@@ -513,7 +523,8 @@ var firmware6 = Firmware{
 		// Seen on 6.6.5: the instrument view stops at 7F; the table view
 		// steps its own number on to FF (tables 80-FF, which phrases and
 		// tables play with TBX).
-		Last: map[string]int{"instrument": 0x7F, "table": 0xFF, "scale": 0x0F},
+		// Grooves stop at 1F: stepping toward 20 stuck there (6.6.5).
+		Last: map[string]int{"instrument": 0x7F, "table": 0xFF, "scale": 0x0F, "groove": 0x1F},
 		// The view map puts the modulators (M) above the instrument (I).
 		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
 		// The view map puts the groove (G) above the phrase (P).
@@ -548,6 +559,7 @@ var firmware6 = Firmware{
 	FX:           fx6,
 	SongFX:       songFX6(),
 	TicksPerBeat: 24, // the default groove is 6 ticks a 16th [p. 26]
+	NewGroove:    []int{6, 6},
 	Safety: Safety{
 		DangerousProjectItems: []string{
 			"NEW", "LOAD", "SAVE", "USB-DRIVE", "SETTINGS", "UNUSED", "PHRASES", "INST/TBL",

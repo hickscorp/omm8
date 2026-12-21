@@ -201,6 +201,10 @@ type Server struct {
 	clk       clocking                     // the background MIDI clock (clock.go)
 	listening listeners                    // the m8_listen calls recording (listen.go)
 	manual    manualDoc                    // m8_manual's manual, loaded on first use (manual.go)
+
+	// conductorAt is where the last conductor m8_conductor wrote, or left
+	// half written, is: the only chain replace=true may empty.
+	conductorAt atomic.Pointer[conductorCell]
 }
 
 // New returns a server; it ends with ctx.
@@ -454,7 +458,11 @@ func CheckTools(names []string) error {
 		}
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("no tool %s", strings.Join(unknown, ", "))
+		err := fmt.Errorf("no tool %s", strings.Join(unknown, ", "))
+		if strings.ContainsAny(strings.Join(unknown, ""), " \t") {
+			err = fmt.Errorf("%w: tool names are comma-separated, such as m8_screen,m8_press", err)
+		}
+		return err
 	}
 	return nil
 }

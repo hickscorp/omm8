@@ -335,6 +335,7 @@ const WHAT = {
 
 let editorTouched = false; // the person changed it: don't load over it
 let editorFrom = ""; // the request it was loaded from
+let editorBarTicks = 0; // the loaded request's bar_ticks, which the form doesn't show
 
 function input(cls, value, placeholder, size) {
   return Object.assign(document.createElement("input"), { className: cls, value: value ?? "", placeholder, size });
@@ -417,6 +418,7 @@ function loadEditor(c) {
   $("cd-row").value = r.song_row;
   $("cd-groove").value = r.groove;
   $("cd-bars").value = r.bars || "";
+  editorBarTicks = r.bar_ticks || 0;
   const rows = [];
   for (const e of r.events || []) {
     const when = e.time ? { time: e.time } : { bar: e.bar };
@@ -437,6 +439,8 @@ async function writeConductor() {
     events: [...$("cd-events").children].map(eventArgs),
   };
   if ($("cd-bars").value) args.bars = Number($("cd-bars").value);
+  // Keep the bar length the conductor was written with: 96 is only the default.
+  if (editorBarTicks) args.bar_ticks = editorBarTicks;
   // Rewrite the conductor omm8 wrote here; anywhere else, write a new one.
   const last = window.lastConductor;
   if (last && last.track === track && last.song_row === parseInt(row, 16)) args.replace = true;

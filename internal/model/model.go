@@ -225,6 +225,7 @@ type Model struct {
 	marks       map[string]int    // per reader: the last seq ChangesSince returned
 	songView    SongView          // the last song view seen
 	unplayed    map[Key]*unplayed // chains omm8 put in the song, until played (WroteChain)
+	shared      map[Key]Entry     // a chain's or phrase's shared mark ("^" or ""), by Key{Kind, Number}, as last seen
 }
 
 // SongView is where the tracks played when a song view last showed.
@@ -254,7 +255,7 @@ var forever = time.Unix(1<<40, 0)
 
 // New returns an empty model for the given layout.
 func New(lay *profile.Layout) *Model {
-	m := &Model{now: time.Now, cells: map[Key]Entry{}, targets: map[Key]time.Time{}, windows: map[Key]time.Time{}, written: map[Key]string{}, marks: map[string]int{}}
+	m := &Model{now: time.Now, cells: map[Key]Entry{}, targets: map[Key]time.Time{}, windows: map[Key]time.Time{}, written: map[Key]string{}, marks: map[string]int{}, shared: map[Key]Entry{}}
 	m.SetLayout(lay)
 	return m
 }
@@ -625,6 +626,13 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 				m.put(GridKey(v.Kind, *v.Number, r.Row, c), Normalize(r.Cells[c]), now)
 			}
 		}
+		if v.Kind == Chain || v.Kind == Phrase {
+			mark := ""
+			if v.Shared {
+				mark = "^"
+			}
+			m.shared[Key{Kind: v.Kind, Number: *v.Number}] = Entry{mark, now}
+		}
 	case (v.Kind == Instrument || v.Kind == Mods) && v.Number != nil:
 		m.observeInstrument(v, now)
 	case v.Kind == Pool:
@@ -786,6 +794,10 @@ type GridSnapshot struct {
 	// Seen is the oldest time any of its cells was seen.
 	Seen  time.Time
 	Stale bool
+	// Shared is a chain's or phrase's shared mark (its title's ^) when its
+	// view last showed, since omm8 last marked everything stale; nil when
+	// unknown.
+	Shared *bool
 }
 
 // Grid returns what is known of a chain, phrase or table.
@@ -809,6 +821,9 @@ func (m *Model) Grid(kind string, number int) (GridSnapshot, bool) {
 		return g, false
 	}
 	g.Stale = g.Seen.Before(m.staleBefore)
+	if e, ok := m.shared[Key{Kind: kind, Number: number}]; ok && !e.Seen.Before(m.staleBefore) {
+		g.Shared = new(e.Value == "^")
+	}
 	return g, true
 }
 

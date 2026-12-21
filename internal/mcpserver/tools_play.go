@@ -105,7 +105,7 @@ without the cursor. A write: it navigates, taking turns with the user.
 				return bad, nil
 			}
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				n := must(instrumentArg(in.Instrument, "instrument"))
+				n := must(s.instrumentArg(in.Instrument, "instrument"))
 				out, err := s.midiOut()
 				if err != nil {
 					return nil, err

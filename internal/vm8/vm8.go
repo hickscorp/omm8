@@ -909,7 +909,7 @@ func (m *M8) screen() [][]cell {
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
-	if kind != "midi mapping" { // the mappings fill the screen
+	if !slices.Contains(m.lay.NoTrackDisplay, kind) { // the mappings fill the screen; the EQ editors leave it blank
 		m.drawTrackDisplay(put)
 	}
 	if !isEQ(kind) && kind != "midi mapping" { // the EQ editors and the mappings have no view map
