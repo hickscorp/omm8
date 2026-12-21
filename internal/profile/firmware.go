@@ -201,6 +201,8 @@ type Navigation struct {
 	Mods Hop
 	// Groove is how the groove view opens from the phrase view.
 	Groove Hop
+	// Effects is how the effect settings view opens from the mixer.
+	Effects Hop
 }
 
 // Hop is a view next to another, off the main row: its kind, and the
@@ -370,6 +372,8 @@ var firmware6 = Firmware{
 		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
 		// The view map puts the groove (G) above the phrase (P).
 		Groove: Hop{Kind: "groove", There: "shift+up", Back: "shift+down"},
+		// The view map puts the effect settings (X) below the mixer (V).
+		Effects: Hop{Kind: "effect settings", There: "shift+down", Back: "shift+up"},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,

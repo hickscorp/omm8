@@ -80,3 +80,28 @@ func (e *Editor) ReadMixer() (map[string]string, error) {
 func paramNames(params map[string]view.Param) string {
 	return strings.Join(slices.Sorted(maps.Keys(params)), ", ")
 }
+
+// GotoEffects opens the effect settings view: the mixer, then the hop
+// below it.
+func (e *Editor) GotoEffects() (view.View, error) {
+	hop := e.prof.Firmware.Nav.Effects
+	if hop.Kind == "" {
+		return e.View(), errorf("omm8 doesn't know how to reach the effect settings on this M8")
+	}
+	if v := e.knownView(e.waits().Known); v.Kind == hop.Kind {
+		return v, nil
+	}
+	v, err := e.GotoMixer()
+	if err != nil {
+		return v, err
+	}
+	for range 2 { // presses are sometimes dropped during playback
+		if v, err = e.pressUntil(hop.There, func(w view.View) bool { return w.Kind == hop.Kind }, e.waits().Moved); err != nil {
+			return v, err
+		}
+		if v.Kind == hop.Kind {
+			return v, nil
+		}
+	}
+	return v, errorf("%s did not open the effect settings (%s)", hop.There, v.Summary())
+}

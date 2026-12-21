@@ -590,6 +590,12 @@ func (e *Editor) Restore(p view.Position) {
 		}
 		return
 	}
+	if p.Kind == e.prof.Firmware.Nav.Effects.Kind && p.Kind != "" {
+		if _, err := e.GotoEffects(); err == nil && p.Column != "" {
+			e.MoveToParam(p.Column)
+		}
+		return
+	}
 	if !e.onMainRow(p.Kind) && p.Kind != "live" {
 		return
 	}

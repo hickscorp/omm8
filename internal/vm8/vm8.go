@@ -133,6 +133,7 @@ type M8 struct {
 	// Mixer holds the mixer's levels by name (mixer.go).
 	Mixer      map[string]int
 	mixerAt    string // the mixer cell under the cursor
+	effectsAt  int    // the effect setting under the cursor (effectRows)
 	mixerFresh bool   // the mixer just opened: it ignores the first move
 
 	// Project holds the project view's settings (project.go).
@@ -454,6 +455,8 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.grooveRow = clamp(m.grooveRow+dr, 0, 15)
 	case "mixer":
 		m.mixerMove(dir)
+	case "effect settings":
+		m.effectsMove(dr)
 	case "project":
 		m.projectMove(dir)
 	}
@@ -483,6 +486,10 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind = "phrase"
 	case dir == wire.Down && m.kind == "song":
 		m.openMixer()
+	case dir == wire.Down && m.kind == "mixer":
+		m.kind = "effect settings"
+	case dir == wire.Up && m.kind == "effect settings":
+		m.kind = "mixer"
 	case dir == wire.Up && m.kind == "mixer":
 		m.kind = "song"
 	case dir == wire.Up && m.kind == "song":
@@ -758,6 +765,9 @@ func (m *M8) screen() [][]cell {
 	case "mixer":
 		title = "MIXER"
 		curRow, curCol, curW = m.drawMixer(put)
+	case "effect settings":
+		title = "EFFECT SETTINGS"
+		curRow, curCol, curW = m.drawEffects(put)
 	case "project":
 		title = "PROJECT"
 		curRow, curCol, curW = m.drawProject(put)
@@ -889,6 +899,9 @@ func (m *M8) drawViewMap(g [][]cell, put putFunc) {
 	switch m.kind {
 	case "mixer": // the row below the main row
 		g[vm.FirstRow+3][vm.FirstCol].fg = accent
+	case "effect settings": // below the mixer
+		put(vm.FirstRow+4, vm.FirstCol, "X", white, black)
+		g[vm.FirstRow+4][vm.FirstCol].fg = accent
 	case "project": // the row above
 		g[vm.FirstRow+1][vm.FirstCol].fg = accent
 	case "groove": // above the phrase

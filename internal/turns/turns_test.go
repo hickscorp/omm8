@@ -111,6 +111,28 @@ func TestWriteRestoresCursor(t *testing.T) {
 	}
 }
 
+// TestWriteRestoresEffectSettings checks that a write puts a user who was
+// on the effect settings back there, on the same setting.
+func TestWriteRestoresEffectSettings(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Shift|wire.Down, wire.Shift|wire.Down, wire.Down, wire.Down)
+	before := editor.New(context.Background(), r.conn, nil, nil).View()
+	if before.Kind != "effect settings" || before.CursorColumn == nil {
+		t.Fatalf("not on the effect settings: %s\n%s", before.Summary(), r.m8.Text())
+	}
+	time.Sleep(tu.Idle)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		return ed.SetSong(map[editor.SongCell]*int{{Row: 0x20, Track: 5}: ptrInt(1)})
+	})
+	if res.Status != OK {
+		t.Fatalf("%s", res.Text())
+	}
+	v := editor.New(context.Background(), r.conn, nil, nil).View()
+	if v.Kind != "effect settings" || v.CursorColumn == nil || *v.CursorColumn != *before.CursorColumn {
+		t.Fatalf("not put back on %s: %s\n%s", before.Summary(), v.Summary(), r.m8.Text())
+	}
+}
+
 // TestUserStepsIn checks that the user pressing mid-write stops the action,
 // with its receipts and the screen.
 func TestUserStepsIn(t *testing.T) {
