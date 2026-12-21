@@ -908,3 +908,16 @@ func (m *Model) Known() []string {
 	slices.Sort(out)
 	return out
 }
+
+// Cells returns the known cells of a kind (stale or not): key -> value.
+func (m *Model) Cells(kind string) map[Key]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[Key]string{}
+	for k, e := range m.cells {
+		if k.Kind == kind {
+			out[k] = e.Value
+		}
+	}
+	return out
+}

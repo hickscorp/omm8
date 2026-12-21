@@ -208,6 +208,8 @@ func TestMIDIRanges(t *testing.T) {
 		{"m8_set_table", map[string]any{"instrument": "01", "table": "81", "rows": []any{}}, "give either instrument or table"},
 		{"m8_set_table", map[string]any{"table": "81", "tic": "06", "rows": []any{}}, "table 81 belongs to no instrument, so it has no TBL.TIC"},
 		{"m8_set_table", map[string]any{"table": "100", "rows": []any{}}, "table must be 00-FF"},
+		{"m8_set_table", map[string]any{"table": "auto", "rows": []any{}}, "table \"auto\" needs rows"},
+		{"m8_set_table", map[string]any{"table": "auto", "tic": "06", "rows": []any{map[string]any{"row": "0", "fx1": "PVB44"}}}, "tables 80-FF have no TBL.TIC"},
 		{"m8_read", map[string]any{"what": "song", "first_row": "100"}, "first_row must be 00-FF"},
 		{"m8_read", map[string]any{"what": "song", "rows": 0}, "rows must be 1-256"},
 		{"m8_read", map[string]any{"what": "instrument", "number": "FF"}, "number must be 00-7F"},
@@ -563,5 +565,39 @@ func TestSetTableExplains(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
+	}
+}
+
+// table "auto" skips the tables a TBX omm8 has seen plays, and those
+// that are not empty.
+func TestSetTableAuto(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	fxIndex := func(name string) int {
+		return slices.IndexFunc(profile.Fallback().Firmware.FX, func(c profile.FXCommand) bool { return c.Name == name })
+	}
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Phrases[0][0].Note = 50
+		m.Phrases[0][0].FX[0] = vm8.FX{Command: fxIndex("TBX"), Value: 0x80}
+		m.Tables[0x81][3].Transpose = 0x0C
+	})
+	call(t, cs, "m8_read", map[string]any{"what": "phrase", "song_row": "00", "track": 1})
+	vibrato := []any{map[string]any{"row": "0", "fx1": "PVB44"}}
+	out := call(t, cs, "m8_set_table", map[string]any{"table": "auto", "rows": vibrato})
+	for _, want := range []string{`"table": "82"`, `"picked": "table 82 is empty, and no TBX or TBL omm8 has seen plays it"`, `"does"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %s in:\n%s", want, out)
+		}
+	}
+	out = call(t, cs, "m8_set_table", map[string]any{"table": "auto", "rows": vibrato})
+	if !strings.Contains(out, `"table": "83"`) {
+		t.Errorf("table 82 is no longer empty, so 83:\n%s", out)
+	}
+	var got int
+	m8.Do(func(m *vm8.M8) { got = m.Tables[0x83][0].FX[0].Value })
+	if got != 0x44 {
+		t.Errorf("table 83 row 0: PVB%02X, want PVB44", got)
 	}
 }

@@ -11,7 +11,7 @@ Source: Operation Manual [p. 24-25, 69-72] (printed page numbers) plus changelog
 - Unlike a phrase (global tempo and groove), a table runs at its own speed: the instrument's `TABLE TIC` setting or the `TIC` FX [p. 16, 24].
 - By default, when the play position reaches the bottom row it loops back to the top and continues "for as long as the instrument is played" [p. 24].
 - Auxiliary table: `TBX XX` plays table XX on the track IN PARALLEL with the instrument's table; `TBX00` stops it; a `TIC` on the same row sets its speed [p. 72]. Use it to layer e.g. a vibrato or gate table over an arpeggio table.
-- Tables 00-7F are the instruments' own tables (table 05 is instrument 05's). Tables 80-FF belong to no instrument: `TBX` plays them, and having no `TABLE TIC` they run at the speed of a `TIC` in the table, such as `TIC60` on row F (seen on the M8, firmware 6.6.5). omm8 reads and writes them by number: `m8_read` with what=table, `m8_set_table` with `table`.
+- Tables 00-7F are the instruments' own tables (table 05 is instrument 05's). Tables 80-FF belong to no instrument: `TBX` plays them, and having no `TABLE TIC` they run at the speed of a `TIC` in the table, such as `TIC60` on row F (seen on the M8, firmware 6.6.5). omm8 reads and writes them by number: `m8_read` with what=table, `m8_set_table` with `table`; `table: "auto"` picks an empty one that no `TBX` or `TBL` omm8 has seen plays.
 
 ## 2. Columns
 
