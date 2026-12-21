@@ -33,8 +33,9 @@ func (s *Server) addPlayTools(ts toolset) {
   in time, cue the row with m8_midi_cue in live mode (it starts at the
   next quantize point).
 - Each track plays down from that row and loops at its first empty cell.
-  A track empty on song_row plays the chains above it instead, which may
-  end playback: the M8 played nothing from a row with track 8 empty.
+  A track empty on song_row plays the chains above it instead, from the
+  first row of their block, and playback goes on; from an empty row, the
+  tracks with chains above play those.
 - warnings: tracks that loop before their chains, or play other rows
   than the start row, from the song rows omm8 has seen: "track 2: loops
   at empty row 02 back to row 00, chains from row 04 not played (song

@@ -152,9 +152,8 @@ func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 }
 
 // nothingPlays is the error when PLAY started nothing on song row row, as
-// v showed it before: an empty row plays nothing, but a row with chains
-// should. A track empty there plays the chains above it instead, which
-// may end playback: on the M8 a row with track 8 empty played nothing.
+// v showed it before: a row with chains should play, and so should a
+// track empty there with chains above it, which plays those (6.6.5).
 func nothingPlays(v view.View, row int) error {
 	for _, r := range v.Rows {
 		if r.Row != row || r.Tracks == nil {
@@ -172,8 +171,7 @@ func nothingPlays(v view.View, row int) error {
 		case chains == 0:
 			return errorf("pressed PLAY but nothing plays: song row %02X is empty", row)
 		case empty > 0:
-			return errorf("pressed PLAY but nothing plays, though song row %02X has chains: a track empty there plays the chains above it, "+
-				"which may end playback (the M8 played nothing from a row with track 8 empty, until it had a chain there)", row)
+			return errorf("pressed PLAY but nothing plays, though song row %02X has chains (a track empty there plays the chains above it)", row)
 		}
 		return errorf("pressed PLAY but nothing plays, though song row %02X has a chain on every track", row)
 	}

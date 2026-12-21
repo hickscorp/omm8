@@ -1328,8 +1328,10 @@ func (m *M8) drawPicker(put putFunc) (curRow, curCol, curW int) {
 // -- playback ----------------------------------------------------------------------
 
 // play is PLAY: anything playing stops; in the song view, a stopped song
-// plays every track with a chain on the cursor row. The caller holds the
-// lock.
+// plays every track with a chain on the cursor row. A track empty there
+// plays the chains above, from the first row of their block, with its
+// play marker there (6.6.5: from an empty row 01, tracks with a chain on
+// row 00 played it). The caller holds the lock.
 func (m *M8) play() {
 	if len(m.PlayRows) > 0 {
 		m.PlayRows, m.Preview = nil, nil
@@ -1338,13 +1340,23 @@ func (m *M8) play() {
 	if m.kind != "song" {
 		return
 	}
-	for t, c := range m.Song[m.songRow] {
-		if c != empty {
-			if m.PlayRows == nil {
-				m.PlayRows = map[int]int{}
+	for t := range m.Song[m.songRow] {
+		r := m.songRow
+		if m.Song[r][t] == empty {
+			for r >= 0 && m.Song[r][t] == empty {
+				r--
 			}
-			m.PlayRows[t+1] = m.songRow
+			if r < 0 {
+				continue // no chain on the row or above: silent
+			}
+			for r > 0 && m.Song[r-1][t] != empty {
+				r--
+			}
 		}
+		if m.PlayRows == nil {
+			m.PlayRows = map[int]int{}
+		}
+		m.PlayRows[t+1] = r
 	}
 	for t, row := range m.StartRows {
 		if m.PlayRows == nil {

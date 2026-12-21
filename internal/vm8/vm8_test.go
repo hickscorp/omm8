@@ -105,3 +105,32 @@ func TestEmptyMappingRow(t *testing.T) {
 		t.Fatalf("empty mapping 01: %q, want %q", got, want)
 	}
 }
+
+// TestPlayFromEmptyRow checks PLAY on a song row where tracks are empty:
+// each plays the chains above it, from the first row of their block, with
+// its play marker there, and a track with nothing above stays silent (seen
+// on 6.6.5: from an empty row 01, tracks 1, 7 and 8 played row 00).
+func TestPlayFromEmptyRow(t *testing.T) {
+	m := newOn("song")
+	m.Do(func(m *M8) {
+		m.Song[0][0], m.Song[0][6], m.Song[0][7] = 0x00, 0xFD, 0xFE
+		m.Song[2][1], m.Song[3][1] = 0x01, 0x02 // a block on rows 02-03
+		m.Song[5][2] = 0x03                     // below the start row
+		m.songRow = 4
+	})
+	m.UserPress(wire.Play)
+	var got map[int]int
+	m.Do(func(m *M8) { got = m.PlayRows })
+	want := map[int]int{1: 0, 2: 2, 7: 0, 8: 0}
+	if len(got) != len(want) {
+		t.Fatalf("play rows %v, want %v", got, want)
+	}
+	for track, row := range want {
+		if got[track] != row {
+			t.Fatalf("play rows %v, want %v", got, want)
+		}
+	}
+	if lines := strings.Split(m.Text(), "\n"); !strings.Contains(lines[m.lay.GridTop], ">") || !strings.Contains(lines[m.lay.GridTop+2], ">") {
+		t.Fatalf("no play markers on rows 00 and 02:\n%s", m.Text())
+	}
+}

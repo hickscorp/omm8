@@ -31,8 +31,8 @@ func TestStartOffScreen(t *testing.T) {
 }
 
 // When PLAY starts nothing, the error says whether the start row is empty
-// or has chains: a track empty there plays the chains above, which may end
-// playback (seen on the M8 with track 8 empty).
+// or has chains, and no longer guesses that a track empty there, which
+// plays the chains above, may end playback: it doesn't (6.6.5).
 func TestNothingPlays(t *testing.T) {
 	r := newRig(t)
 	r.m8.Do(func(m *vm8.M8) {
@@ -41,7 +41,7 @@ func TestNothingPlays(t *testing.T) {
 	})
 	ed := r.editor()
 	_, err := ed.Play(0x05)
-	if err == nil || strings.Contains(err.Error(), "empty song row") || !strings.Contains(err.Error(), "song row 05 has chains") {
+	if err == nil || strings.Contains(err.Error(), "empty song row") || strings.Contains(err.Error(), "end playback") || !strings.Contains(err.Error(), "song row 05 has chains") {
 		t.Fatalf("Play: %v", err)
 	}
 	if _, _, err = ed.Start(0x06, func() {}); err == nil || !strings.Contains(err.Error(), "song row 06 is empty") {
