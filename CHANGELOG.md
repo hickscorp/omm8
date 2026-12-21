@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_play` no longer answers a bare `ok` when it could not read the song rows after PLAY (the screen still drawing): it reads them again, and otherwise warns that how the tracks loop was not checked, instead of looking as if nothing was wrong.
+
 ## 0.3.2 - 2026-12-21
 
 - `m8_listen` hears the M8: it records its USB audio for up to 60 seconds through PipeWire or PulseAudio, and answers with a summary: levels, clipping, silences per channel, the stereo image, levels in named bands and a timeline, each with the song position the screen showed. It presses nothing, unless `start_playback` starts the song and stops it afterwards; a song already playing is never restarted. With `omm8 serve --audio`, omm8 records in the background: `m8_state` sums up the last 10 s under `audio`, and `m8_listen` with `recent` answers at once from the last minute.

@@ -14,6 +14,7 @@ import (
 	"omm8/internal/editor"
 	"omm8/internal/midi"
 	"omm8/internal/model"
+	"omm8/internal/songflow"
 	"omm8/internal/turns"
 )
 
@@ -43,8 +44,17 @@ func (s *Server) addPlayTools(ts toolset) {
 				if editor.IsInterference(err) {
 					return nil, err
 				}
-				ed.Observe() // the song rows around row, for the warnings
+				// The song rows around row, for the warnings. A reading can miss
+				// while the screen draws: read again, and never answer as if
+				// checked when the start row is still unknown.
+				ed.Observe()
+				if _, ok := songflow.Chain(s.model, row, 1); !ok {
+					ed.Observe()
+				}
 				warnings := playWarnings(s.model, s.profile().Firmware.Layout.Song.Tracks, row)
+				if _, ok := songflow.Chain(s.model, row, 1); !ok {
+					warnings = append(warnings, fmt.Sprintf("song row %02X not read: how the tracks loop was not checked (m8_read the song)", row))
+				}
 				switch {
 				case len(warnings) == 0:
 					return nil, err

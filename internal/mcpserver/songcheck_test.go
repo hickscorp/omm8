@@ -8,6 +8,7 @@ import (
 
 	"omm8/internal/model"
 	"omm8/internal/profile"
+	"omm8/internal/songflow"
 	"omm8/internal/view"
 	"omm8/internal/vm8"
 )
@@ -101,6 +102,20 @@ func TestPlayAnswersWarnings(t *testing.T) {
 			if try == 4 {
 				t.Fatalf("the model doesn't have %s 01 whole after 5 reads", what)
 			}
+		}
+	}
+	for try := 0; ; try++ {
+		call(t, cs, "m8_read", map[string]any{"what": "song", "rows": 5, "refresh": try > 0})
+		known := true
+		for r := range 5 {
+			_, ok := songflow.Chain(s.model, r, 1)
+			known = known && ok
+		}
+		if known {
+			break
+		}
+		if try == 4 {
+			t.Fatal("the model doesn't have song rows 00-04 after 5 reads")
 		}
 	}
 	out := call(t, cs, "m8_play", nil)
