@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,7 +82,9 @@ func TestRestoreOffMainRow(t *testing.T) {
 			if _, err := ed.SetSong(map[SongCell]*int{{0x20, 5}: ptr(4)}); err != nil {
 				r.fail(t, ed, err)
 			}
-			ed.Restore(p)
+			if err := ed.Restore(p); err != nil {
+				t.Errorf("Restore: %v", err)
+			}
 			if got := r.editor().View(); got.Position() != p {
 				t.Errorf("Restore left the M8 on %s, want %+v", got.Summary(), p)
 			}
@@ -114,7 +118,9 @@ func TestRestorePhraseAfterSongRead(t *testing.T) {
 	if _, err := ed.ReadSong(0x10, 0x20); err != nil {
 		r.fail(t, ed, err)
 	}
-	ed.Restore(p)
+	if err := ed.Restore(p); err != nil {
+		t.Errorf("Restore: %v", err)
+	}
 	if v := ed.View(); v.Position() != p {
 		t.Fatalf("Restore left the M8 on %s, want %+v", v.Summary(), p)
 	}
@@ -125,12 +131,19 @@ func TestRestorePhraseAfterSongRead(t *testing.T) {
 	}
 }
 
-// Reads that pass through the instrument, table or pool views make other
+// Actions that pass through the instrument, table or pool views make other
 // instruments current: Restore puts the player's back, whichever view the
-// player was on.
+// player was on. (A pool read puts its cursor back itself: here the
+// cursor moves on to another instrument.)
 func TestRestoreInstrument(t *testing.T) {
 	for name, read := range map[string]func(*Editor) error{
-		"pool":       func(ed *Editor) error { _, err := ed.ReadPool(); return err },
+		"pool": func(ed *Editor) error {
+			if _, err := ed.OpenPool(); err != nil {
+				return err
+			}
+			_, err := ed.MoveCursor(ptr(0x30), "NAME")
+			return err
+		},
 		"instrument": func(ed *Editor) error { _, err := ed.ReadInstrument(0x21); return err },
 		"table":      func(ed *Editor) error { _, err := ed.ReadGrid("table", 0x40); return err },
 	} {
@@ -155,7 +168,9 @@ func TestRestoreInstrument(t *testing.T) {
 			if i := r.m8.Instrument(); i == 5 {
 				t.Fatalf("the read left instrument 05 current: the test shows nothing")
 			}
-			ed.Restore(p)
+			if err := ed.Restore(p); err != nil {
+				t.Errorf("Restore: %v", err)
+			}
 			if i := r.m8.Instrument(); i != 5 {
 				t.Errorf("instrument %02X current after Restore, want 05", i)
 			}
@@ -176,5 +191,74 @@ func (r *rig) userGoes(t *testing.T, there func(view.View) bool, chords ...wire.
 	ed := New(r.ctx, r.conn, nil, nil)
 	if v := ed.waitFor(there, 2*time.Second); !there(v) {
 		t.Fatalf("the player's presses led to %s", v.Summary())
+	}
+}
+
+// A way back that fails is tried once more: eight dropped presses on the
+// way from the instrument view to the song view ended the first try, and
+// left the player on the instrument (dev-write-12). A way back that keeps
+// failing says so.
+func TestRestoreTriesAgain(t *testing.T) {
+	for _, c := range []struct {
+		drops int
+		ok    bool
+	}{{8, true}, {100, false}} {
+		t.Run(fmt.Sprint(c.drops), func(t *testing.T) {
+			r := tableRig(t)
+			ed := r.editor()
+			p := ed.Where()
+			if p.Kind != "song" {
+				t.Fatalf("set up on %+v", p)
+			}
+			if _, err := ed.GotoNumbered("instrument", 0x7E); err != nil {
+				r.fail(t, ed, err)
+			}
+			r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Left: c.drops} })
+			err := ed.Restore(p)
+			r.m8.Do(func(m *vm8.M8) { m.DropPresses = nil })
+			v := r.editor().View()
+			switch {
+			case c.ok && (err != nil || v.Position() != p):
+				t.Fatalf("Restore: %v, on %s, want %+v\npresses: %v", err, v.Summary(), p, ed.Log)
+			case !c.ok && (err == nil || !strings.Contains(err.Error(), "could not be put back on song row 0 track1")):
+				t.Fatalf("Restore that never arrives: %v, on %s", err, v.Summary())
+			}
+		})
+	}
+}
+
+// The way to the MIDI mappings moves the project's item to MAPPINGS:
+// Restore puts back the item the player left (LOAD), even when they were
+// on another view (dev-baseline-21).
+func TestRestoreProjectItem(t *testing.T) {
+	r := tableRig(t)
+	ed := r.editor()
+	if _, err := ed.gotoProjectItem("PROJECT", "LOAD"); err != nil {
+		r.fail(t, ed, err)
+	}
+	item, ok := ed.cursorPlace()
+	if !ok {
+		t.Fatal("no cursor on the project view")
+	}
+	if _, err := ed.GotoView("song"); err != nil {
+		r.fail(t, ed, err)
+	}
+	ed = r.editor()
+	p := ed.Where()
+	if _, err := ed.ReadMappings(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if err := ed.Restore(p); err != nil {
+		t.Errorf("Restore: %v", err)
+	}
+	if v := ed.View(); v.Position() != p {
+		t.Errorf("Restore left the M8 on %s, want %+v", v.Summary(), p)
+	}
+	ed = r.editor()
+	if _, err := ed.GotoProject(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if at, ok := ed.cursorPlace(); !ok || at != item {
+		t.Fatalf("the project's cursor is on %+v (%s), want %+v (LOAD)", at, cursorValue(ed.View()), item)
 	}
 }

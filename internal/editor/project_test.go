@@ -6,6 +6,7 @@ import (
 
 	"omm8/internal/model"
 	"omm8/internal/vm8"
+	"omm8/internal/wire"
 )
 
 // Project settings are set by label, the tempo as two decimal cells, and
@@ -123,4 +124,29 @@ func TestSetProjectName(t *testing.T) {
 			t.Errorf("%q: no error", bad)
 		}
 	}
+}
+
+// A RIGHT dropped between TEMPO's two cells is pressed again: the
+// hundredths were left unset, with an error (features-10).
+func TestTempoDroppedRight(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.GotoProject(); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.MoveToParam("TEMPO"); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Right: 1} })
+	if _, err := ed.SetProject(map[string]string{"TEMPO": "92.5"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.DropPresses[wire.Right] != 0 {
+			t.Errorf("no RIGHT was dropped: the test shows nothing")
+		}
+		if m.Project.Tempo != 9250 {
+			t.Errorf("tempo %d, want 9250", m.Project.Tempo)
+		}
+	})
 }

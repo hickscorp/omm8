@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -678,6 +679,11 @@ type trail struct {
 	instrument int
 	param      string
 	moved      bool
+	// project is the project view's cursor place as first seen (its items
+	// LOAD, SAVE, MAPPINGS... have no label), projectMoved: a project view
+	// showed it elsewhere since.
+	project      *place
+	projectMoved bool
 }
 
 // saw records what v tells about the trail, and returns v.
@@ -712,6 +718,13 @@ func (e *Editor) saw(v view.View) view.View {
 			t.chain = &p
 		}
 		t.chainMoved = t.chainMoved || t.chain != nil && (p.Number != t.chain.Number || p.Row != t.chain.Row)
+	case "project":
+		if at, ok := e.cursorPlace(); ok && v.CursorText != nil {
+			if t.project == nil {
+				t.project = &at
+			}
+			t.projectMoved = t.projectMoved || at != *t.project
+		}
 	}
 	if n, ok := e.currentInstrument(v); ok {
 		if t.instrument < 0 {
@@ -764,13 +777,56 @@ func (e *Editor) Where() view.Position {
 
 // Restore puts the cursor back where the user had it: the song cell and
 // chain row they reached their view through, the current instrument and
-// its parameter, when the action moved them, then their view and its
-// cursor. It is best effort: when a step fails it gives up quietly, since
-// the action already finished and the cursor's place is only a courtesy.
-func (e *Editor) Restore(p view.Position) {
+// its parameter, and the project's item, when the action moved them, then
+// their view and its cursor. It tells whether the cursor arrived: nil, or
+// what to note in the answer. A way back that fails, or ends elsewhere,
+// is tried once more; a press of the player's (an *Interference) stops it
+// at once, and leaves the cursor to them.
+func (e *Editor) Restore(p view.Position) error {
 	t := e.trail
 	e.trail.off = true
 	defer func() { e.trail = trail{} }()
+	var err error
+	for range 2 {
+		if err = e.restore(p, t); err == nil {
+			if err = e.arrived(p, t); err == nil {
+				return nil
+			}
+		}
+		if IsInterference(err) || errors.Is(err, errNoWayBack) || e.ctx.Err() != nil {
+			break
+		}
+	}
+	if IsInterference(err) {
+		return &Interference{"the user pressed a button while omm8 was putting the cursor back: " +
+			"it is left where they took it"}
+	}
+	return errorf("the cursor could not be put back on %s: %v", fmtPos(p), err)
+}
+
+// errNoWayBack is a view Restore can't open, such as a file browser.
+var errNoWayBack = &Error{"omm8 doesn't know the way back to this view"}
+
+// arrived is nil when the M8 shows p's view and cursor, as far as Restore
+// put them back: the row and column it had, and on a parameter view the
+// place on screen where Where saw the cursor.
+func (e *Editor) arrived(p view.Position, t trail) error {
+	v := e.View()
+	got := v.Position()
+	ok := got.Kind == p.Kind && (p.Number < 0 || got.Number == p.Number) &&
+		(p.Row < 0 || got.Row == p.Row) && (p.Column == "" || got.Column == p.Column)
+	if ok && e.columns(p.Kind) == nil && t.where != nil && *t.where == p && t.place != nil {
+		here, found := e.cursorPlace()
+		ok = found && here == *t.place
+	}
+	if !ok {
+		return errorf("the M8 shows %s", v.Summary())
+	}
+	return nil
+}
+
+// restore is one try of Restore's way back, with the trail t.
+func (e *Editor) restore(p view.Position, t trail) error {
 	nav := &e.prof.Firmware.Nav
 	// A table above the last instrument can't show with the first one
 	// current (each table up to it makes its instrument current), and the
@@ -780,15 +836,32 @@ func (e *Editor) Restore(p view.Position) {
 	// First the song cell and chain row the player left: the way to their
 	// view when it opens from a chain or a phrase, and where they find the
 	// song view. A song view puts its cell back itself.
-	if p.Kind != "song" && p.Kind != "live" && (t.songMoved || t.chainMoved) && !e.retrace(t) {
-		return
+	if p.Kind != "song" && p.Kind != "live" && (t.songMoved || t.chainMoved) {
+		if err := e.retrace(t); err != nil {
+			return err
+		}
 	}
 	if instrument {
 		if _, err := e.GotoNumbered("instrument", t.instrument); err != nil {
-			return
+			return err
 		}
 		if t.param != "" {
-			e.MoveToParam(t.param)
+			// Best effort: another instrument type may not have it.
+			if _, err := e.MoveToParam(t.param); IsInterference(err) {
+				return err
+			}
+		}
+	}
+	// The project's item, which the way to the MIDI mappings moves: a
+	// player who opens the project view and presses EDIT finds the item
+	// they left. Best effort too; the player's own view comes next.
+	if t.project != nil && t.projectMoved && p.Kind != "project" && p.Kind != nav.Mappings.Kind {
+		if _, err := e.GotoProject(); IsInterference(err) {
+			return err
+		} else if err == nil {
+			if _, err := e.MoveToPlace("the project's item", t.project.row, t.project.col); IsInterference(err) {
+				return err
+			}
 		}
 	}
 	var row *int // nil: the view has no row under its cursor
@@ -800,17 +873,17 @@ func (e *Editor) Restore(p view.Position) {
 	switch {
 	case p.Kind == "song" || p.Kind == "live":
 		if _, err = e.GotoView("song"); err != nil {
-			return
+			return err
 		}
 		if row != nil {
 			if _, err = e.MoveCursor(row, p.Column); err != nil {
-				return
+				return err
 			}
 		}
 		if p.Kind == "live" {
-			e.EnterLive()
+			_, err = e.EnterLive()
 		}
-		return
+		return err
 	// Along the main row from the song cell and chain row put back, else
 	// only where omm8 saw it or on screen: reading the whole song to put a
 	// cursor back on a chain or phrase that left the song took 30 s.
@@ -818,6 +891,8 @@ func (e *Editor) Restore(p view.Position) {
 		v, gerr := e.GotoView(p.Kind)
 		switch {
 		case gerr == nil && shows(v, p.Kind, p.Number):
+		case IsInterference(gerr):
+			err = gerr
 		case p.Kind == "chain":
 			_, err = e.openChain(p.Number, false)
 		default:
@@ -853,53 +928,53 @@ func (e *Editor) Restore(p view.Position) {
 			}
 		}
 		if name == "" {
-			return // a view omm8 can't open: the M8 stays where the action left it
+			return errNoWayBack // a view omm8 can't open: the M8 stays where the action left it
 		}
 		_, err = e.OpenEQ(name)
 	}
 	if err != nil {
-		return
+		return err
 	}
 	// Then the cell: a grid's or a list's row and column, or a parameter
 	// view's place (where Where saw it, else the parameter's label).
 	switch {
 	case e.columns(p.Kind) != nil:
 		if row != nil && p.Column != "" {
-			e.MoveCursor(row, p.Column)
+			_, err = e.MoveCursor(row, p.Column)
 		}
 	case t.where != nil && *t.where == p && t.place != nil:
-		e.MoveToPlace(fmtPos(p), t.place.row, t.place.col)
+		_, err = e.MoveToPlace(fmtPos(p), t.place.row, t.place.col)
 	case p.Column != "":
-		e.MoveToParam(p.Column)
+		_, err = e.MoveToParam(p.Column)
 	}
+	return err
 }
 
 // retrace puts back the song cell and the chain row the player reached
-// their chain or phrase through, as the trail saw them first. It tells
-// whether it could.
-func (e *Editor) retrace(t trail) bool {
+// their chain or phrase through, as the trail saw them first.
+func (e *Editor) retrace(t trail) error {
 	if t.song != nil && t.songMoved {
 		if _, err := e.GotoView("song"); err != nil {
-			return false
+			return err
 		}
 		r := t.song.Row
 		if _, err := e.MoveCursor(&r, t.song.Column); err != nil {
-			return false
+			return err
 		}
 	}
 	if c := t.chain; c != nil && (t.chainMoved || t.songMoved) {
 		v, err := e.GotoView("chain")
 		if err != nil {
-			return false
+			return err
 		}
 		if shows(v, "chain", c.Number) && v.CursorRow != nil && *v.CursorRow != c.Row {
 			r := c.Row
 			if _, err := e.MoveCursor(&r, ""); err != nil {
-				return false
+				return err
 			}
 		}
 	}
-	return true
+	return nil
 }
 
 // reach opens a view the profile reaches from the song view (kind

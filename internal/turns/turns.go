@@ -362,7 +362,9 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 			place = nil
 		}
 		if place != nil {
-			ed.Restore(*place)
+			if err := ed.Restore(*place); err != nil {
+				res.Notes = append(res.Notes, err.Error())
+			}
 		}
 		ed.Observe() // the final screen, as omm8 left it
 		if now := t.model.UI().Live; live && (now == nil || !*now) {
