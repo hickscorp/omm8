@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -138,8 +139,9 @@ func tracksArg(value string) (first, last int, err error) {
 	if !isRange {
 		b = a
 	}
-	_, errA := fmt.Sscanf(strings.TrimSpace(a), "%d", &first)
-	_, errB := fmt.Sscanf(strings.TrimSpace(b), "%d", &last)
+	// Atoi, not Sscanf: Sscanf reads "1,3" as 1 and ignores the rest.
+	first, errA := strconv.Atoi(strings.TrimSpace(a))
+	last, errB := strconv.Atoi(strings.TrimSpace(b))
 	if errA != nil || errB != nil {
 		return 0, 0, fmt.Errorf("tracks must be like 1-8 or 3, got %s", quote(value))
 	}
