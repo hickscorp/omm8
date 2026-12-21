@@ -131,12 +131,19 @@ func TestRestorePhraseAfterSongRead(t *testing.T) {
 	}
 }
 
-// Reads that pass through the instrument, table or pool views make other
+// Actions that pass through the instrument, table or pool views make other
 // instruments current: Restore puts the player's back, whichever view the
-// player was on.
+// player was on. (A pool read puts its cursor back itself: here the
+// cursor moves on to another instrument.)
 func TestRestoreInstrument(t *testing.T) {
 	for name, read := range map[string]func(*Editor) error{
-		"pool":       func(ed *Editor) error { _, err := ed.ReadPool(); return err },
+		"pool": func(ed *Editor) error {
+			if _, err := ed.OpenPool(); err != nil {
+				return err
+			}
+			_, err := ed.MoveCursor(ptr(0x30), "NAME")
+			return err
+		},
 		"instrument": func(ed *Editor) error { _, err := ed.ReadInstrument(0x21); return err },
 		"table":      func(ed *Editor) error { _, err := ed.ReadGrid("table", 0x40); return err },
 	} {

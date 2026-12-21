@@ -78,6 +78,7 @@ func (e *Editor) readList(v view.View, firstCol string, empty func(map[string]st
 		return nil, errorf("%s is not a list omm8 knows", v.Summary())
 	}
 	out := map[string]map[string]string{}
+	found, moved := v.Position(), false
 	seen := map[int]bool{}
 	for {
 		for _, r := range v.Rows {
@@ -98,6 +99,14 @@ func (e *Editor) readList(v view.View, firstCol string, empty func(map[string]st
 			}
 		}
 		if next < 0 {
+			if moved && found.Row >= 0 {
+				// The list's cursor goes back to the row it was found on, as
+				// the player left it (in the pool, their current instrument).
+				// Best effort: the rows are read, and a press of the
+				// player's stops the next press anyway.
+				row := found.Row
+				_, _ = e.MoveCursor(&row, found.Column)
+			}
 			return out, nil
 		}
 		col := ""
@@ -112,6 +121,7 @@ func (e *Editor) readList(v view.View, firstCol string, empty func(map[string]st
 			to = next
 		}
 		var err error
+		moved = true
 		if _, err = e.MoveCursor(&to, col); err != nil {
 			return nil, err
 		}
