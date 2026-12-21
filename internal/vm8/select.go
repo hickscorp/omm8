@@ -5,7 +5,8 @@ import "omm8/internal/wire"
 // Selections in the song view, as seen on a Model:02 with firmware 6.6.5:
 // shift+option starts one at the cursor and the arrows extend it; OPTION
 // copies it and leaves, with the cursor on the row below the selection in
-// the track of the last move; edit+option cuts it (empties its cells; the
+// the track of the last move (on row FF, in the selection's first track,
+// when the selection ends there); edit+option cuts it (empties its cells; the
 // rows below stay) and puts the cursor on its first cell. shift+edit
 // pastes the copy at the cursor by inserting it: the cells from the
 // cursor down move down in the tracks the paste covers (what passes row
@@ -27,6 +28,9 @@ func (m *M8) selectKey(b, down wire.Buttons) bool {
 	case m.sel != nil && b == wire.Option && down == wire.Option:
 		r0, r1, t0, t1 := m.selBox()
 		m.copySel(r0, r1, t0, t1)
+		if r1 == 255 { // no row below: the cursor goes back to its first track
+			m.songTrack = t0
+		}
 		m.songRow, m.sel = min(r1+1, 255), nil
 		m.scroll()
 	case m.sel != nil && b == wire.Edit|wire.Option && down&(wire.Edit|wire.Option) != 0:

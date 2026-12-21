@@ -130,9 +130,14 @@ func (e *Editor) copySongRows(from, count, t0, t1 int) (view.View, error) {
 		return v, err
 	}
 	// After a copy the cursor is on the row below the selection, in the
-	// track of its last move. Anywhere else, a press was dropped: the song
-	// is unchanged.
-	wantRow, wantCol := min(from+count, songRows-1), fmt.Sprintf("track%d", t1)
+	// track of its last move; when the selection ends on row FF, on row FF
+	// in its first track. Anywhere else, a press was dropped: the song is
+	// unchanged. (On row FF a dropped RIGHT goes unseen here: the paste
+	// then covers fewer tracks, and checkInserted finds it and undoes it.)
+	wantRow, wantCol := from+count, fmt.Sprintf("track%d", t1)
+	if wantRow >= songRows {
+		wantRow, wantCol = songRows-1, fmt.Sprintf("track%d", t0)
+	}
 	copied := func(v view.View) bool {
 		return v.Kind == "song" && v.CursorRow != nil && *v.CursorRow == wantRow &&
 			v.CursorColumn != nil && *v.CursorColumn == wantCol

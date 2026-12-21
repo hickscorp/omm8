@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_song_rows` inserts empty rows: it always failed with `selecting rows FF-FF ... went wrong (... a press was dropped?)`, and left `COPIED SELECTION` on screen. To insert empty rows it copies the song's last rows, and after a copy that ends on row FF the M8 puts the cursor back in the selection's first track, which omm8 took for a dropped press.
 - `m8_press` edits the effect settings view (chorus, delay, reverb) without `allow_dangerous`, and writes start from it: omm8 didn't know its title, `EFFECT SETTINGS`, so the safety guard refused every EDIT there and writes answered that the M8 showed an unknown view.
 - `m8_save` presses EDIT on SAVE again, twice at most, when the M8 dropped it during playback: the save failed with `PROJECT > SAVE did not show 'SELECT SAVE DIRECTORY'`.
 - `m8_state` says `claimed: false` as soon as the user uses the M8 after `m8_claim`: it said `true` until the next write.
