@@ -181,6 +181,48 @@ func TestPlayerPressStopsWrite(t *testing.T) {
 	}
 }
 
+// A press of the player's after omm8's last one, before the cursor goes
+// back, leaves it to them: Restore doesn't move it over their move, and
+// the answer says so.
+func TestPlayerPressBeforeRestore(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
+	time.Sleep(tu.Idle)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+			return nil, err
+		}
+		r.conn.SetPlayerButtons(wire.Shift)
+		r.conn.SetPlayerButtons(0)
+		return nil, nil
+	})
+	if res.Status != OK || !strings.Contains(strings.Join(res.Notes, "\n"), "left where they took it") {
+		t.Fatalf("%s", res.Text())
+	}
+	if v := editor.New(context.Background(), r.conn, nil, nil).View(); v.Kind != "phrase" {
+		t.Fatalf("the cursor went back after the player's press: %s", v.Summary())
+	}
+}
+
+// A cursor that could not be put back is noted in the answer, not left
+// unsaid (dev-write-12).
+func TestRestoreFailureIsNoted(t *testing.T) {
+	r, tu := newRig(t)
+	r.userMoves(wire.Down, wire.Down, wire.Down, wire.Right)
+	time.Sleep(tu.Idle)
+	res := tu.Do(context.Background(), Options{}, func(ed *editor.Editor) (any, error) {
+		if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+			return nil, err
+		}
+		r.m8.Do(func(m *vm8.M8) { m.DropPresses = map[wire.Buttons]int{wire.Shift | wire.Left: 100} })
+		return nil, nil
+	})
+	r.m8.Do(func(m *vm8.M8) { m.DropPresses = nil })
+	if res.Status != OK || !strings.Contains(strings.Join(res.Notes, "\n"), "the cursor could not be put back on song row 3 track2") {
+		t.Fatalf("%s", res.Text())
+	}
+}
+
 // ptrInt and ptrStr return pointers to a copy of their argument.
 func ptrInt(n int) *int       { return &n }
 func ptrStr(s string) *string { return &s }
