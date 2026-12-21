@@ -78,6 +78,7 @@ The [README](README.md) and the pages it links to are for people who use a relea
 | [md/protocol-notes.md](md/protocol-notes.md)             | What the M8 taught us.                                                    |
 | [md/releases.md](md/releases.md)                         | Versions, and how a release is made.                                      |
 | [md/listening.md](md/listening.md)                       | Design: the agent hearing the M8 (levels, clipping, silences, spectrum).  |
+| [md/unreachable-screens.md](md/unreachable-screens.md)   | Design: reaching tables 80 to FF, and the other screens omm8 can't open.  |
 | [internal/reference/topics/](internal/reference/topics/) | The M8 reference the agent reads (`m8_docs`).                             |
 | [AGENTS.md](AGENTS.md), [memory/](memory/)               | Instructions and shared memory for agents working on omm8.                |
 
@@ -87,5 +88,6 @@ The [README](README.md) and the pages it links to are for people who use a relea
 - Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
 - Cloning shared phrases, instrument names, effect settings (chorus, delay, reverb), mutes and solos, live-mode control.
 - Speed: fewer screen round trips for long edits.
+- Unreachable screens: tables 80 to FF first, then an inventory of the rest ([md/unreachable-screens.md](md/unreachable-screens.md)).
 - Listening: the agent hears the M8's USB audio as levels, clipping, silences and spectrum, tied to the song position ([md/listening.md](md/listening.md)).
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).
