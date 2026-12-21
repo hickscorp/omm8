@@ -183,9 +183,9 @@ type Server struct {
 
 	mu         sync.Mutex // MIDI
 	midi       midi.Out
-	midiMaps   map[ccOn][]learnedMap       // what each CC moves, as omm8 learned it
-	ramps      map[ccOn]context.CancelFunc // each CC's running sweep
-	noteOffs   map[int]heldNote            // notes m8_midi_note plays, until their note-off, by id
+	midiMaps   map[ccOn][]learnedMap // what each CC moves, as omm8 learned it
+	ramps      map[ccOn]*sweepRun    // the CC sweeps running
+	noteOffs   map[int]heldNote      // notes m8_midi_note plays, until their note-off, by id
 	noteID     int
 	noteSends  sync.WaitGroup                                        // note-offs being sent: Close waits for them before closing the port
 	openMIDI   func(card string) (midi.Out, error)                   // openMIDIDevice; a variable for tests
@@ -207,7 +207,7 @@ type Server struct {
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[ccOn][]learnedMap{}, ramps: map[ccOn]context.CancelFunc{}, noteOffs: map[int]heldNote{}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
+		midiMaps: map[ccOn][]learnedMap{}, ramps: map[ccOn]*sweepRun{}, noteOffs: map[int]heldNote{}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
 	s.turns = turns.New(s, s.model)
 	return s
 }
@@ -268,8 +268,8 @@ func (s *Server) Close() {
 	// Background batches first: none sends a note after the note-offs below.
 	s.bat.close()
 	s.mu.Lock()
-	for _, stop := range s.ramps {
-		stop()
+	for _, r := range s.ramps {
+		r.stop()
 	}
 	held := slices.Collect(maps.Values(s.noteOffs))
 	clear(s.noteOffs)

@@ -159,6 +159,7 @@ func (s *Server) state(reader string) string {
 		"omm8_changes":      ours,
 		"known":             knownReport(s.model.Known()),
 		"midi_maps":         maps,
+		"sweeps":            s.sweepsReport(now),
 		"batches":           s.bat.report(now),
 		"unplayed":          s.model.Unplayed(),
 	}

@@ -194,3 +194,35 @@ func TestCueNotCuedHasAStatus(t *testing.T) {
 		t.Errorf("sent %q", sent)
 	}
 }
+
+// m8_state lists the CC sweeps running, and m8_batch stop=true stops them
+// with the batches: a sweep a step started would otherwise move its
+// parameter for minutes after.
+func TestBatchStopEndsSweeps(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	out := &fakeMIDI{}
+	s.midi = out
+	got := call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_midi_cc", "args": map[string]any{"cc": 10, "value": 127, "from_value": 0, "duration_ms": 60000, "channel": 3}},
+		{"tool": "m8_docs", "args": map[string]any{}, "at_ms": 60000}}})
+	if !strings.HasPrefix(got, "ok") {
+		t.Fatal(got)
+	}
+	eventually(t, "the sweep in m8_state", func() bool {
+		return strings.Contains(call(t, cs, "m8_state", nil), `"sweeps": [`+"\n"+`  {"cc":10,"channel":3,"ends_in_s":`)
+	})
+	got = call(t, cs, "m8_batch", map[string]any{"stop": true})
+	if !strings.Contains(got, "stopped the sweep of CC 10 on channel 3") {
+		t.Errorf("stop: %s", got)
+	}
+	time.Sleep(50 * time.Millisecond) // a cancelled sweep stops at its next step
+	before := out.sent.Load()
+	time.Sleep(300 * time.Millisecond)
+	if after := out.sent.Load(); after != before {
+		t.Errorf("%d CCs sent after stop=true", after-before)
+	}
+	if st := call(t, cs, "m8_state", nil); !strings.Contains(st, `"sweeps": null`) {
+		t.Errorf("state after stop: %s", st)
+	}
+}

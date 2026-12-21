@@ -377,22 +377,25 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 	}
 	key := ccOn{ch, cc}
 	if old, ok := s.ramps[key]; ok {
-		old()
+		old.stop()
 		delete(s.ramps, key)
+	}
+	moves := slices.Clone(s.midiMaps[key])
+	var names []string
+	for _, l := range moves {
+		names = append(names, l.key.Name())
 	}
 	if sweeping {
 		ctx, stop = context.WithCancel(s.ctx)
-		s.ramps[key] = stop
+		s.ramps[key] = &sweepRun{stop: stop, from: *from, to: value, moves: strings.Join(names, ", "),
+			until: time.Now().Add(time.Duration(durationMS) * time.Millisecond)}
 	}
-	moves := slices.Clone(s.midiMaps[key])
 	s.mu.Unlock()
 	target, note := "", ""
 	switch {
 	case len(moves) > 0: // what the CC changes on screen is omm8's doing
-		var names []string
 		for _, l := range moves {
 			s.model.ExpectFor(l.key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
-			names = append(names, l.key.Name())
 		}
 		target = " (" + strings.Join(names, ", ") + ")"
 	case len(on) > 0:
@@ -413,6 +416,56 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 	}
 	go s.sweep(ctx, stop, out, key, *from, value, durationMS)
 	return text(fmt.Sprintf("ok: sweeping CC %d on channel %d%s from %d to %d over %d ms", cc, ch, target, *from, value, durationMS) + note), nil
+}
+
+// sweepRun is a CC sweep running in the background.
+type sweepRun struct {
+	stop     context.CancelFunc
+	from, to int
+	moves    string    // what it moves, if omm8 knows: "instrument 00 CUTOFF"
+	until    time.Time // when it ends
+}
+
+// stopSweeps stops every CC sweep running (m8_batch stop=true), and says
+// which, or "" when none ran.
+func (s *Server) stopSweeps() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var stopped []string
+	for _, on := range slices.SortedFunc(maps.Keys(s.ramps), compareCCOn) {
+		s.ramps[on].stop()
+		stopped = append(stopped, fmt.Sprintf("CC %d on channel %d", on.cc, on.channel))
+	}
+	clear(s.ramps)
+	if len(stopped) == 0 {
+		return ""
+	}
+	return "stopped the sweep of " + strings.Join(stopped, ", ")
+}
+
+// sweepsReport is m8_state's sweeps: the CC sweeps running, or nil.
+func (s *Server) sweepsReport(now time.Time) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []map[string]any
+	for _, on := range slices.SortedFunc(maps.Keys(s.ramps), compareCCOn) {
+		r := s.ramps[on]
+		sw := map[string]any{"cc": on.cc, "channel": on.channel, "from": r.from, "to": r.to,
+			"ends_in_s": math.Round(max(r.until.Sub(now).Seconds(), 0)*10) / 10}
+		if r.moves != "" {
+			sw["moves"] = r.moves
+		}
+		out = append(out, sw)
+	}
+	return out
+}
+
+// compareCCOn orders by CC, then channel.
+func compareCCOn(a, b ccOn) int {
+	if a.cc != b.cc {
+		return a.cc - b.cc
+	}
+	return a.channel - b.channel
 }
 
 // ints is numbers as "1, 2 and 16".
