@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -13,9 +14,16 @@ type Serial struct {
 	*os.File
 }
 
+// busyHint follows the error of a port another program holds: the kernel
+// refuses to open a port held exclusively (EBUSY), as omm8 and m8c hold it.
+const busyHint = "m8c or another omm8 (serve, bridge) has the M8: stop it, or go through it (its web UI, its m8c device)"
+
 // OpenSerial opens a serial device for the M8.
 func OpenSerial(path string) (*Serial, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.EBUSY) {
+		return nil, fmt.Errorf("open %s: %w (%s)", path, err, busyHint)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -51,4 +59,16 @@ func setup(fd int) error {
 		return err
 	}
 	return unix.IoctlSetInt(fd, unix.TCFLSH, unix.TCIOFLUSH)
+}
+
+// Busy tells whether another program holds the serial device exclusively
+// (omm8, m8c), as OpenSerial would find it: it opens the device and closes
+// it at once, without taking it or changing its settings.
+func Busy(path string) bool {
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return errors.Is(err, unix.EBUSY)
+	}
+	unix.Close(fd)
+	return false
 }

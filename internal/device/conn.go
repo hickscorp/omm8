@@ -72,6 +72,11 @@ type Conn struct {
 	ownButtons    wire.Buttons // omm8's, as last set
 	playerButtons wire.Buttons // the player's, as last set
 
+	// keyjazzOn: a keyjazz note was sent and no note off since (sendMu).
+	keyjazzOn bool
+	// stuck: why a write timed out, after which none is tried (sendMu).
+	stuck error
+
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
 	closed bool          // Close was called (c.mu)
@@ -439,10 +444,36 @@ func (c *Conn) Close() error {
 func (c *Conn) send(b []byte) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
+	return c.sendLocked(b)
+}
+
+// sendLocked is send with sendMu held.
+func (c *Conn) sendLocked(b []byte) error {
+	if c.stuck != nil {
+		return c.stuck // a write already timed out: nothing more goes through
+	}
 	if c.rec != nil {
 		_ = c.rec.Write(recording.ToM8, b)
 	}
+	// A write the M8 doesn't take would hold sendMu, the buttons and the
+	// turns for good, and Close behind them: give it a deadline, on ports
+	// that have them (the serial port).
+	c.mu.Lock()
+	wait := c.profile().Hardware.Waits.Send
+	c.mu.Unlock()
+	dl, _ := c.port.(interface{ SetWriteDeadline(time.Time) error })
+	if dl != nil && dl.SetWriteDeadline(time.Now().Add(wait)) != nil {
+		dl = nil // no deadlines on this file
+	}
 	_, err := c.port.Write(b)
+	if dl != nil {
+		dl.SetWriteDeadline(time.Time{})
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		c.fail(fmt.Errorf("the M8 took no message within %v: if it is frozen, restart it", wait))
+		c.stuck = c.Err()
+		return c.stuck
+	}
 	return err
 }
 
@@ -613,13 +644,23 @@ func (c *Conn) askRedraw(ctx context.Context) (bool, error) {
 	return c.waitFor(ctx, c.Profile().Hardware.Waits.Handshake.Clear, func() bool { return c.screen.Clears != clears })
 }
 
-// Redraw asks for a full redraw, and handshakes again if none comes.
+// Redraw asks for a full redraw, and handshakes again if none comes. It
+// returns once the screen is drawn again: the M8 clears it about 0.1 s
+// before the first character, and a blank screen reads as no view.
 func (c *Conn) Redraw(ctx context.Context) error {
 	ok, err := c.askRedraw(ctx)
-	if err != nil || ok {
+	if err != nil {
 		return err
 	}
-	return c.Handshake(ctx)
+	if !ok {
+		return c.Handshake(ctx)
+	}
+	hw := c.Profile().Hardware.Waits.Handshake
+	if _, err := c.waitFor(ctx, hw.Drawn, func() bool { return c.screen.CharCount() >= hw.DrawnChars }); err != nil {
+		return err
+	}
+	_, err = c.WaitSettled(ctx, hw.Settle.Quiet, hw.Settle.Limit)
+	return err
 }
 
 // Info is the M8's SystemInfo, waiting up to timeout for it.
@@ -650,7 +691,8 @@ func (c *Conn) Unverified() bool {
 
 // releaseAll lets go of every button, omm8's (those held by a 'chord~'
 // included) and the player's, and forgets them, so what is recorded as
-// down matches what the M8 was last sent.
+// down matches what the M8 was last sent. A keyjazz note still on (m8c
+// gone with a key down) is stopped too.
 func (c *Conn) releaseAll() {
 	c.mu.Lock()
 	c.held = 0
@@ -659,6 +701,12 @@ func (c *Conn) releaseAll() {
 	defer c.buttonsMu.Unlock()
 	c.ownButtons, c.playerButtons = 0, 0
 	_ = c.send(wire.Controller(0))
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if c.keyjazzOn {
+		c.keyjazzOn = false
+		_ = c.sendLocked(wire.KeyjazzOff())
+	}
 }
 
 // RedrawWhenIdle is Redraw for the other side of the bridge (m8c), which

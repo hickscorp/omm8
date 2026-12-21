@@ -15,6 +15,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"omm8/internal/device"
@@ -28,10 +29,17 @@ type Bridge struct {
 	Model *model.Model // may be nil
 	// Logf reports what happens; may be nil.
 	Logf func(format string, a ...any)
+	// Redraw redraws the screen for the other side in omm8's turn (the
+	// server's), so nothing reads the screen while the redraw blanks it.
+	// nil: Conn.RedrawWhenIdle, which waits for omm8's action under way
+	// but takes no turn.
+	Redraw func(ctx context.Context) error
 
 	// pressed is set while the other side holds buttons. Atomic: when the
 	// port has no read deadlines, Run lets go while serve may still run.
 	pressed atomic.Bool
+	// playing is set while the other side's keyjazz note is on.
+	playing atomic.Bool
 }
 
 // logf reports through Logf, if set.
@@ -54,11 +62,12 @@ func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
 	defer stop()
 
 	errs := make(chan error, 2)
-	go func() { errs <- b.copyDisplay(ctx, stream, port) }()
+	replies := make(chan []byte) // serve's, written by copyDisplay
+	go func() { errs <- b.copyDisplay(ctx, stream, replies, port) }()
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		errs <- b.serve(ctx, port)
+		errs <- b.serve(ctx, port, replies)
 	}()
 
 	err := <-errs
@@ -74,17 +83,26 @@ func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
 // lost M8, or its end.
 const writeWait = 500 * time.Millisecond
 
-// copyDisplay writes the M8's display stream to port. It also notices a
-// lost M8 connection, so the caller can reconnect. On a port with write
-// deadlines (the PTY), what m8c doesn't read within writeWait is dropped:
-// SLIP resyncs at the next frame, and m8c asks for a redraw when it starts.
-func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.Writer) error {
+// replyWait is how long the answer to m8c's handshake may wait for m8c to
+// read it: m8c reads what the PTY holds from before it came first.
+const replyWait = 2 * time.Second
+
+// slipEnd ends a SLIP frame (wire). It never shows inside one.
+const slipEnd = 0xC0
+
+// copyDisplay writes the M8's display stream to port, and the replies serve
+// gives it: one writer, so a reply never lands inside a display frame. It
+// also notices a lost M8 connection, so the caller can reconnect. On a port
+// with write deadlines (the PTY), what m8c doesn't read within writeWait is
+// dropped: SLIP resyncs at the next frame, and m8c asks for a redraw when
+// it starts.
+func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, replies <-chan []byte, port io.Writer) error {
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
 	dl, _ := port.(interface{ SetWriteDeadline(time.Time) error })
 	if dl != nil {
 		// Stopping ends a write waiting for m8c at once. The deadline is
-		// the port's: cleared on return, or the next Run's replies on the
+		// the port's: cleared on return, or the next Run's writes on the
 		// same PTY would fail. The lock keeps a late stop from setting it
 		// again after that.
 		var mu sync.Mutex
@@ -104,6 +122,27 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			dl.SetWriteDeadline(time.Time{})
 		}()
 	}
+	// ended: the last byte written ends a frame. Unknown at first: the PTY
+	// may hold the cut frame of an earlier Run.
+	ended := false
+	// write writes data, waiting at most wait for m8c to read it; it
+	// tells whether the wait passed.
+	write := func(data []byte, wait time.Duration) (late bool, err error) {
+		if dl != nil {
+			dl.SetWriteDeadline(time.Now().Add(wait))
+		}
+		n, err := port.Write(data)
+		if dl != nil {
+			dl.SetWriteDeadline(time.Time{})
+		}
+		if n > 0 {
+			ended = data[n-1] == slipEnd
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return true, nil
+		}
+		return false, err
+	}
 	dropping := false
 	for {
 		select {
@@ -113,6 +152,23 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			if err := b.Conn.Err(); err != nil {
 				return err
 			}
+		case reply := <-replies:
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !ended {
+				// A dropped write, or a read from the M8 that ended inside
+				// a frame, left one open: end it, or m8c would take the
+				// reply for the rest of it.
+				reply = append([]byte{slipEnd}, reply...)
+			}
+			late, err := write(reply, replyWait)
+			if err != nil {
+				return err
+			}
+			if late {
+				b.logf("bridge: m8c did not read the answer to its handshake")
+			}
 		case data, ok := <-stream:
 			// select picks at random among ready cases: with frames
 			// queued, it could write several more, each waiting
@@ -120,21 +176,15 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			if !ok || ctx.Err() != nil {
 				return nil
 			}
-			if dl != nil {
-				dl.SetWriteDeadline(time.Now().Add(writeWait))
-			}
-			_, err := port.Write(data)
-			if dl != nil {
-				dl.SetWriteDeadline(time.Time{}) // serve's replies wait as long as they must
-			}
+			late, err := write(data, writeWait)
 			switch {
-			case errors.Is(err, os.ErrDeadlineExceeded):
+			case err != nil:
+				return err
+			case late:
 				if !dropping {
 					b.logf("bridge: m8c is not reading the display: dropping it until it does")
 					dropping = true
 				}
-			case err != nil:
-				return err
 			default:
 				dropping = false
 			}
@@ -159,63 +209,107 @@ func (b *Bridge) waitForServe(port io.ReadWriter, served <-chan struct{}) {
 }
 
 // serve reads the other program's messages.
-func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
+func (b *Bridge) serve(ctx context.Context, port io.Reader, replies chan<- []byte) error {
 	buf := make([]byte, 4096)
 	var pending []byte
+	afterOff := false // the last message was a two-byte keyjazz off
+	open := false     // a program has written to the PTY since it was last closed
 	for ctx.Err() == nil {
 		n, err := port.Read(buf)
 		pending = append(pending, buf[:n]...)
 		for len(pending) > 0 {
-			size := messageSize(pending[0])
+			if afterOff && pending[0] == 0 {
+				// The velocity of a three-byte keyjazz off (omm8's own):
+				// part of the off, not a message.
+				afterOff = false
+				pending = pending[1:]
+				continue
+			}
+			size := messageSize(pending)
 			if size == 0 { // unknown: skip a byte
 				b.logf("bridge: unknown message byte %#x", pending[0])
+				afterOff = false
 				pending = pending[1:]
 				continue
 			}
 			if len(pending) < size {
 				break
 			}
-			if herr := b.handle(ctx, port, pending[:size]); herr != nil {
+			if herr := b.handle(ctx, replies, pending[:size]); herr != nil {
 				return herr
 			}
+			afterOff = size == 2 && pending[0] == 'K'
 			pending = pending[size:]
+		}
+		if n > 0 {
+			open = true
 		}
 		if err != nil {
 			if errors.Is(err, os.ErrClosed) || ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if !errors.Is(err, syscall.EIO) {
+				return err
+			}
+			// No program has the PTY open: m8c quit, or died without its D,
+			// maybe with a key down. Let go, and wait for the next one.
+			if open {
+				b.logf("bridge: the other side closed the device")
+				open = false
+			}
+			b.letGo()
+			pending, afterOff = nil, false
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(closedPoll):
+			}
 		}
 	}
 	return nil
 }
 
-// messageSize is the length of the message m8c starts with first, or 0
-// if it is not one omm8 knows.
-func messageSize(first byte) int {
-	switch first {
+// closedPoll is how often serve looks again for a program on the PTY
+// while none has it open.
+const closedPoll = 100 * time.Millisecond
+
+// messageSize is the length of the message pending starts with, 0 if it is
+// not one omm8 knows, or more than len(pending) when its end has not come.
+// A keyjazz off is two bytes, K FF, as m8c 2.x sends it: waiting for a
+// velocity would take the next message's first byte for it.
+func messageSize(pending []byte) int {
+	switch pending[0] {
 	case 'E', 'R', 'D':
 		return 1
 	case 'C':
 		return 2
 	case 'K':
+		if len(pending) < 2 {
+			return 2 // the note tells the size
+		}
+		if pending[1] == 0xFF {
+			return 2
+		}
 		return 3
 	}
 	return 0
 }
 
 // handle acts on one complete message from the other side.
-func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
+func (b *Bridge) handle(ctx context.Context, replies chan<- []byte, msg []byte) error {
 	switch msg[0] {
 	case 'E': // m8c's handshake: answer with the M8's SystemInfo, then the screen
+		b.letGo() // a new session: what an earlier one held is not held now
 		info, err := b.Conn.Info(ctx, 0)
 		if err != nil {
 			return err
 		}
 		if info != nil {
 			p := []byte{0xFF, info.Hardware, info.Firmware.Major, info.Firmware.Minor, info.Firmware.Patch, info.Font}
-			if _, err := port.Write(wire.SLIPEncode(p)); err != nil {
-				return err
+			select { // copyDisplay writes it, between two display writes
+			case replies <- wire.SLIPEncode(p):
+			case <-ctx.Done():
+				return nil
 			}
 		}
 		b.logf("bridge: the other side connected")
@@ -236,22 +330,31 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 		}
 	case 'K':
 		if msg[1] == 0xFF {
+			b.playing.Store(false)
 			return b.Conn.KeyjazzOff()
 		}
 		// The player is playing: writes wait, as for their button presses.
 		if b.Model != nil {
 			b.Model.PlayerPressed(fmt.Sprintf("played note %d (keyjazz)", msg[1]))
 		}
-		return b.Conn.Keyjazz(msg[1], msg[2])
+		if err := b.Conn.Keyjazz(msg[1], msg[2]); err != nil {
+			return err
+		}
+		b.playing.Store(true)
 	}
 	return nil
 }
 
-// letGo releases the buttons the other side left held.
+// letGo releases the buttons, and stops the keyjazz note, the other side
+// left held.
 func (b *Bridge) letGo() {
 	if b.pressed.Swap(false) {
 		b.Conn.SetPlayerButtons(0)
 		b.logf("bridge: let go of the buttons the other side held")
+	}
+	if b.playing.Swap(false) {
+		b.Conn.KeyjazzOff()
+		b.logf("bridge: stopped the keyjazz note the other side held")
 	}
 }
 
@@ -264,7 +367,15 @@ const redrawWait = 30 * time.Second
 // buttons meanwhile.
 func (b *Bridge) redraw(ctx context.Context) {
 	go func() {
-		if err := b.Conn.RedrawWhenIdle(ctx, redrawWait); err != nil && ctx.Err() == nil {
+		var err error
+		if b.Redraw != nil {
+			ctx, cancel := context.WithTimeout(ctx, redrawWait)
+			defer cancel()
+			err = b.Redraw(ctx)
+		} else {
+			err = b.Conn.RedrawWhenIdle(ctx, redrawWait)
+		}
+		if err != nil && ctx.Err() == nil {
 			b.logf("bridge: redraw for the other side: %v", err)
 		}
 	}()

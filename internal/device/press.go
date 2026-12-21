@@ -248,10 +248,16 @@ func (c *Conn) PressToken(ctx context.Context, t Token) error {
 }
 
 // Keyjazz plays a note with the instrument under the cursor.
-func (c *Conn) Keyjazz(note, velocity uint8) error { return c.send(wire.Keyjazz(note, velocity)) }
+func (c *Conn) Keyjazz(note, velocity uint8) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	// Counted as on even if the write failed: part of it may have gone.
+	c.keyjazzOn = note != 0xFF
+	return c.sendLocked(wire.Keyjazz(note, velocity))
+}
 
 // KeyjazzOff stops the keyjazz note.
-func (c *Conn) KeyjazzOff() error { return c.send(wire.KeyjazzOff()) }
+func (c *Conn) KeyjazzOff() error { return c.Keyjazz(0xFF, 0) }
 
 // Held is the modifiers kept down by an earlier 'chord~'.
 func (c *Conn) Held() wire.Buttons {

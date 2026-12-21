@@ -10,10 +10,13 @@ import (
 
 // PTY is a pseudo-terminal that another program opens as if it were the
 // M8's serial port.
+//
+// omm8 keeps no descriptor of the other program's end: while no program
+// has it open, a read gives EIO, which is how the bridge sees m8c quit or
+// die.
 type PTY struct {
 	master *os.File
-	slave  *os.File // kept open, so the master reads nothing (not EIO) while no program has it open
-	Path   string   // the device to open, /dev/pts/N
+	Path   string // the device to open, /dev/pts/N
 }
 
 // OpenPTY creates a pseudo-terminal in raw mode.
@@ -38,11 +41,13 @@ func OpenPTY() (*PTY, error) {
 	if err != nil {
 		return fail(fmt.Errorf("open %s: %w", path, err))
 	}
-	if err := Raw(sfd); err != nil {
-		unix.Close(sfd)
+	// Raw mode outlives this descriptor: the other program finds it set.
+	err = Raw(sfd)
+	unix.Close(sfd)
+	if err != nil {
 		return fail(err)
 	}
-	return &PTY{master: os.NewFile(uintptr(fd), "/dev/ptmx"), slave: os.NewFile(uintptr(sfd), path), Path: path}, nil
+	return &PTY{master: os.NewFile(uintptr(fd), "/dev/ptmx"), Path: path}, nil
 }
 
 // Raw puts a terminal in raw mode, as cfmakeraw.
@@ -60,7 +65,8 @@ func Raw(fd int) error {
 	return unix.IoctlSetTermios(fd, unix.TCSETS, t)
 }
 
-// Read reads what the other program wrote.
+// Read reads what the other program wrote. It fails with EIO while no
+// program has the other end open.
 func (p *PTY) Read(b []byte) (int, error) { return p.master.Read(b) }
 
 // Write sends b to the other program.
@@ -69,11 +75,8 @@ func (p *PTY) Write(b []byte) (int, error) { return p.master.Write(b) }
 // SetReadDeadline makes a blocked Read fail at t (the zero time: never).
 func (p *PTY) SetReadDeadline(t time.Time) error { return p.master.SetReadDeadline(t) }
 
-// Close closes both ends.
-func (p *PTY) Close() error {
-	p.slave.Close()
-	return p.master.Close()
-}
+// Close closes omm8's end.
+func (p *PTY) Close() error { return p.master.Close() }
 
 // SetWriteDeadline makes a blocked Write fail at t (the zero time: never).
 func (p *PTY) SetWriteDeadline(t time.Time) error { return p.master.SetWriteDeadline(t) }
