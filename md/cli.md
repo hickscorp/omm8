@@ -189,8 +189,9 @@ To report a bug, `omm8 press --each --record F` presses chords, prints the scree
 ```sh
 omm8 call m8_state '{}' m8_read '{"what": "song"}'   # the calls given
 omm8 call - < calls.txt                               # one "TOOL JSON" line at a time from stdin
-omm8 call --fifo mcp.fifo > out.txt &                  # from a FIFO, until a "quit" line
-echo 'm8_screen {}' > mcp.fifo                          # one call through it; the answer goes to out.txt
+mkfifo mcp.fifo                                       # the FIFO first: a redirect to a missing path makes a file
+omm8 call --fifo mcp.fifo > out.txt &                 # from the FIFO, until a "quit" line
+echo 'm8_screen {}' > mcp.fifo                        # one call through it; the answer goes to out.txt
 ```
 
-The FIFO form keeps the session open between calls from other shells, so a prompt the M8 shows stays answerable.
+The FIFO form keeps the session open between calls from other shells, so a prompt the M8 shows stays answerable. omm8 makes the FIFO when it is missing, but a writer that comes first makes a regular file there, which `--fifo` refuses.

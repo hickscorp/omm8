@@ -54,7 +54,7 @@ func TestFIFOLinesEndWithTheContext(t *testing.T) {
 		ended := make(chan []string)
 		go func() {
 			var got []string
-			for line := range fifoLines(ctx, path) {
+			for line := range fifoLines(ctx, path, new(error)) {
 				got = append(got, line)
 			}
 			ended <- got
@@ -80,5 +80,29 @@ func TestFIFOLinesEndWithTheContext(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("writer %v: fifoLines did not end with its context", withWriter)
 		}
+	}
+}
+
+// A regular file at the FIFO's path (echo CALL > F before omm8 made F) is
+// refused: read at each end of file, its calls would repeat without end.
+func TestFIFORefusesARegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calls")
+	if err := os.WriteFile(path, []byte("m8_press {\"chords\": \"down\"}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := call(context.Background(), []string{"--fifo", path}, &out); err == nil || !strings.Contains(err.Error(), "not a FIFO") {
+		t.Errorf("call --fifo on a regular file: %v, want 'not a FIFO'", err)
+	}
+	// The FIFO replaced by a file while omm8 reads: the lines stop.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var failed error
+	n := 0
+	for range fifoLines(ctx, path, &failed) {
+		n++
+	}
+	if n != 0 || failed == nil || ctx.Err() != nil {
+		t.Errorf("fifoLines on a regular file: %d lines, error %v, context %v; want none, an error, before the timeout", n, failed, ctx.Err())
 	}
 }

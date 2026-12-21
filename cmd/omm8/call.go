@@ -29,6 +29,7 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 	}
 	args = fs.Args()
 	var lines func(yield func(string) bool)
+	var linesErr error // why the lines ended early, if they did
 	switch {
 	case *fifo != "":
 		if len(args) > 0 {
@@ -37,7 +38,10 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 		if err := syscall.Mkfifo(*fifo, 0o600); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		lines = fifoLines(ctx, *fifo)
+		if err := isFIFO(*fifo); err != nil {
+			return err
+		}
+		lines = fifoLines(ctx, *fifo, &linesErr)
 	case len(args) == 1 && args[0] == "-":
 		lines = readerLines(os.Stdin)
 	case len(args) > 0 && len(args)%2 == 0:
@@ -62,7 +66,25 @@ func call(ctx context.Context, args []string, out io.Writer) error {
 	}
 	defer cs.Close()
 	fmt.Fprintln(out, "=== ready")
-	return runCalls(ctx, cs, lines, out)
+	err = runCalls(ctx, cs, lines, out)
+	if linesErr != nil {
+		return linesErr
+	}
+	return err
+}
+
+// isFIFO refuses a path that is not a named pipe. A regular file there
+// (made by 'echo CALL > F' before omm8 made the FIFO) would be read again
+// at each end of file, its calls repeated without end.
+func isFIFO(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeNamedPipe == 0 {
+		return fmt.Errorf("call: %s is not a FIFO: remove it and start again, or give a file's calls with 'omm8 call - < %s'", path, path)
+	}
+	return nil
 }
 
 // serverCommand is the MCP server to start: OMM8_SERVER, or this binary's
@@ -150,8 +172,10 @@ func readerLines(r io.Reader) func(func(string) bool) {
 }
 
 // fifoLines reads a FIFO's lines until ctx ends; opening it waits for a
-// writer, and a writer closing it ends one batch, not the stream.
-func fifoLines(ctx context.Context, path string) func(func(string) bool) {
+// writer, and a writer closing it ends one batch, not the stream. When the
+// path can't be opened, or is no longer a FIFO, the lines end and *failed
+// says why.
+func fifoLines(ctx context.Context, path string, failed *error) func(func(string) bool) {
 	return func(yield func(string) bool) {
 		done := make(chan struct{})
 		defer close(done)
@@ -159,6 +183,17 @@ func fifoLines(ctx context.Context, path string) func(func(string) bool) {
 		for ctx.Err() == nil {
 			f, err := os.Open(path)
 			if err != nil {
+				if ctx.Err() == nil {
+					*failed = err
+				}
+				return
+			}
+			// Checked at each open: the FIFO may have been replaced since.
+			if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
+				f.Close()
+				if *failed = err; err == nil {
+					*failed = fmt.Errorf("call: %s is no longer a FIFO: stopped rather than read it again and again", path)
+				}
 				return
 			}
 			// A FIFO's reads go through Go's poller: closing f ends one
