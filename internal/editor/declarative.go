@@ -499,7 +499,12 @@ func (e *Editor) Observe() (view.View, error) {
 	}
 	v := e.View()
 	if e.model != nil {
-		e.model.Observe(v, time.Now(), true)
+		// The wait above has a limit: the M8 may still be drawing.
+		if time.Since(e.conn.State().LastContent) < e.waits().Record.Quiet {
+			e.model.ObserveDrawing(v, time.Now(), true)
+		} else {
+			e.model.Observe(v, time.Now(), true)
+		}
 	}
 	return v, nil
 }

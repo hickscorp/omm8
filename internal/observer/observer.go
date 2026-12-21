@@ -115,6 +115,13 @@ func (o *Observer) ObserveNow() (view.View, bool) {
 	now := time.Now()
 	// Moves soon after omm8's own presses are omm8's.
 	moving := o.conn.Acting() || now.Sub(st.LastPress) < p.Hardware.Waits.OwnMoves
-	o.model.Observe(v, now, moving)
+	// A screen read while the M8 was drawing it may show a value cut
+	// short: the editor's reads don't always wait for it to settle (the
+	// wait has a limit), nor do those of a tool that looks at once.
+	if now.Sub(st.LastContent) < p.Hardware.Waits.Record.Quiet {
+		o.model.ObserveDrawing(v, now, moving)
+	} else {
+		o.model.Observe(v, now, moving)
+	}
 	return v, true
 }
