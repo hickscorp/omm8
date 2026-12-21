@@ -25,10 +25,14 @@ func (s *Server) addPlayTools(ts toolset) {
 		SongRow *string `json:"song_row,omitempty" jsonschema:"Song row (hex), default 00"`
 		Force   bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing, at once, out of time with the beat: "+
-		"to restart in time, cue the row with m8_midi_cue in live mode, which starts it at the next quantize point. "+
-		"Each track plays from that row down to its first empty cell, then loops: the answer's warnings name tracks "+
-		"that loop before their chains below, or that play other rows than you may expect, from the song rows omm8 has seen.",
+	tool(ts, "m8_play", `Play the song from song_row (hex, default 00).
+- Already playing: restarts at once, out of time with the beat. To restart
+  in time, cue the row with m8_midi_cue in live mode (it starts at the
+  next quantize point).
+- Each track plays down from that row and loops at its first empty cell.
+  The answer's warnings name the tracks that will loop before their
+  chains, or play other rows than you may expect (from the song rows
+  omm8 has seen).`,
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row := must(hexArg(or(in.SongRow, "00"), "song_row"))
@@ -51,7 +55,7 @@ func (s *Server) addPlayTools(ts toolset) {
 	type stopIn struct {
 		Force bool `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_stop", "Stop playback (does nothing if stopped).",
+	tool(ts, "m8_stop", `Stop playback. Does nothing when stopped.`,
 		func(ctx context.Context, in stopIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
 				_, err := ed.Stop()
@@ -67,14 +71,15 @@ func (s *Server) addPlayTools(ts toolset) {
 		Parameter  string `json:"parameter" jsonschema:"On-screen label, such as CUTOFF"`
 		Force      bool   `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
 	}
-	tool(ts, "m8_midi_map", `Map MIDI CC `+"`cc`"+` (0-119) to an instrument parameter by its on-screen label
-(e.g. instrument '00', parameter 'CUTOFF'), so that m8_midi_cc can then set
-it without moving the cursor. Setup step: it navigates (taking turns with
-the user). The mapping is stored in the song; the M8 lists mappings in
-PROJECT > MIDI MAPPINGS. CC values 0-127 cover the parameter's 00-FF.
-Mapping again is safe: the M8 keeps one mapping per parameter, and an
-existing one is checked (the parameter moves a step and back). omm8
-forgets its mappings when it restarts: map again to tell it.`,
+	tool(ts, "m8_midi_map", `Map MIDI CC cc (0-119) to an instrument parameter by its on-screen label
+(instrument "00", parameter "CUTOFF"), so that m8_midi_cc can then move it
+without the cursor. A write: it navigates, taking turns with the user.
+- CC values 0-127 cover the parameter's 00-FF.
+- The mapping is saved in the song (PROJECT > MIDI MAPPINGS); the M8 keeps
+  one per parameter. Mapping again is safe: an existing mapping is checked
+  (the parameter moves a step and back), not changed.
+- omm8 forgets its mappings when it restarts: map again to tell it which
+  parameter a CC moves.`,
 		func(ctx context.Context, in midiMapIn) (*mcp.CallToolResult, error) {
 			if bad := outOfRange("cc", in.CC, 0, 119); bad != nil {
 				return bad, nil
@@ -104,10 +109,12 @@ forgets its mappings when it restarts: map again to tell it.`,
 		DurationMS int  `json:"duration_ms,omitempty" jsonschema:"Length of a sweep, up to 300000 (5 min)"`
 		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
 	}
-	tool(ts, "m8_midi_cc", `Send MIDI CC `+"`cc` = `value`"+` (0-127) to the M8. A mapped CC sets its
-parameter instantly, whatever view the M8 shows: safe while the user edits.
-With from_value and duration_ms: a sweep from from_value to value, run in
-the background (a new sweep on the same CC replaces it).`,
+	tool(ts, "m8_midi_cc", `Send MIDI CC cc = value (0-127). A mapped CC sets its parameter at once,
+whatever the M8 shows: safe while the user edits.
+- from_value with duration_ms (up to 5 minutes): a sweep from from_value
+  to value, in the background. A new sweep on the same CC replaces it.
+- What a CC omm8 didn't map since it started changes counts as the
+  user's doing (the answer says so): map it again.`,
 		func(ctx context.Context, in midiCCIn) (*mcp.CallToolResult, error) {
 			channel := or(in.Channel, 1)
 			bad := firstFailed(
@@ -132,11 +139,14 @@ the background (a new sweep on the same CC replaces it).`,
 		EnterLive *bool  `json:"enter_live,omitempty" jsonschema:"Enter live mode first when the M8 isn't in it (default true)"`
 		Force     bool   `json:"force,omitempty" jsonschema:"Enter live mode even if the user is using the M8"`
 	}
-	tool(ts, "m8_midi_cue", `Cue a song row by MIDI (note number = row; the M8's SONGROW CUE CH,
-11 by default). In live mode the row starts at the next quantize point
-(LIVE QUANTIZ in the project view); this also starts playback. Outside live mode a cue
-starts or stops playback instead, so omm8 puts the M8 in live mode first
-(the song view; m8_state says live), unless enter_live=false.`,
+	tool(ts, "m8_midi_cue", `Cue song row song_row (00-7F) by MIDI: a note on the M8's SONGROW CUE CH
+(default 11), its number the row.
+- In live mode the row starts at the next quantize point (LIVE QUANTIZE,
+  m8_project), and playback starts if stopped: the way to restart or
+  change section in time.
+- Outside live mode a cue starts or stops playback instead, so omm8 first
+  enters live mode (the song view; m8_state says live), unless
+  enter_live=false.`,
 		func(ctx context.Context, in midiCueIn) (*mcp.CallToolResult, error) {
 			row, err := hexArg(in.SongRow, "song_row")
 			if err != nil {
@@ -187,8 +197,8 @@ starts or stops playback instead, so omm8 puts the M8 in live mode first
 		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
 		Channel    *int `json:"channel,omitempty" jsonschema:"1-16, default 1"`
 	}
-	tool(ts, "m8_midi_note", `Play a note through the M8's track MIDI input (MIDI settings: track N
-listens on channel N by default, with its INST#). Nothing is written.`,
+	tool(ts, "m8_midi_note", `Play a note through the M8's MIDI input: by default track N listens on
+channel N and plays its INST# (MIDI settings). Nothing is written.`,
 		func(ctx context.Context, in midiNoteIn) (*mcp.CallToolResult, error) {
 			ch, velocity, duration := or(in.Channel, 1), or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(

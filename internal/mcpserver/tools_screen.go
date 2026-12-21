@@ -106,9 +106,9 @@ user explicitly asked for that action.`,
 		Velocity   *int `json:"velocity,omitempty" jsonschema:"0-127, default 100"`
 		DurationMS *int `json:"duration_ms,omitempty" jsonschema:"default 300"`
 	}
-	tool(ts, "m8_keyjazz", `Audition a note (0-127) on the current instrument for `+"`duration_ms`"+`.
-Nothing is written to the song. Refused while the M8 shows a phrase with
-the cursor on its note column: the M8 writes keyjazz notes there.`,
+	tool(ts, "m8_keyjazz", `Audition note (0-127) on the M8's current instrument for duration_ms.
+Nothing is written. Refused while the M8 shows a phrase with the cursor on
+its note column: the M8 would write the note there.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(
