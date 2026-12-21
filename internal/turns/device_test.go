@@ -12,10 +12,11 @@ import (
 	"omm8/internal/observer"
 )
 
-// TestDevice writes a phrase on a real M8 and empties it again. It runs
-// only with OMM8_DEVICE set (a port, or "auto"). It works in a song cell no
-// track reaches (an empty cell between empty cells at the end of track 1),
-// so it can run on any song. OMM8_RECORD names a recording to write.
+// TestDevice writes a phrase and a table above 7F on a real M8, and
+// empties them again. It runs only with OMM8_DEVICE set (a port, or
+// "auto"). It works in a song cell no track reaches (an empty cell between
+// empty cells at the end of track 1), and in table FF only when it is
+// empty, so it can run on any song. OMM8_RECORD names a recording to write.
 func TestDevice(t *testing.T) {
 	port := os.Getenv("OMM8_DEVICE")
 	if port == "" {
@@ -97,6 +98,29 @@ func TestDevice(t *testing.T) {
 		}
 		return nil, nil2(ed.SetSong(map[editor.SongCell]*int{{Row: row, Track: 1}: nil}))
 	})
+
+	// A table above 7F, which belongs to no instrument: FF, when it is
+	// empty (a song may use it, through TBX).
+	const aux = 0xFF
+	before := do("read table FF", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("table", aux) })
+	if len(before.Value.(editor.Grid).Rows) != 0 {
+		t.Logf("table %02X is in use: not written", aux)
+		return
+	}
+	do("write table FF", func(ed *editor.Editor) (any, error) {
+		return nil, nil2(ed.SetTable(aux, map[int]editor.TableRow{
+			1:   {FX: []*editor.FX{{Command: "HOP", Value: "00"}}},
+			0xF: {FX: []*editor.FX{{Command: "TIC", Value: "60"}}},
+		}, false))
+	})
+	got = do("read table FF", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("table", aux) })
+	if rows := got.Value.(editor.Grid).Rows; rows["1"]["fx1"] != "HOP00" || rows["F"]["fx1"] != "TIC60" {
+		t.Errorf("table %02X reads %v", aux, rows)
+	}
+	do("empty table FF", func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetTable(aux, nil, true)) })
+	if got = do("read table FF", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("table", aux) }); len(got.Value.(editor.Grid).Rows) != 0 {
+		t.Errorf("table %02X not emptied: %v", aux, got.Value.(editor.Grid).Rows)
+	}
 }
 
 // nil2 keeps only the error of a two-valued call.

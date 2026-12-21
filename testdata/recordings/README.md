@@ -6,15 +6,22 @@ They let omm8 be tested without a device, and they are how a new model gets desc
 
 ## model02 (M8 Model:02, large font)
 
-| Recording                 | Firmware | What happens                                                  |
-| ------------------------- | -------- | ------------------------------------------------------------- |
-| `build-song-to-table.bin` | 6.2.0    | From the song view down to the table view, building a song.   |
-| `first.bin`               | 6.2.0    | The first connection: handshake and the song view.            |
-| `views2.bin`              | 6.2.0    | Moving between views.                                         |
-| `dialog.bin`              | 6.6.5    | The project view and a confirmation prompt.                   |
-| `physical-press.bin`      | 6.6.5    | Buttons pressed on the device itself, which omm8 doesn't see. |
-| `editor1.bin`             | 6.6.5    | The editor writing phrases.                                   |
-| `editor2.bin`             | 6.6.5    | The editor writing phrases.                                   |
+| Recording                     | Firmware | What happens                                                                    |
+| ----------------------------- | -------- | ------------------------------------------------------------------------------- |
+| `build-song-to-table.bin`     | 6.2.0    | From the song view down to the table view, building a song.                     |
+| `first.bin`                   | 6.2.0    | The first connection: handshake and the song view.                              |
+| `views2.bin`                  | 6.2.0    | Moving between views.                                                           |
+| `dialog.bin`                  | 6.6.5    | The project view and a confirmation prompt.                                     |
+| `physical-press.bin`          | 6.6.5    | Buttons pressed on the device itself, which omm8 doesn't see.                   |
+| `editor1.bin`                 | 6.6.5    | The editor writing phrases.                                                     |
+| `editor2.bin`                 | 6.6.5    | The editor writing phrases.                                                     |
+| `table80-from-song.bin`       | 6.6.5    | `m8_read` of table 80 (`GEN_FLUTEALCHEMY`), from the song view.                 |
+| `table80-from-instrument.bin` | 6.6.5    | The same from the instrument view (`m8_goto` first).                            |
+| `table80-while-playing.bin`   | 6.6.5    | The same while the song plays, then `m8_stop`.                                  |
+| `table-steps-to-81.bin`       | 6.6.5    | By hand: the table view's number from 00 to 81, by 16 then by one.              |
+| `table-81-to-instrument.bin`  | 6.6.5    | By hand: shift+left from table 81 shows instrument 70, made current on the way. |
+| `table-steps-to-ff.bin`       | 6.6.5    | By hand: from table 70 up to FF, where it stops.                                |
+| `table-steps-to-00.bin`       | 6.6.5    | By hand: from table FF down to 00, where it stops.                              |
 
 ## Golden files
 

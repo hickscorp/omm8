@@ -26,7 +26,7 @@ Docker and plain Podman work too, with the changes in [md/dev-container.md](md/d
 ```sh
 make build lint test   # bin/omm8 (static, no cgo), vet and gofmt, the tests
 make race              # the tests under the race detector
-make device            # the editor on the real M8 (writes, then empties, a free song row at the end of track 1)
+make device            # the editor on the real M8 (writes, then empties, a free song row at the end of track 1, and table FF when empty)
 make golden            # rewrite the golden files, after a deliberate change to the reading
 make md                # format the Markdown (Prettier) and check its spelling (cSpell)
 ```
@@ -88,6 +88,6 @@ The [README](README.md) and the pages it links to are for people who use a relea
 - Other M8 models (Model:01, headless, clones): a profile and a recording each ([md/architecture.md](md/architecture.md#profiles)).
 - Cloning shared phrases, instrument names, effect settings (chorus, delay, reverb), mutes and solos, live-mode control.
 - Speed: fewer screen round trips for long edits.
-- Unreachable screens: tables 80 to FF first, then an inventory of the rest, then tools for writing generative tables ([md/unreachable-screens.md](md/unreachable-screens.md)).
+- Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings and the scale editor first, then the instrument pool, the EQ editors and the MIDI mappings list. Then tools for writing generative tables.
 - Listening: the agent hears the M8's USB audio as levels, clipping, silences and spectrum, tied to the song position ([md/listening.md](md/listening.md)).
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).

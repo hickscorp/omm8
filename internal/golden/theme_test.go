@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"omm8/internal/golden"
@@ -71,7 +72,7 @@ func TestOtherThemes(t *testing.T) {
 				bad, compared := 0, 0
 				for _, gf := range got.Frames {
 					wf, ok := byRecord[gf.Record]
-					if !ok {
+					if !ok || halfDrawn(t, wf) {
 						continue
 					}
 					compared++
@@ -88,6 +89,28 @@ func TestOtherThemes(t *testing.T) {
 			})
 		}
 	}
+}
+
+// halfDrawn tells a parameter view caught while the grid it replaces is
+// still on screen (table 81 to instrument 70, while the M8 redraws): the
+// grid's rows read as parameters named by their row number, and where
+// their text splits into labels and values depends on the colours, so no
+// theme can read them the same. omm8 waits for the screen to settle before
+// it trusts such a view.
+func halfDrawn(t *testing.T, f golden.Frame) bool {
+	t.Helper()
+	var v struct {
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(f.View, &v); err != nil {
+		t.Fatal(err)
+	}
+	for k := range v.Params {
+		if len(k) == 1 && strings.ContainsAny(k, "0123456789ABCDEF") {
+			return true
+		}
+	}
+	return false
 }
 
 // viewOf is the view read from a frame, without its map level if lost.

@@ -30,7 +30,7 @@ the [Makefile](Makefile).
 ```sh
 make build lint test        # bin/omm8 (static, no cgo), vet and gofmt, the tests
 make race                   # the tests under the race detector (needs gcc)
-make device                 # the editor on the real M8 (writes, then empties, a free song row at the end of track 1)
+make device                 # the editor on the real M8 (writes, then empties, a free song row at the end of track 1, and table FF when empty)
 make golden                 # rewrite the golden files, after a deliberate change to the reading
 make md                     # format the Markdown (Prettier) and check its spelling (cSpell)
 make dist                   # the release binaries and SHA256SUMS, in build/dist

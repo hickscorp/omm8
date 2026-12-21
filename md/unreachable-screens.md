@@ -1,85 +1,116 @@
 # Unreachable screens
 
 A design for reaching the M8 screens and numbered things that omm8 can't
-open today, starting with tables 80 to FF. Nothing here is built yet.
+open, starting with tables 80 to FF. Tables 80 to FF are built (branch
+`feature/unreachable-screens`); the inventory of the rest is below; the
+tools for generative tables are not built.
 
 ## The gap
 
 Tables 80 to FF belong to no instrument: a phrase or table plays them with
 `TBX` (aux table), and the M8's demo `DEMOS/GEN_FLUTEALCHEMY.M8S` keeps its
-harmony and vibrato there (`TBX80`, `TBX81`). `m8_read` can't read them:
+harmony and vibrato there (`TBX80`, `TBX81`). `m8_read` couldn't read them:
 
 ```
 m8_read {"what":"table","number":"80"}
 FAILED: cannot step from instrument 7F toward 80
 ```
 
-[`OpenTable`](../internal/editor/instrument.go) goes to the instrument of the
+[`OpenTable`](../internal/editor/instrument.go) went to the instrument of the
 same number, then to its table, and instruments end at 7F.
-[`SetTable`](../internal/editor/declarative.go) opens tables the same way, and
-`m8_set_table` takes an `instrument`, so it can't write them either.
+[`SetTable`](../internal/editor/declarative.go) opened tables the same way, and
+`m8_set_table` took only an `instrument`, so it couldn't write them either.
 
 ## What the M8 does (6.6.5)
 
-Seen on the device on 2026-12-21, by hand with `m8_press`:
+Seen on the device on 2026-12-21, by hand with `omm8 press`, recorded in
+`testdata/recordings/model02/table-*.bin`:
 
 - The table view steps its own number past 7F: from table 00, `option+up`
   eight times reached table 80 (one press per 16 tables, as on the
   instrument view), and `option+right` reached 81.
 - The table view titles them `TABLE 80` and draws them like any table, with
   no instrument parameters.
+- Stepping the table view's number through tables 00 to 7F makes each one's
+  instrument the current one (the instrument view's number): after table 00
+  to 81, shift+left showed `INST. 70`. Tables above 7F leave it as it was.
+- Nothing wraps: `option+up` from F0 gives FF, then neither `option+up` nor
+  `option+right` moves; `option+down` from 0F gives 00, then neither
+  `option+down` nor `option+left` moves.
+- shift+up from table 80 opens the current instrument's modulators
+  (`INST. MODS 70`); shift+down there goes back to table 80. shift+left
+  goes to the instrument view (`INST. 70`).
+- A table above 7F gets its speed from a `TIC` in it: tables 80 and 81 of
+  `GEN_FLUTEALCHEMY` have `TIC60` in every column of row F.
 
 Not checked yet:
 
-- Whether stepping the table view's number also changes the current
-  instrument (the one a new note takes), below 80 and above it.
-- What `option+down` and `option+left` do at 00 and FF (wrap or stop).
-- Where `shift+up` (to the instrument view) goes from a table above 7F.
-- Where a table's speed comes from above 7F, with no `TBL.TIC`: a `TIC` on
-  the last row, or on the `TBX` row of the phrase.
 - Whether `TBX` runs a table on a track that plays no note. In
   `GEN_FLUTEALCHEMY`, track 8 plays none and starts table 81 (a random `TSP`,
-  global transpose), yet 20 s of its audio showed no move of the chord.
+  global transpose), yet 20 s of its audio showed no move of the chord. It
+  needs a longer recording with `m8_listen`.
+- Whether the "current instrument" the table view moves is also the one a
+  new note takes: shift+right from a phrase opens the instrument of the step
+  under the cursor, whatever the table view did.
 
 ## Plan
 
-### 1. Tables 80 to FF (the feature)
+### 1. Tables 80 to FF (built)
 
-- **Opening.** A table opens through its instrument up to 7F, as now. Above
-  7F it opens the table view from wherever omm8 can reach one (any
-  instrument's table), then steps there with
-  [`stepTo`](../internal/editor/nav.go), which already steps by 16 and by
-  one. The chords stay in the profile (`Firmware.Nav.Step`); any limit (the
-  highest instrument, the highest table) goes in
-  [internal/profile](../internal/profile/), not in the editor.
+- **Opening.** A table opens through its instrument up to 7F, as before.
+  Above 7F, `openAuxTable` opens the table view from wherever omm8 reaches
+  one, then steps there with [`stepTo`](../internal/editor/nav.go). The
+  highest instrument and table are `Firmware.Nav.Last` in
+  [internal/profile](../internal/profile/).
 - **Reading.** `m8_read {"what":"table","number":"80"}` answers as for any
-  table, from what omm8 has seen when it is current. The observer files
-  `TABLE 80` under `known` like the others.
-- **Writing.** `m8_set_table` takes `table` as well as `instrument` (one of
-  the two). With `table` above 7F there is no `TBL.TIC`: refuse `tic` there,
-  and say so in the tool's text (a `TIC` row sets the speed).
-- **Putting the user back.** `Restore` already calls
-  `GotoNumbered("table", n)`; check that a user left on table 80 gets put
-  back there, and test it.
-- **Moving the instrument.** If stepping the table view changes the current
-  instrument, put it back after, as the other writes do.
+  table, from what omm8 has seen when it is current.
+- **Writing.** `m8_set_table` takes `table` (00-FF) or `instrument` (00-7F).
+  `tic` is refused on a table above 7F: a `TIC` row sets its speed.
+- **Putting the user back.** `Restore` puts a user left on table 80 back
+  there (tested on the virtual M8).
+- **Moving the instrument.** The steps change the current instrument, so the
+  editor keeps the one it started from, and `Restore` steps the instrument
+  view back to it before it puts the cursor back.
 
 ### 2. An inventory of what else is out of reach
 
-List every view and numbered thing the M8 6.6.5 has, against what omm8
-reaches (`m8_goto`, `m8_read`, the writes). Candidates: EQs (the instrument's
-and the mixer's), the effect settings view (`X`), MIDI settings and
-mappings, the scale editor, the instrument pool. Write the list in this page.
-Build only what is small and asked for. The rest goes under _Next_ in
-[DEVELOPMENT.md](../DEVELOPMENT.md).
+Every view the M8 6.6.5 showed, from shift+arrows on each view of the main
+row (2026-12-21, `GEN_FLUTEALCHEMY` loaded), and the views the manual names
+behind EDIT, against what omm8 reaches:
 
-### 3. Docs and tests
+| View                                       | How the M8 reaches it                              | omm8                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Song, chain, phrase                        | the main row (shift+left/right)                    | read and write (`m8_read`, `m8_set_*`, `m8_write_phrase`, `m8_goto`)                                         |
+| Instrument 00-7F                           | the main row                                       | read and write (`m8_read`, `m8_instrument`)                                                                  |
+| Table 00-FF                                | the main row; option+arrows step the number        | read and write (`m8_read`, `m8_set_table`), 80-FF since this branch                                          |
+| Instrument modulators (`INST. MODS`)       | shift+up from the instrument or table view         | read and write (`m8_read` instrument `mods`, `m8_instrument`)                                                |
+| Groove 00-FF                               | shift+up from the phrase view                      | read and write (`m8_read`, `m8_groove`)                                                                      |
+| Project                                    | shift+up from the song or chain view               | its settings (`m8_project`) and SAVE (`m8_save`)                                                             |
+| Mixer                                      | shift+down from any view of the main row           | read and write (`m8_mixer`)                                                                                  |
+| Live mode                                  | shift+left on the song view                        | entered and left by the writes and cues                                                                      |
+| Effect settings (`X`)                      | shift+down from the mixer                          | **not reached**: no tool reads or sets the chorus, delay and reverb settings                                 |
+| Scale editor (`SCALE 02`)                  | shift+up from the groove view                      | **not reached**: `m8_project` sets the SCALE number only                                                     |
+| Instrument pool                            | shift+up from the instrument modulators            | **not reached**                                                                                              |
+| EQ editors (instrument `EQ`, mixer `EQ`)   | EDIT on the instrument's `EQ` or the mixer's `EQ`  | **not reached**: sub-views omm8 doesn't open                                                                 |
+| MIDI settings, MIDI mappings               | EDIT on the PROJECT > MIDI rows                    | **not reached**: `m8_midi_map` makes a mapping from the instrument view, but the list of mappings isn't read |
+| Effect help (the effect picker)            | EDIT held, up or down, on an effect command        | reached: the writes pick commands with it                                                                    |
+| Theme, system settings, render, file views | EDIT on PROJECT items (dangerous ones are guarded) | **not reached on purpose**: dangerous, only by `m8_press` with `allow_dangerous`                             |
 
-- A recording of the steps above in `testdata/recordings/m8-model02/`, with
-  tests that replay it (opening table 80 from the song view, from the
-  instrument view, and while the song plays).
-- `make device` covers a table above 7F: write a row of an unused one, read
-  it, empty it.
+Nothing is above the project view, and nothing below the effect settings.
+None of the views out of reach is small enough to build without being asked
+for; they go under _Next_ in [DEVELOPMENT.md](../DEVELOPMENT.md): the
+effect settings and the scale editor first, since a song's sound and key
+depend on them.
+
+### 3. Docs and tests (done)
+
+- Recordings in `testdata/recordings/model02/` (`table80-*.bin`: `m8_read`
+  of table 80 from the song view, from the instrument view, and while the
+  song plays; `table-*.bin`: the steps by hand), with golden files and tests
+  that replay them (`internal/editor/table_test.go`), beside tests on the
+  virtual M8, which now has instrument and table views.
+- `make device` covers a table above 7F: it writes rows of table FF when it
+  is empty, reads them, and empties it.
 - [protocol-notes.md](protocol-notes.md): what the device showed.
   [mcp-tools.md](mcp-tools.md) and the `tables` topic of `m8_docs`: tables
   80 to FF, reached by number. A line in [CHANGELOG.md](../CHANGELOG.md).

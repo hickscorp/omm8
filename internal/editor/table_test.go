@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"omm8/internal/golden"
 	"omm8/internal/profile"
+	"omm8/internal/raster"
 	"omm8/internal/view"
 	"omm8/internal/vm8"
 )
@@ -100,5 +102,75 @@ func TestTableAboveFFRefused(t *testing.T) {
 	}
 	if n := r.m8.Presses() - before; n != 0 {
 		t.Fatalf("%d presses before the refusal", n)
+	}
+}
+
+// replayed is the views read at each golden frame of a recording in
+// testdata/recordings/model02.
+func replayed(t *testing.T, name string) []view.View {
+	t.Helper()
+	var vs []view.View
+	_, _, err := golden.Replay("../../testdata/recordings/model02/"+name+".golden.json", func(_ golden.Frame, s *raster.Screen) {
+		vs = append(vs, view.Parse(s))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vs
+}
+
+// On the M8 (6.6.5), omm8 opened table 80 of GEN_FLUTEALCHEMY with
+// m8_read: from the song view, from the instrument view, and while the
+// song played. Each time it read the table's rows, and went back to the
+// song view.
+func TestTable80OnTheM8(t *testing.T) {
+	for _, name := range []string{"table80-from-song", "table80-from-instrument", "table80-while-playing"} {
+		t.Run(name, func(t *testing.T) {
+			vs := replayed(t, name)
+			found := false
+			for _, v := range vs {
+				if shows(v, "table", 0x80) && len(v.Rows) == 16 && v.Rows[0].Cells["fx1"]+v.Rows[0].Cells["fx1_value"] == "PVB00" &&
+					v.Rows[0xF].Cells["fx3"]+v.Rows[0xF].Cells["fx3_value"] == "TIC60" {
+					found = true
+				}
+			}
+			if !found {
+				t.Error("table 80 never read whole")
+			}
+			if last := vs[len(vs)-1]; last.Kind != "song" {
+				t.Errorf("left on %s", last.Summary())
+			}
+		})
+	}
+}
+
+// The table view's number, stepped by hand on the M8 (6.6.5): by 16 from
+// table 00 to 80, then 81; from 70 it stops at FF, and at 00 going down; and the tables up to
+// 7F it passed made instrument 70 current.
+func TestTableStepsOnTheM8(t *testing.T) {
+	numbers := func(name, kind string) []int {
+		var ns []int
+		for _, v := range replayed(t, name) {
+			if v.Kind == kind && v.Number != nil && (len(ns) == 0 || ns[len(ns)-1] != *v.Number) {
+				ns = append(ns, *v.Number)
+			}
+		}
+		return ns
+	}
+	for _, c := range []struct {
+		name, kind string
+		want       []int
+	}{
+		{"table-steps-to-81", "table", []int{0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x81}},
+		{"table-steps-to-ff", "table", []int{0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0, 0xFF}},
+		{"table-81-to-instrument", "instrument", []int{0x70}},
+	} {
+		if got := numbers(c.name, c.kind); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %s %X, want %X", c.name, c.kind, got, c.want)
+		}
+	}
+	down := numbers("table-steps-to-00", "table")
+	if len(down) == 0 || down[len(down)-1] != 0 || slices.Contains(down, 0x100) {
+		t.Errorf("table-steps-to-00: tables %X", down)
 	}
 }
