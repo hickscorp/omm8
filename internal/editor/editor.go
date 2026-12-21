@@ -755,9 +755,11 @@ func cursorValue(v view.View) string {
 }
 
 // silentNote returns r with a note when it put a chain in an empty song
-// cell of a track that wasn't playing while the song played: on the M8 a
-// track empty on the row playback started from stays silent until the next
-// restart or cue (bug 46). r itself is left alone.
+// cell of a track that showed no play marker while the song played (bug
+// 46). r itself is left alone. Such a track isn't always silent: one empty
+// on the row playback started from plays the chains above it, with no
+// marker on screen (md/protocol-notes.md), and PlayingTracks sees only the
+// markers of the rows shown, so the note's "isn't playing" can be wrong.
 func (e *Editor) silentNote(r *Receipt) *Receipt {
 	var row, track int
 	if n, _ := fmt.Sscanf(r.Cell, "song row %X track %d", &row, &track); n != 2 || !e.stillTracks[track] ||

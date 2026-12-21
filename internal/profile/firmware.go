@@ -20,8 +20,10 @@ type Firmware struct {
 	Layout   Layout
 	Nav      Navigation
 	Edit     Editing
-	// FX is the global effect commands, in the order edit+left/right cycles
-	// them (it wraps around), with the help text shown for value 00.
+	// FX is the global effect commands, in the order edit+left/right steps
+	// through them, with the help text shown for value 00. edit+left/right
+	// stays within a command's group: the sequencer's (ARP to MTT) or the
+	// mixer and effect commands (VMV to OTI).
 	FX []FXCommand
 	// SongFX are the commands that act on the whole song wherever they
 	// play: in a table or phrase the player shares, they change the

@@ -14,10 +14,10 @@ import (
 )
 
 // The tools are added by kind: tools_screen.go (the screen and the
-// buttons), tools_write.go (the declarative writes), tools_read.go (reads,
-// m8_state, the reference), tools_play.go (playback and MIDI), listen.go
-// (the audio) and batch.go
-// (m8_batch).
+// buttons), tools_write.go (the declarative writes), tools_recipe.go
+// (m8_table_recipe), tools_conductor.go (m8_conductor), tools_read.go
+// (reads, m8_state, the reference), manual.go (m8_manual), tools_play.go
+// (playback and MIDI), listen.go (the audio) and batch.go (m8_batch).
 
 // none is the input of tools without arguments.
 type none struct{}

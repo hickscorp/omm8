@@ -142,7 +142,8 @@ Low level, when no tool above does it
   a value (left/right small, up/down large); edit+option deletes.
 - Views remember their cursor: read the cursor line before every EDIT.
   During playback the M8 drops presses, and a view change right after
-  another even when stopped: move one step at a time.
+  another even when stopped; the mixer ignores the first press after it
+  opens: move one step at a time.
 - EDIT on dangerous items (NEW, LOAD, SAVE, USB-DRIVE, settings, prompts,
   file browsers) is refused unless the user asked for that action
   (allow_dangerous). A prompt open since before omm8 connected ignores

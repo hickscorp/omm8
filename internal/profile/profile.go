@@ -11,7 +11,7 @@
 // the user allows it, since a wrong layout makes presses land on the wrong
 // cell.
 //
-// Adding a model: record a tour of its views (--record on any command) into
+// Adding a model: record a tour of its views (--record on omm8 press, serve or bridge) into
 // testdata/recordings/<model>/, describe its hardware, firmware or font
 // (or a Patch, for a quirk), and let the recording's golden files test it.
 package profile

@@ -3,9 +3,11 @@
 // profile's timing.
 //
 // omm8 sends nothing the player could not; it cannot see the player's own
-// presses on the device, only what they change on screen. The clocks kept
-// here (last drawing, last text, last press) are how the layers above tell
-// omm8's changes from the player's.
+// presses on the device, only what they change on screen. The player's
+// presses through omm8 (the bridge, the web UI) go out merged with omm8's,
+// and omm8 puts no button down while the player holds one
+// (PlayerHeldError). The clocks kept here (last drawing, last text, last
+// press) are how the layers above tell omm8's changes from the player's.
 package device
 
 import (
