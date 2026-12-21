@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -74,5 +76,72 @@ func TestMIDIReopensAfterAFailedSend(t *testing.T) {
 	}
 	if !gone.closed.Load() || fresh.sent.Load() != 1 {
 		t.Fatalf("closed %v, sent on the new port %d", gone.closed.Load(), fresh.sent.Load())
+	}
+}
+
+// logMIDI records the messages sent, as "on 1 60", "off 1 60", "cc 1 20 64".
+type logMIDI struct {
+	mu   sync.Mutex
+	log  []string
+	shut bool
+}
+
+func (f *logMIDI) add(format string, a ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.shut {
+		return errors.New("closed")
+	}
+	f.log = append(f.log, fmt.Sprintf(format, a...))
+	return nil
+}
+
+func (f *logMIDI) CC(channel, cc, value int) error { return f.add("cc %d %d %d", channel, cc, value) }
+func (f *logMIDI) NoteOn(channel, note, velocity int) error {
+	return f.add("on %d %d", channel, note)
+}
+func (f *logMIDI) NoteOff(channel, note int) error { return f.add("off %d %d", channel, note) }
+func (f *logMIDI) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shut = true
+	return nil
+}
+
+func (f *logMIDI) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.log)
+}
+
+// A note m8_midi_note plays gets its note off after its duration, and when
+// omm8 closes before then: Close sends it on the port, then lets go.
+func TestMIDINoteEnds(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	out := &logMIDI{}
+	s.midi = out
+	if got := call(t, cs, "m8_midi_note", map[string]any{"note": 60, "duration_ms": 50}); got != "ok" {
+		t.Fatal(got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := out.sent(); !slices.Equal(got, []string{"on 1 60", "off 1 60"}) {
+		t.Fatalf("after its duration: %q", got)
+	}
+	if got := call(t, cs, "m8_midi_note", map[string]any{"note": 62, "channel": 3, "duration_ms": 30000}); got != "ok" {
+		t.Fatal(got)
+	}
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("Close did not return with a note pending; sent %q", out.sent())
+	}
+	if got := out.sent(); !slices.Equal(got, []string{"on 1 60", "off 1 60", "on 3 62", "off 3 62"}) {
+		t.Fatalf("at Close: %q", got)
+	}
+	if !out.shut {
+		t.Error("the port was left open")
 	}
 }

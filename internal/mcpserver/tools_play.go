@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -258,7 +257,7 @@ channel N and plays its INST# (MIDI settings). Nothing is written.`,
 			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
 				return nil, err
 			}
-			s.noteOff(time.Duration(duration)*time.Millisecond, func() { out.NoteOff(ch, in.Note) })
+			s.noteOff(time.Duration(duration)*time.Millisecond, ch, in.Note)
 			return text("ok"), nil
 		})
 }
@@ -403,11 +402,13 @@ func (s *Server) midiOut() (midi.Out, error) {
 func (s *Server) midiPort() (midi.Out, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed.Load() {
-		return nil, errors.New("omm8 is shutting down")
-	}
+	// The open port still serves while Close runs: the note-offs it waits
+	// for go out on it. Close then takes it away.
 	if s.midi != nil {
 		return s.midi, nil
+	}
+	if s.closed.Load() {
+		return nil, errors.New("omm8 is shutting down")
 	}
 	h := s.profile().Hardware
 	if !h.MIDI {
@@ -481,19 +482,29 @@ const maxNoteMS = 60_000
 // runs, and a player's edit of that parameter would go unseen.
 const maxSweepMS = 300_000
 
-// noteOff sends off after d, or when the server closes, whichever is first.
-func (s *Server) noteOff(d time.Duration, off func()) {
+// heldNote is a note m8_midi_note started, until its note-off.
+type heldNote struct{ channel, note int }
+
+// noteOff ends the note on channel after d, or when the server closes,
+// whichever is first: whichever takes it from s.noteOffs sends it.
+func (s *Server) noteOff(d time.Duration, channel, note int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.noteID++
 	id := s.noteID
-	var once sync.Once
-	send := func() { once.Do(off) }
-	s.noteOffs[id] = send
+	s.noteOffs[id] = heldNote{channel, note}
 	time.AfterFunc(d, func() {
 		s.mu.Lock()
+		n, ok := s.noteOffs[id]
 		delete(s.noteOffs, id)
+		if ok {
+			s.noteSends.Add(1) // under s.mu, so Close sees it once it has taken the rest
+		}
 		s.mu.Unlock()
-		send()
+		if !ok {
+			return // Close sent it
+		}
+		defer s.noteSends.Done()
+		reopening{s}.NoteOff(n.channel, n.note)
 	})
 }

@@ -8,10 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"omm8/internal/recipe"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -183,8 +185,9 @@ type Server struct {
 	midi       midi.Out
 	midiMaps   map[int]model.Key          // CC -> what omm8 mapped it to
 	ramps      map[int]context.CancelFunc // CC -> its running sweep
-	noteOffs   map[int]func()             // pending note-offs of m8_midi_note, by id
+	noteOffs   map[int]heldNote           // notes m8_midi_note plays, until their note-off, by id
 	noteID     int
+	noteSends  sync.WaitGroup                                        // note-offs being sent: Close waits for them before closing the port
 	openMIDI   func(card string) (midi.Out, error)                   // openMIDIDevice; a variable for tests
 	openAudio  func(profile.Audio, func([]float32)) (audioIn, error) // openAudioDevice; a variable for tests
 	listenMIDI func(context.Context, string, *midi.Clock) error      // listenMIDIDevice; a variable for tests
@@ -204,7 +207,7 @@ type Server struct {
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
+		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]heldNote{}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
 	s.turns = turns.New(s, s.model)
 	return s
 }
@@ -268,15 +271,22 @@ func (s *Server) Close() {
 	for _, stop := range s.ramps {
 		stop()
 	}
-	for _, off := range s.noteOffs { // no note keeps sounding
-		off()
-	}
+	held := slices.Collect(maps.Values(s.noteOffs))
 	clear(s.noteOffs)
-	if s.midi != nil {
-		s.midi.Close()
-		s.midi = nil // a closed port is never used again
-	}
 	s.mu.Unlock()
+	// The note-offs whose time came are on their way: let them go out on
+	// the port before it closes. They lock s.mu: never wait holding it.
+	s.noteSends.Wait()
+	s.mu.Lock()
+	port := s.midi
+	s.midi = nil // a closed port is never used again
+	s.mu.Unlock()
+	if port != nil {
+		for _, n := range held { // no note keeps sounding
+			port.NoteOff(n.channel, n.note)
+		}
+		port.Close()
+	}
 	// Take the turns lock so no action is running while the connection
 	// closes. The cancelled context keeps Conn from opening the M8 just to
 	// close it again; Conn drops a broken connection itself.
