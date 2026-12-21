@@ -107,7 +107,7 @@ Which phrase/chain/table/instrument a view shows when you arrive from another vi
 - Project TRANSPOSE, GROOVE and SCALE changes take effect when the EDIT key is released [p. 38], designed for live use.
 - LIVE QUANTIZE (Project) sets when a cued chain starts. Default: wait until the currently playing chain finishes [p. 10]. The list of options is not in the manual.
 - Queued Song Loading: loading a song while one plays starts the new song after the playing song reaches the end of a chain [p. 9].
-- Song snapshots: [SHIFT]+[OPTION] in Mixer or Project creates a snapshot of the entire song for later recall; [SHIFT]+[EDIT] recalls it [p. 31, 39].
+- Song snapshots: [SHIFT]+[OPTION] in Mixer or Project creates a snapshot of the entire song for later recall; [SHIFT]+[EDIT] recalls it [p. 31, 39]. They are the player's: recall replaces the whole song, their edits since included.
 
 ## 6. Mixer and effects (summary) [p. 30-37]
 
