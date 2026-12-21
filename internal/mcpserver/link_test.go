@@ -3,6 +3,9 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +93,55 @@ func TestRedrawForM8cTakesATurn(t *testing.T) {
 	}
 	if _, what := s.model.UserActive(); what != "" {
 		t.Fatalf("the redraw read as the player's: %q", what)
+	}
+}
+
+// serve --record: each connection, the reconnections too, records to its
+// own file (F, F.1, F.2), so the recording of what led to a lost connection
+// is kept; a failed open's file goes to the next connection.
+func TestRecordEachConnection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var logged []string
+	s := New(ctx, Options{Record: "F", Logf: func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }})
+	defer s.Close()
+	var records []string
+	var m8 *vm8.M8
+	fail := false
+	s.openM8 = func(ctx context.Context, o device.Options) (*device.Conn, error) {
+		records = append(records, o.Record)
+		if fail {
+			return nil, errors.New("no handshake")
+		}
+		m8 = vm8.New(profile.Fallback())
+		c, err := device.New(m8, nil)
+		if err != nil {
+			return nil, err
+		}
+		return c, c.Handshake(ctx)
+	}
+	connect := func() {
+		t.Helper()
+		if _, err := s.Connect(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect()
+	m8.Close() // the M8 is gone
+	time.Sleep(50 * time.Millisecond)
+	fail = true
+	if _, err := s.Connect(ctx); err == nil {
+		t.Fatal("connected with a failing open")
+	}
+	fail = false
+	connect()
+	m8.Close()
+	time.Sleep(50 * time.Millisecond)
+	connect()
+	if got := strings.Join(records, " "); got != "F F.1 F.1 F.2" {
+		t.Fatalf("recorded to %s, want F F.1 F.1 F.2", got)
+	}
+	if got := strings.Join(logged, "\n"); !strings.Contains(got, "recording this connection to F.2") {
+		t.Fatalf("logged:\n%s", got)
 	}
 }

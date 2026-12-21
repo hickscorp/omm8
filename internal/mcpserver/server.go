@@ -139,8 +139,12 @@ Low level, when no tool above does it
 type Options struct {
 	// Port is the M8's serial device; empty finds it.
 	Port string
-	// Record writes the session to this file.
+	// Record writes the session to this file; each reconnection to its
+	// own, numbered: F, F.1, F.2...
 	Record string
+	// Logf reports what the server does, such as where it records; may be
+	// nil.
+	Logf func(format string, a ...any)
 	// Version is reported to clients.
 	Version string
 	// Unverified allows EDIT on an M8 whose profile was never measured.
@@ -178,6 +182,11 @@ type Server struct {
 	stopObs context.CancelFunc
 	prof    atomic.Pointer[profile.Profile] // the M8's, once connected
 	cur     atomic.Pointer[device.Conn]     // s.conn, for readers without the lock
+
+	// records counts the connections recorded so far (Options.Record),
+	// under the turns lock. openM8 replaces device.Open in tests.
+	records int
+	openM8  func(context.Context, device.Options) (*device.Conn, error)
 
 	mu         sync.Mutex // MIDI
 	midi       midi.Out
@@ -224,14 +233,25 @@ func (s *Server) Conn(ctx context.Context) (*device.Conn, *observer.Observer, er
 		return nil, nil, err
 	}
 	open := s.opts.Open
+	record := s.recordPath()
 	if open == nil {
+		openM8 := s.openM8
+		if openM8 == nil {
+			openM8 = device.Open
+		}
 		open = func(ctx context.Context) (*device.Conn, error) {
-			return device.Open(ctx, device.Options{Port: s.opts.Port, Record: s.opts.Record, Unverified: s.opts.Unverified})
+			return openM8(ctx, device.Options{Port: s.opts.Port, Record: record, Unverified: s.opts.Unverified})
 		}
 	}
 	conn, err := open(ctx)
 	if err != nil {
 		return nil, nil, err
+	}
+	if record != "" && s.opts.Open == nil {
+		// The next connection gets the next file: a reconnect keeps the
+		// recording of what led to it. A failed open's file is reused.
+		s.records++
+		s.logf("omm8: recording this connection to %s", record)
 	}
 	conn.WaitSettled(ctx, 150*time.Millisecond, 2*time.Second)
 	p := conn.Profile()
@@ -242,6 +262,23 @@ func (s *Server) Conn(ctx context.Context) (*device.Conn, *observer.Observer, er
 	s.cur.Store(conn)
 	s.obs.ObserveNow()
 	return conn, s.obs, nil
+}
+
+// recordPath is the file the next connection is recorded to: Options.Record
+// for the first, then Record.1, Record.2... Empty: no recording. The turns
+// lock is held.
+func (s *Server) recordPath() string {
+	if s.opts.Record == "" || s.records == 0 {
+		return s.opts.Record
+	}
+	return fmt.Sprintf("%s.%d", s.opts.Record, s.records)
+}
+
+// logf reports through Options.Logf, if set.
+func (s *Server) logf(format string, a ...any) {
+	if s.opts.Logf != nil {
+		s.opts.Logf(format, a...)
+	}
 }
 
 // dropConn closes the current connection and its observer, if any. The
@@ -467,6 +504,9 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	if opts.Logf == nil {
+		opts.Logf = logf
+	}
 	s := New(ctx, opts)
 	// Stop the UI and the pty first, so nothing opens the M8 again while it
 	// closes.

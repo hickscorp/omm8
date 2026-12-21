@@ -91,7 +91,7 @@ func bridge(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files)})
+	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Logf: logf, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files)})
 	defer s.Close()
 	s.StartBackground(ctx)
 	if _, err := s.Connect(ctx); err != nil {
