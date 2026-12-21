@@ -97,6 +97,12 @@ func TestM8cThroughPTY(t *testing.T) {
 	if _, what := m.UserActive(); what != "pressed down" {
 		t.Fatalf("user activity %q", what)
 	}
+	m8c.Write([]byte{'K', 60, 100}) // keyjazz is the player playing too
+	m8c.Write([]byte{'K', 0xFF})
+	time.Sleep(100 * time.Millisecond)
+	if _, what := m.UserActive(); what != "played note 60 (keyjazz)" {
+		t.Fatalf("user activity after keyjazz %q", what)
+	}
 
 	m8c.Write([]byte{'D'})
 	time.Sleep(100 * time.Millisecond)

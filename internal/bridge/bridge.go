@@ -10,6 +10,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sync/atomic"
@@ -185,6 +186,10 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 	case 'K':
 		if msg[1] == 0xFF {
 			return b.Conn.KeyjazzOff()
+		}
+		// The player is playing: writes wait, as for their button presses.
+		if b.Model != nil {
+			b.Model.PlayerPressed(fmt.Sprintf("played note %d (keyjazz)", msg[1]))
 		}
 		return b.Conn.Keyjazz(msg[1], msg[2])
 	}
