@@ -74,3 +74,6 @@ func (p *PTY) Close() error {
 	p.slave.Close()
 	return p.master.Close()
 }
+
+// SetWriteDeadline makes a blocked Write fail at t (the zero time: never).
+func (p *PTY) SetWriteDeadline(t time.Time) error { return p.master.SetWriteDeadline(t) }

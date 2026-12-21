@@ -169,3 +169,41 @@ func TestRunTwice(t *testing.T) {
 		t.Fatalf("the second Run did not answer: %v", err)
 	}
 }
+
+// TestNoM8c checks that Run, with no m8c reading the PTY, still stops when
+// asked: once the PTY's buffer is full, a write of the display would block
+// for good, and the bridge would miss a lost M8 or its end.
+func TestNoM8c(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m8 := vm8.New(profile.Fallback())
+	conn, err := device.New(m8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Handshake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pty, err := OpenPTY()
+	if err != nil {
+		t.Skipf("no pty here: %v", err)
+	}
+	defer pty.Close()
+
+	run, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- (&Bridge{Conn: conn}).Run(run, pty) }()
+	for range 200 { // far more than the PTY holds
+		if err := conn.Redraw(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not stop: a write to the PTY is blocked")
+	}
+}

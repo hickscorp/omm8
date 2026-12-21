@@ -67,11 +67,21 @@ func (b *Bridge) Run(ctx context.Context, port io.ReadWriter) error {
 	return err
 }
 
+// writeWait is how long a write of the display may wait for m8c to read
+// it. Past it the bytes are dropped: with no m8c (the PTY's buffer full) or
+// one not reading, a blocked write would keep the bridge from noticing a
+// lost M8, or its end.
+const writeWait = 500 * time.Millisecond
+
 // copyDisplay writes the M8's display stream to port. It also notices a
-// lost M8 connection, so the caller can reconnect.
+// lost M8 connection, so the caller can reconnect. On a port with write
+// deadlines (the PTY), what m8c doesn't read within writeWait is dropped:
+// SLIP resyncs at the next frame, and m8c asks for a redraw when it starts.
 func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.Writer) error {
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
+	dl, _ := port.(interface{ SetWriteDeadline(time.Time) error })
+	dropping := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -84,8 +94,23 @@ func (b *Bridge) copyDisplay(ctx context.Context, stream <-chan []byte, port io.
 			if !ok {
 				return nil
 			}
-			if _, err := port.Write(data); err != nil {
+			if dl != nil {
+				dl.SetWriteDeadline(time.Now().Add(writeWait))
+			}
+			_, err := port.Write(data)
+			if dl != nil {
+				dl.SetWriteDeadline(time.Time{}) // serve's replies wait as long as they must
+			}
+			switch {
+			case errors.Is(err, os.ErrDeadlineExceeded):
+				if !dropping {
+					b.logf("bridge: m8c is not reading the display: dropping it until it does")
+					dropping = true
+				}
+			case err != nil:
 				return err
+			default:
+				dropping = false
 			}
 		}
 	}
