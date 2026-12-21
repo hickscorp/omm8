@@ -120,7 +120,10 @@ func stepDiff(row map[string]string, want Step, exact bool) *Step {
 		if v == nil && exact {
 			v = ptr("")
 		}
-		if v != nil && !hexEq(*v, row[f.name]) {
+		// A note deleted clears its step's volume and instrument, and one
+		// inserted fills them in: a value wanted is written after the
+		// note, even when the step shows it now (dev-write-8).
+		if v != nil && (d.Note != nil || !hexEq(*v, row[f.name])) {
 			*f.dst, changed = v, true
 		}
 	}

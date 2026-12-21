@@ -1132,3 +1132,28 @@ func TestLatePressesLandTwice(t *testing.T) {
 		t.Fatalf("phrase 00 row 0 volume %02X after %d changes", v, changes)
 	}
 }
+
+// An exact write that keeps a step's volume and drops its note leaves the
+// volume asked for, though deleting the note clears it (dev-write-8).
+func TestExactWriteKeepsTheVolumeOfAClearedNote(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase = 0, 4
+		st := &m.Phrases[4][0]
+		st.Note, st.Volume, st.Instrument = 51, 0x60, 1
+	})
+	ed := r.editor()
+	if _, err := ed.SetPhrase(4, map[int]Step{0: {Volume: ptr("60")}}, true, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if st := m.Phrases[4][0]; st.Note != -1 || st.Volume != 0x60 || st.Instrument != -1 {
+			t.Errorf("row 0: %+v", st)
+		}
+	})
+	for _, rc := range ed.Receipts() {
+		if rc.Cell == "phrase 04 row 0 volume" {
+			t.Errorf("the volume kept has a receipt: %+v", rc)
+		}
+	}
+}
