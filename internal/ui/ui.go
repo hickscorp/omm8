@@ -282,9 +282,12 @@ type State struct {
 type Conductor struct {
 	Track   int             `json:"track"`
 	SongRow int             `json:"song_row"`
+	Chain   int             `json:"chain"`
 	Groove  string          `json:"groove"`
 	Bars    int             `json:"bars"`
 	Events  []ConductorStep `json:"events"`
+	// Request is the m8_conductor arguments that wrote it, for the editor.
+	Request json.RawMessage `json:"request,omitempty"`
 	// Playing is whether its track plays its song row, as last seen.
 	Playing bool `json:"playing"`
 }

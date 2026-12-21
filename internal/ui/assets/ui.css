@@ -309,3 +309,21 @@ button:disabled { opacity: 0.5; cursor: progress; }
 .strip .tick.hop { background: var(--bad); }
 .strip .tick.other { background: var(--ink-2); }
 li .fx { font-family: var(--mono); color: var(--ink); }
+
+/* The conductor editor. */
+.conductor-edit { margin-top: 8px; border-top: 1px solid var(--line-1); padding-top: 6px; }
+.conductor-edit summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; }
+.cd-where, .cd-event, .cd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.cd-where label { color: var(--ink-3); font-size: 12px; }
+.conductor-edit input, .conductor-edit select {
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  padding: 3px 6px;
+  font: 12.5px var(--mono);
+}
+.cd-where input[type="number"] { width: 4.5em; }
+.cd-event .values { display: inline-flex; gap: 6px; }
+.cd-event button { background: none; border: none; color: var(--ink-4); cursor: pointer; }
+.cd-event button:hover { color: var(--bad); }

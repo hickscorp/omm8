@@ -108,6 +108,8 @@ A recipe is checked when the file is read: a setting that isn't one, a default o
 | OPTION    | Z          | B                          |
 | EDIT      | X          | A                          |
 
+The conductor card shows the last timeline `m8_conductor` wrote: a strip of its bars, then its events bar by bar with their times, and whether its track plays. Its editor writes one by hand, with `m8_conductor`, as an agent would: events at a bar or a time (m:ss), a track, a song row and an unused groove. Writing at the song row and track of the conductor omm8 last wrote rewrites it.
+
 The buttons under the screen work with a mouse or a touch screen. Presses made in the UI are the player's: omm8 sees them as they happen, rather than guessing from the screen, and takes turns with them like presses on the device. They skip the safety guard, as the device's own buttons do.
 
 The **Tools** card under the screen runs omm8's MCP tools ([mcp-tools.md](mcp-tools.md)) the way an agent calls them: through an MCP client connected to the same server, so a call takes turns with the player, returns receipts and meets the safety guard like an agent's. Pick a tool, fill in the form built from its input schema (arrays such as a phrase's `steps` are JSON), and Run, or Ctrl+Enter. "Arguments as JSON" shows and edits the whole call. Each tool's last arguments are kept in the browser, and `#tool=m8_read` in the address opens a tool. Keys typed in the form stay in it: they don't press the M8's buttons.

@@ -701,3 +701,7 @@ func (e *Editor) DeepenClone(orig Grid, clone int) (map[string]string, error) {
 	}
 	return copies, nil
 }
+
+// EmptyChain empties a chain and the phrases in it, which must be used
+// nowhere else. For a chain omm8 built itself.
+func (e *Editor) EmptyChain(chain int) error { return e.emptyChain(chain) }

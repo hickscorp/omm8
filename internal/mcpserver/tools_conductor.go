@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,6 +24,7 @@ func (s *Server) addConductorTools(ts toolset) {
 		BarTicks int               `json:"bar_ticks,omitempty" jsonschema:"Ticks a bar, in decimal: 96 (the default) is 4 beats at 24 ticks a beat"`
 		Bars     int               `json:"bars,omitempty" jsonschema:"How many bars the timeline lasts before it plays again; default: to the end of its last event's 16 bars"`
 		Events   []conductor.Event `json:"events" jsonschema:"What happens when: bar (from 1) or time (m:ss), then tbx (a table, 00 stops it), volume (VMV, hex), fade {from, to, bars or over m:ss}, transpose (semitones, the whole song), fx (any command, such as SNG04) and stop (HOPFF), up to 3 commands a bar"`
+		Replace  bool              `json:"replace,omitempty" jsonschema:"Rewrite the conductor omm8 last wrote at this song row and track: its phrases are emptied and written again"`
 		Force    bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_conductor", `Write a conductor track from a timeline: a chain of phrases on an empty
@@ -62,8 +65,19 @@ stop at the bars or times given (m8_docs generative 2.5).
 					return nil, err
 				}
 				if chain, ok := song[songRow][track]; ok {
-					return nil, fmt.Errorf("song row %02X track %d holds chain %s: the conductor writes a new chain there "+
-						"(m8_set_song empties the cell)", songRow, track, chain)
+					last := s.conductor.Load()
+					n, _ := strconv.ParseUint(chain, 16, 8)
+					switch {
+					case !in.Replace:
+						return nil, fmt.Errorf("song row %02X track %d holds chain %s: the conductor writes a new chain there "+
+							"(m8_set_song empties the cell; replace=true rewrites the conductor omm8 last wrote there)", songRow, track, chain)
+					case last == nil || last.Track != track || last.SongRow != songRow || last.Chain != int(n):
+						return nil, fmt.Errorf("song row %02X track %d holds chain %s, which is not the conductor omm8 last wrote: "+
+							"replace rewrites only that one", songRow, track, chain)
+					}
+					if err := ed.EmptyChain(int(n)); err != nil {
+						return nil, fmt.Errorf("emptying chain %s before writing it again: %w", chain, err)
+					}
 				}
 				for p := range plan.Phrases {
 					steps := map[int]editor.Step{}
@@ -86,7 +100,15 @@ stop at the bars or times given (m8_docs generative 2.5).
 				if _, err := ed.SetGroove(groove, []int{in.BarTicks}); err != nil {
 					return nil, err
 				}
-				shown := &ui.Conductor{Track: track, SongRow: songRow, Groove: fmt.Sprintf("%02X", groove), Bars: plan.Bars}
+				song, err = ed.ReadSong(songRow, 1)
+				if err != nil {
+					return nil, err
+				}
+				chain, _ := strconv.ParseUint(song[songRow][track], 16, 8)
+				request := in
+				request.Replace, request.Force = false, false
+				raw, _ := json.Marshal(request)
+				shown := &ui.Conductor{Track: track, SongRow: songRow, Chain: int(chain), Request: raw, Groove: fmt.Sprintf("%02X", groove), Bars: plan.Bars}
 				for _, e := range plan.Events {
 					shown.Events = append(shown.Events, ui.ConductorStep{Bar: e.Bar, Time: e.Time, FX: e.FX})
 				}

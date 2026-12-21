@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- The web UI has a conductor card: the last timeline `m8_conductor` wrote, as a strip and bar by bar, whether its track plays, and an editor that writes one by hand. `m8_conductor` takes `replace`, which rewrites the conductor omm8 last wrote at that song row and track, and no other chain.
 - `m8_conductor` writes a conductor track from a timeline: events at bars or times (m:ss, at the tempo omm8 last saw) start and stop aux tables, set and fade the main volume, transpose the song, hop or stop, on a new chain of a track that plays no note, one bar a step through a groove of its own. It answers the timeline bar by bar.
 - `m8_table_recipe` writes named table patterns with a few settings: `vibrato`, `transpose`, `drift`, `gate` and `octave`, to an instrument's table or a table by number (or `"auto"`), and answers the rows written and what the table does. The settings files add recipes, or replace omm8's, under `recipes`; `omm8 config` lists them.
 - `m8_set_table` takes `table: "auto"`: it picks an empty table of 80-FF that no `TBX` or `TBL` omm8 has seen plays, writes it, and answers its number and why it was picked. `TBX` with that number in a phrase then plays it.

@@ -64,12 +64,32 @@
     </div>
 
     <!-- The last conductor track m8_conductor wrote: its timeline, bar by bar. -->
-    <div class="card list conductor" id="conductor" hidden>
-      <div class="head"><span class="label">Conductor</span><span class="chip" id="conductor-status"></span></div>
-      <div class="reason" id="conductor-where"></div>
-      <div class="strip" id="conductor-strip" aria-hidden="true"></div>
-      <div class="legend"><span class="k tbx">TBX</span><span class="k vmv">VMV</span><span class="k tsp">TSP</span><span class="k hop">HOP</span><span class="k other">other</span></div>
-      <ul id="conductor-events"></ul>
+    <div class="card list conductor" id="conductor">
+      <div class="head"><span class="label">Conductor</span><span class="chip" id="conductor-status">none yet</span></div>
+      <div id="conductor-view" hidden>
+        <div class="reason" id="conductor-where"></div>
+        <div class="strip" id="conductor-strip" aria-hidden="true"></div>
+        <div class="legend"><span class="k tbx">TBX</span><span class="k vmv">VMV</span><span class="k tsp">TSP</span><span class="k hop">HOP</span><span class="k other">other</span></div>
+        <ul id="conductor-events"></ul>
+      </div>
+      <!-- Writes a timeline with m8_conductor, as an agent would. -->
+      <details class="conductor-edit" id="cd-edit">
+        <summary>Edit the timeline</summary>
+        <div class="cd-where">
+          <label>track <input id="cd-track" type="number" min="1" max="8" value="8"></label>
+          <label>song row <input id="cd-row" value="00" maxlength="2" size="2"></label>
+          <label title="an unused groove: it becomes one step of a bar">groove <input id="cd-groove" value="1F" maxlength="2" size="2"></label>
+          <label title="how many bars before it plays again; empty: to the end of the last event's 16 bars">bars <input id="cd-bars" type="number" min="1" max="256"></label>
+        </div>
+        <div id="cd-events"></div>
+        <div class="cd-actions">
+          <button id="cd-add" type="button">+ event</button>
+          <span class="spacer"></span>
+          <span class="chip" id="cd-status"></span>
+          <button id="cd-write" class="primary" type="button">Write</button>
+        </div>
+        <pre class="answer" id="cd-answer"></pre>
+      </details>
     </div>
 
     <div class="card list">

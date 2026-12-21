@@ -241,6 +241,7 @@ function show(st) {
     $("last-reason").textContent = st.last.reason || "";
     fill($("receipts"), st.last.receipts.map((r) => item(r.cell, r.before, r.after)), "nothing written");
   }
+  window.lastConductor = st.conductor;
   showConductor(st.conductor);
   fill($("changes"), st.changes.map((c) => item(c.cell, c.before, c.after, c.source, c.source === "user" ? "pink" : "")), "nothing yet");
 }
@@ -269,11 +270,12 @@ function kind(fx) {
 let shownConductor = "";
 
 function showConductor(c) {
-  $("conductor").hidden = !c;
+  $("conductor-view").hidden = !c;
   if (!c) {
     shownConductor = "";
     return;
   }
+  loadEditor(c);
   $("conductor-status").textContent = c.playing ? "playing" : "not playing";
   $("conductor-status").className = c.playing ? "chip pink" : "chip";
   const key = JSON.stringify([c.track, c.song_row, c.groove, c.bars, c.events]);
@@ -319,6 +321,158 @@ function showConductor(c) {
     "no events",
   );
 }
+
+// -- the conductor editor: a timeline written with m8_conductor --------------------
+
+const WHAT = {
+  tbx: "start table (00 stops)",
+  volume: "volume (VMV)",
+  fade: "fade volume",
+  transpose: "transpose song",
+  fx: "other command",
+  stop: "stop the track",
+};
+
+let editorTouched = false; // the person changed it: don't load over it
+let editorFrom = ""; // the request it was loaded from
+
+function input(cls, value, placeholder, size) {
+  return Object.assign(document.createElement("input"), { className: cls, value: value ?? "", placeholder, size });
+}
+
+// eventRow is one event of the editor: when, what, and its values.
+function eventRow(ev = {}) {
+  const row = document.createElement("div");
+  row.className = "cd-event";
+  const when = input("when", ev.time || (ev.bar ? String(ev.bar) : ""), "bar or m:ss", 6);
+  const what = document.createElement("select");
+  for (const [k, label] of Object.entries(WHAT)) what.append(new Option(label, k));
+  what.value = Object.keys(WHAT).find((k) => k in ev) || "tbx";
+  const values = document.createElement("span");
+  values.className = "values";
+  const fill = () => {
+    const v = ev[what.value];
+    const fields = {
+      tbx: [input("v", v, "81", 3)],
+      volume: [input("v", v, "E0", 3)],
+      transpose: [input("v", v, "-12", 4)],
+      fx: [input("v", v, "SNG04", 6)],
+      stop: [],
+      fade: [
+        input("from", v?.from, "from E0", 6),
+        input("to", v?.to, "to 00", 6),
+        input("over", v?.over || (v?.bars ? String(v.bars) : ""), "bars or m:ss", 8),
+      ],
+    }[what.value];
+    values.replaceChildren(...fields);
+  };
+  what.addEventListener("change", () => {
+    ev = {};
+    fill();
+  });
+  fill();
+  const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "✕", title: "Remove" });
+  remove.addEventListener("click", () => {
+    row.remove();
+    editorTouched = true;
+  });
+  row.append(when, what, values, remove);
+  return row;
+}
+
+// eventArgs is a row as an m8_conductor event.
+function eventArgs(row) {
+  const when = row.querySelector(".when").value.trim();
+  const ev = when.includes(":") ? { time: when } : { bar: Number(when) };
+  const what = row.querySelector("select").value;
+  const v = (cls) => row.querySelector(`.${cls}`)?.value.trim() || "";
+  switch (what) {
+    case "stop":
+      ev.stop = true;
+      break;
+    case "transpose":
+      ev.transpose = Number(v("v"));
+      break;
+    case "fade": {
+      const over = v("over");
+      ev.fade = { from: v("from"), to: v("to") };
+      if (over.includes(":")) ev.fade.over = over;
+      else ev.fade.bars = Number(over);
+      break;
+    }
+    default:
+      ev[what] = v("v");
+  }
+  return ev;
+}
+
+// loadEditor fills the editor with the conductor last written, unless the
+// person is changing it.
+function loadEditor(c) {
+  const from = JSON.stringify(c.request || null);
+  if (editorTouched || from === editorFrom || !c.request) return;
+  editorFrom = from;
+  const r = c.request;
+  $("cd-track").value = r.track;
+  $("cd-row").value = r.song_row;
+  $("cd-groove").value = r.groove;
+  $("cd-bars").value = r.bars || "";
+  const rows = [];
+  for (const e of r.events || []) {
+    const when = e.time ? { time: e.time } : { bar: e.bar };
+    for (const k of Object.keys(WHAT)) {
+      if (k in e && e[k] !== false) rows.push(eventRow({ ...when, [k]: e[k] }));
+    }
+  }
+  $("cd-events").replaceChildren(...rows);
+}
+
+async function writeConductor() {
+  const track = Number($("cd-track").value);
+  const row = $("cd-row").value.trim().toUpperCase();
+  const args = {
+    track,
+    song_row: row,
+    groove: $("cd-groove").value.trim().toUpperCase(),
+    events: [...$("cd-events").children].map(eventArgs),
+  };
+  if ($("cd-bars").value) args.bars = Number($("cd-bars").value);
+  // Rewrite the conductor omm8 wrote here; anywhere else, write a new one.
+  const last = window.lastConductor;
+  if (last && last.track === track && last.song_row === parseInt(row, 16)) args.replace = true;
+  $("cd-status").textContent = "writing…";
+  $("cd-status").className = "chip pink";
+  $("cd-write").disabled = true;
+  try {
+    const res = await fetch("call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-OMM8": "1" },
+      body: JSON.stringify({ tool: "m8_conductor", arguments: args }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const out = await res.json();
+    const status = out.error ? "error" : answerStatus(out.text);
+    $("cd-status").textContent = `${status} · ${out.seconds} s`;
+    $("cd-status").className = `chip ${out.error ? "bad" : STATUS[status] || "ok"}`;
+    $("cd-answer").textContent = out.text;
+    if (status === "ok") editorTouched = false;
+  } catch (err) {
+    $("cd-status").textContent = "error";
+    $("cd-status").className = "chip bad";
+    $("cd-answer").textContent = err.message;
+  } finally {
+    $("cd-write").disabled = false;
+  }
+}
+
+$("cd-add").addEventListener("click", () => {
+  $("cd-events").append(eventRow());
+  editorTouched = true;
+});
+$("cd-edit").addEventListener("input", () => {
+  editorTouched = true;
+});
+$("cd-write").addEventListener("click", writeConductor);
 
 // -- the tools card: omm8's MCP tools, run as an agent calls them -------------------
 //
