@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_state` says `claimed: false` as soon as the user uses the M8 after `m8_claim`: it said `true` until the next write.
+
 ## 0.3.1 - 2026-12-20
 
 - `m8_claim`: when the user hands the M8 over ("I'm not touching it"), the agent claims it, and writes stop waiting for the user to leave the M8 alone (up to 6.5 s, and 1 s after connecting) and stop putting the user's cursor back. The user's first press ends the claim, and the next answer says so. `m8_state` says `claimed`.

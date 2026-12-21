@@ -74,11 +74,17 @@ func (t *Turns) Claim(on bool) {
 	t.claimed, t.claimedAt = on, t.now()
 }
 
-// Claimed reports whether the agent has the M8 to itself (Claim).
+// Claimed reports whether the agent has the M8 to itself (Claim): not
+// once the player has used it since, even before the next action ends the
+// claim and says so (checkClaim).
 func (t *Turns) Claimed() bool {
 	t.claimMu.Lock()
 	defer t.claimMu.Unlock()
-	return t.claimed
+	if !t.claimed {
+		return false
+	}
+	at, _ := t.model.UserActive()
+	return !at.After(t.claimedAt)
 }
 
 // checkClaim is whether the M8 is still claimed: the player's first move

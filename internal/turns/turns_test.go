@@ -282,6 +282,9 @@ func TestClaim(t *testing.T) {
 	}
 	time.Sleep(r.conn.Profile().Hardware.Waits.OwnMoves) // moves until then are still omm8's
 	r.userMoves(wire.Up)                                 // the user is back
+	if tu.Claimed() {
+		t.Fatal("m8_state says claimed after the user's move, before any write")
+	}
 	res = tu.Do(context.Background(), Options{}, func(*editor.Editor) (any, error) { return nil, nil })
 	if res.Status != Busy || tu.Claimed() || !strings.Contains(res.Text(), "note: the claim on the M8 ended: the user used it") {
 		t.Fatalf("after the user's move: claimed %v, %s", tu.Claimed(), res.Text())
