@@ -46,7 +46,7 @@ func (s *Server) startHearing(ctx context.Context) {
 	h := &s.hear
 	ctx, cancel := context.WithCancel(ctx)
 	h.mu.Lock()
-	h.on, h.stop, h.status = true, cancel, "starting"
+	h.on, h.stop, h.status = true, cancel, "starting: nothing recorded yet"
 	h.mu.Unlock()
 	h.done.Go(func() { watchPositions(ctx, s.model, h.addPosition) })
 	h.done.Go(func() {
@@ -103,7 +103,8 @@ func (s *Server) hearOnce(ctx context.Context, h *hearing) error {
 	}
 	defer rec.Close()
 	h.mu.Lock()
-	h.source, h.rate, h.status = rec.Name(), dev.Rate, ""
+	// Windows from before a gap would pass for the last seconds.
+	h.source, h.rate, h.status, h.windows = rec.Name(), dev.Rate, "", nil
 	h.mu.Unlock()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -152,6 +153,9 @@ func (h *hearing) recent(d time.Duration) (ws []audio.Window, where positions, r
 	if !h.on {
 		return nil, positions{}, 0, errors.New("omm8 records the M8 in the background only with serve --audio")
 	}
+	if h.status != "" {
+		return nil, positions{}, 0, errors.New(h.status)
+	}
 	cut := time.Now().Add(-d)
 	for _, w := range h.windows {
 		// A window that overlaps the cut counts.
@@ -165,9 +169,6 @@ func (h *hearing) recent(d time.Duration) (ws []audio.Window, where positions, r
 		ws = append(ws, w.w)
 	}
 	if len(ws) == 0 {
-		if h.status != "" {
-			return nil, positions{}, 0, errors.New(h.status)
-		}
 		return nil, positions{}, 0, errors.New("nothing recorded yet")
 	}
 	where.seen = append([]position(nil), h.seen...)

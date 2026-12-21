@@ -109,3 +109,26 @@ func (e *Editor) Stop() (view.View, error) {
 	}
 	return v, errorf("pressed PLAY three times but the song is still playing")
 }
+
+// Start plays the song from songRow unless it plays already: it never
+// restarts the user's song. before runs just before PLAY is pressed (a
+// recording starts counting there). It answers whether it started the
+// song; after an error too, since PLAY may have been pressed.
+func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
+	v, err := e.GotoView("song")
+	if err != nil || e.plays(v) {
+		return false, v, err
+	}
+	if v, err = e.MoveCursor(&songRow, ""); err != nil || e.plays(v) {
+		return false, v, err
+	}
+	before()
+	v, err = e.pressUntil("play", playing, e.waits().PlayStart)
+	if err != nil {
+		return playing(v), v, err
+	}
+	if !playing(v) {
+		return false, v, errorf("pressed PLAY but nothing plays (empty song row?)")
+	}
+	return true, v, nil
+}

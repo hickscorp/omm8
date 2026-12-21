@@ -172,10 +172,11 @@ type Server struct {
 	openAudio func(profile.Audio, func([]float32)) (audioIn, error) // openAudioDevice; a variable for tests
 	closed    atomic.Bool                                           // Close has run: never open the M8 or MIDI again
 
-	ui       uiClient               // the web UI's MCP session (uiclient.go)
-	uiStatus atomic.Pointer[string] // m8_state's "ui": nil without --ui
-	bat      batches                // m8_batch's background batches (batch.go)
-	hear     hearing                // the background recording (hearing.go)
+	ui        uiClient               // the web UI's MCP session (uiclient.go)
+	uiStatus  atomic.Pointer[string] // m8_state's "ui": nil without --ui
+	bat       batches                // m8_batch's background batches (batch.go)
+	hear      hearing                // the background recording (hearing.go)
+	listening listeners              // the m8_listen calls recording (listen.go)
 }
 
 // New returns a server; it ends with ctx.

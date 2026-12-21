@@ -59,7 +59,8 @@ func (s *Server) addListenTools(ts toolset) {
 nothing, so it can run while the user plays.
 - start_playback=true starts the song at song_row (default 00) if it
   isn't playing (a press, taking turns with the user), and stops it
-  after listening. Otherwise it listens to whatever plays.
+  after listening (after the last m8_listen recording it). A song already
+  playing is never restarted. Otherwise it listens to whatever plays.
 - peak_dbfs and rms_dbfs: [left, right]. mix: the mixer's MIX volume as
   last seen; the USB level follows it, so judge levels against it.
 - clipping: runs of samples at full scale (the mix distorts), with when
@@ -187,20 +188,25 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 
 	playback := "not started: listened to what played"
 	started := false
+	s.listening.join()
 	if in.StartPlayback {
-		if ui := s.model.UI(); len(ui.Playing) > 0 || ui.PlayRow != nil {
-			playback = "already playing: not started again"
-		} else {
-			res := s.turns.Do(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
-				armed.Store(true)
-				_, err := ed.Play(row)
-				return nil, err
-			})
-			if res.Status != turns.OK {
-				return res.Text() // BUSY, STOPPED or FAILED: nothing recorded
+		// Decided in the turn, from the screen: a song the user started
+		// meanwhile is never restarted.
+		res := s.turns.Do(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+			var err error
+			started, _, err = ed.Start(row, func() { armed.Store(true) })
+			return nil, err
+		})
+		switch {
+		case res.Status != turns.OK:
+			if s.listening.leave(started) {
+				s.stopPlayback(ctx, in.Force)
 			}
-			started = true
-			playback = fmt.Sprintf("started at song row %02X, then stopped", row)
+			return res.Text() // BUSY, STOPPED or FAILED: nothing recorded
+		case started:
+			playback = fmt.Sprintf("started at song row %02X", row)
+		default:
+			playback = "already playing: not started again"
 		}
 	}
 	armed.Store(true)
@@ -215,17 +221,18 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	closeErr := rec.Close()
 	stopWatch()
 	watched.Wait()
-	if started {
-		// Stop what this call started, even when its request was cancelled.
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		res := s.turns.Do(stopCtx, force(in.Force), func(ed *editor.Editor) (any, error) {
-			_, err := ed.Stop()
-			return nil, err
-		})
-		cancel()
-		if res.Status != turns.OK {
-			playback = "started, but stopping failed: " + res.Text()
+	// The playback an m8_listen started stops when the last listening call
+	// ends, so that none stops what another is recording.
+	if s.listening.leave(started) {
+		if res := s.stopPlayback(ctx, in.Force); res.Status != turns.OK {
+			playback += ", but stopping it failed: " + res.Text()
+		} else if started {
+			playback += ", then stopped"
+		} else {
+			playback += "; stopped the playback another m8_listen started"
 		}
+	} else if started {
+		playback = fmt.Sprintf("started at song row %02X, left playing for another m8_listen, which stops it", row)
 	}
 	if err := ctx.Err(); err != nil {
 		return "FAILED: " + err.Error()
@@ -438,4 +445,42 @@ func watchPositions(ctx context.Context, m *model.Model, add func(position)) {
 		case <-tick.C:
 		}
 	}
+}
+
+// listeners count the m8_listen calls recording, and whether one of them
+// started the playback, which the last to end then stops.
+type listeners struct {
+	mu   sync.Mutex
+	n    int
+	stop bool
+}
+
+func (l *listeners) join() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.n++
+}
+
+// leave ends a call, which started playback or not, and answers whether it
+// must stop the playback now: it is the last, and a call started it.
+func (l *listeners) leave(started bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.n--
+	l.stop = l.stop || started
+	if l.n > 0 || !l.stop {
+		return false
+	}
+	l.stop = false
+	return true
+}
+
+// stopPlayback stops the song, even when the request was cancelled.
+func (s *Server) stopPlayback(ctx context.Context, force bool) turns.Result {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	return s.turns.Do(ctx, turns.Options{Force: force}, func(ed *editor.Editor) (any, error) {
+		_, err := ed.Stop()
+		return nil, err
+	})
 }

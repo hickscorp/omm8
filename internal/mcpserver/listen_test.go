@@ -233,9 +233,58 @@ func TestHearingStalls(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(call(t, cs, "m8_state", nil), `"audio": "not recording (the audio stopped): trying again every 5 s"`) {
+			if out := call(t, cs, "m8_listen", map[string]any{"recent": true}); !strings.HasPrefix(out, "FAILED: not recording") {
+				t.Errorf("recent after a stall: %s", out)
+			}
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Error("no stall reported")
+}
+
+// A song already playing is neither restarted nor stopped by
+// start_playback: it is the user's.
+func TestListenLeavesPlayingSong(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Song[0][0] = 0x01
+	call(t, cs, "m8_play", map[string]any{})
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1, "start_playback": true}))
+	if v["playback"] != "already playing: not started again" {
+		t.Errorf("playback = %v", v["playback"])
+	}
+	if !m8.Playing() {
+		t.Error("the user's song was stopped")
+	}
+}
+
+// Of two listens at once, the one that started playback leaves it to the
+// other, which stops it when it ends.
+func TestListensOverlap(t *testing.T) {
+	t.Parallel()
+	_, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Song[0][0] = 0x01
+	one, two := 1.0, 3.0
+	var first, second string
+	var wg sync.WaitGroup
+	wg.Go(func() { first = s.listen(s.ctx, listenIn{Seconds: &one, StartPlayback: true}) })
+	time.Sleep(200 * time.Millisecond)
+	wg.Go(func() { second = s.listen(s.ctx, listenIn{Seconds: &two, StartPlayback: true}) })
+	time.Sleep(2500 * time.Millisecond) // the first has ended, the second records
+	if !m8.Playing() {
+		t.Error("the first listen stopped the song the second records")
+	}
+	wg.Wait()
+	if m8.Playing() {
+		t.Error("still playing after both")
+	}
+	if !strings.Contains(first, `left playing for another m8_listen`) {
+		t.Errorf("first: %.300s", first)
+	}
+	if !strings.Contains(second, `already playing: not started again; stopped the playback another m8_listen started`) {
+		t.Errorf("second: %.300s", second)
+	}
 }
