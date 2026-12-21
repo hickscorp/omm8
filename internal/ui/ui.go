@@ -134,8 +134,9 @@ type Frame struct {
 	Size    [2]int   `json:"size"`
 	BG      string   `json:"bg"`
 	Cell    [2]int   `json:"cell"`
-	Rects   [][]any  `json:"rects"` // x, y, w, h, colour
-	Chars   [][]any  `json:"chars"` // x, y, char, fg, bg ("" for none)
+	Glyph   []int    `json:"glyph,omitempty"` // x, y, w, h of a character from its position
+	Rects   [][]any  `json:"rects"`           // x, y, w, h, colour
+	Chars   [][]any  `json:"chars"`           // x, y, char, fg, bg ("" for none)
 	Wave    *Wave    `json:"wave,omitempty"`
 	Profile string   `json:"profile"`
 	Notes   []string `json:"notes,omitempty"`
@@ -151,6 +152,9 @@ type Wave struct {
 func frame(c *device.Conn) Frame {
 	p := c.Profile()
 	f := Frame{Profile: p.String(), Notes: p.Notes, Rects: [][]any{}, Chars: [][]any{}}
+	if g := p.Font.Glyph; !g.Empty() {
+		f.Glyph = []int{g.Min.X, g.Min.Y, g.Dx(), g.Dy()}
+	}
 	c.WithScreen(func(s *raster.Screen) {
 		f.Version = s.Version
 		size := s.Size()

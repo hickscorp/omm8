@@ -193,10 +193,8 @@ func (s *Screen) drawRect(r wire.DrawRect) {
 				return r.X <= k.x+cx && k.x+cx < x1 && r.Y <= k.y+cy && k.y+cy < y1
 			})
 		}
-		// ... and rectangles fully inside.
-		s.rects.DeleteFunc(func(k rectKey, _ wire.Color) bool {
-			return k.x >= r.X && k.y >= r.Y && k.x+k.w <= x1 && k.y+k.h <= y1
-		})
+		// ... and the part of every rectangle it covers.
+		s.erase(rectKey{r.X, r.Y, r.W, r.H})
 	} else {
 		if s.rects.Len() >= maxRects {
 			if k, ok := s.rects.First(); ok {
@@ -206,6 +204,61 @@ func (s *Screen) drawRect(r wire.DrawRect) {
 		s.rects.Set(rectKey{r.X, r.Y, r.W, r.H}, r.Color)
 	}
 	s.Version++
+}
+
+// erase takes a background-coloured rectangle off the rectangles kept: one
+// fully inside goes, one it overlaps keeps only what is left outside it, in
+// its place. The M8 wipes a view one pixel row at a time, so without the
+// cut a separator line or a curve crossing those rows stayed behind on the
+// next view, where the browser drew it.
+func (s *Screen) erase(e rectKey) {
+	ex1, ey1 := e.x+e.w, e.y+e.h
+	cut := false
+	s.rects.All(func(k rectKey, _ wire.Color) bool {
+		cut = k.x < ex1 && e.x < k.x+k.w && k.y < ey1 && e.y < k.y+k.h
+		return !cut
+	})
+	if !cut {
+		return
+	}
+	kept := newOmap[rectKey, wire.Color]()
+	s.rects.All(func(k rectKey, c wire.Color) bool {
+		for _, p := range k.minus(e) {
+			kept.Set(p, c)
+		}
+		return true
+	})
+	for kept.Len() > maxRects {
+		k, _ := kept.First()
+		kept.Delete(k)
+	}
+	s.rects = kept
+}
+
+// minus is what is left of k outside e: k itself when they don't overlap,
+// else up to four rectangles (above, below, left and right of e).
+func (k rectKey) minus(e rectKey) []rectKey {
+	kx1, ky1 := k.x+k.w, k.y+k.h
+	ex1, ey1 := e.x+e.w, e.y+e.h
+	if k.x >= ex1 || e.x >= kx1 || k.y >= ey1 || e.y >= ky1 {
+		return []rectKey{k}
+	}
+	// The overlap.
+	x0, y0, x1, y1 := max(k.x, e.x), max(k.y, e.y), min(kx1, ex1), min(ky1, ey1)
+	var out []rectKey
+	if y0 > k.y {
+		out = append(out, rectKey{k.x, k.y, k.w, y0 - k.y})
+	}
+	if x0 > k.x {
+		out = append(out, rectKey{k.x, y0, x0 - k.x, y1 - y0})
+	}
+	if kx1 > x1 {
+		out = append(out, rectKey{x1, y0, kx1 - x1, y1 - y0})
+	}
+	if ky1 > y1 {
+		out = append(out, rectKey{k.x, y1, k.w, ky1 - y1})
+	}
+	return out
 }
 
 // Metrics returns the character grid: the profile's font, or inferred from

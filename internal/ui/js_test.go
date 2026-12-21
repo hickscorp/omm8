@@ -53,3 +53,17 @@ console.log(JSON.stringify(savedArgs("m8_press")), JSON.stringify(keptArgs({chor
 		t.Errorf("saved %s, want %s", got, want)
 	}
 }
+
+// The conductor editor's fields are as wide as their placeholders, which
+// are also their tooltips: "bar or m:ss" was cut to "bar or r".
+func TestEditorFieldsFitTheirPlaceholders(t *testing.T) {
+	got := runJS(t, `
+const document = {createElement: () => ({})};
+`+jsFunctions(t, "input")+`
+const a = input("when", "", "bar or m:ss", 6), b = input("v", "", "81", 3);
+console.log(a.size, a.title, b.size);
+`)
+	if want := "11 bar or m:ss 3"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
