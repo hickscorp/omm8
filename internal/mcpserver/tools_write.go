@@ -320,7 +320,11 @@ the other chains in the row), not an empty cell.`,
 						n := must(hexArg(c.Chain, "chain"))
 						chain = &n
 					}
-					cells[editor.SongCell{Row: must(hexArg(c.Row, "row")), Track: must(trackArg(c.Track))}] = chain
+					cell := editor.SongCell{Row: must(hexArg(c.Row, "row")), Track: must(trackArg(c.Track))}
+					if _, twice := cells[cell]; twice {
+						panic(badArg{fmt.Errorf("song row %02X track %d is given twice", cell.Row, cell.Track)})
+					}
+					cells[cell] = chain
 				}
 				_, err := ed.SetSong(cells)
 				return nil, err

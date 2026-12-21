@@ -1,6 +1,9 @@
 package mcpserver
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // tracksArg takes a track or a range of them, and refuses anything else
 // rather than reading what it can of it.
@@ -14,5 +17,18 @@ func TestTracksArg(t *testing.T) {
 		if first, last, err := tracksArg(in); err == nil {
 			t.Errorf("%q read as %d-%d", in, first, last)
 		}
+	}
+}
+
+// A song cell given twice is refused, before any press, like a row given
+// twice to the other writes.
+func TestSetSongCellTwice(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	out := call(t, cs, "m8_set_song", map[string]any{"cells": []map[string]any{
+		{"row": "02", "track": 3, "chain": "01"}, {"row": "2", "track": 3, "chain": "05"},
+	}})
+	if !strings.HasPrefix(out, "FAILED: song row 02 track 3 is given twice") {
+		t.Fatalf("%s", out)
 	}
 }
