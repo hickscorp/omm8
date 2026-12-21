@@ -20,12 +20,26 @@ func settingsFiles() (user, project string) {
 	return settings.UserPath(), project
 }
 
+// envFlags are, by command, the flags an environment variable gives when
+// the command line doesn't: it wins over the settings files, so a client's
+// config that sets OMM8_TOOLS gets its tools in any directory.
+var envFlags = map[string]map[string]string{"serve": {"tools": "OMM8_TOOLS"}}
+
 // parseWithSettings parses command's flags from args, then gives those the
-// command line left out their values from the settings files, which it
-// returns.
+// command line left out their values from the environment (envFlags), then
+// from the settings files, which it returns.
 func parseWithSettings(fs *flag.FlagSet, command string, args []string) ([]settings.File, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
+	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for name, env := range envFlags[command] {
+		if v := os.Getenv(env); v != "" && !given[name] {
+			if err := fs.Set(name, v); err != nil {
+				return nil, fmt.Errorf("%s: %w", env, err)
+			}
+		}
 	}
 	files, err := settings.Load(settingsFiles())
 	if err != nil {

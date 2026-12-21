@@ -33,7 +33,8 @@ commands:
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
                 a pseudo-terminal that behaves like the M8, linked from LINK
                 --tools gives the agent only some tools: those of roles
-                (perform,conduct) or by name; default $OMM8_TOOLS
+                (perform,conduct) or by name; default $OMM8_TOOLS, then the
+                settings files
   bridge [--listen ADDR] [--pty LINK] [--port P] [--record F] [--unverified]
                 the player's way in without an agent: the web UI (default
                 http://127.0.0.1:8008) and, with --pty, m8c
