@@ -106,7 +106,7 @@ type cycle struct {
 }
 
 // play follows column col (0 transpose and volume, 1-3 an FX column) from
-// row 0: THO on any row moves every column, HOP only its own (the
+// row 0: a THO moves the columns on its row, HOP only its own (the
 // transpose and volume follow FX1's); HOP XY jumps to row Y X times (X 0:
 // always), and a HOP to its own row pauses there. A HOP's count starts
 // again once it lets the column go on. A row with a HOP or a THO takes no
@@ -156,7 +156,10 @@ func play(rows []map[string]string, col int) cycle {
 	}
 }
 
-// tho is the row a THO on this row sends every column to.
+// tho is the row a THO on this row sends the columns on it to. The M8
+// moved the columns on the row when the THO played, not one out of step
+// (seen on 6.6.5); play follows each column alone, so it moves a column
+// when that column reaches the row, which the M8 has not shown.
 func tho(row map[string]string) (int, bool) {
 	for col := 1; col <= 3; col++ {
 		if strings.TrimSpace(row[fmt.Sprintf("fx%d", col)]) == "THO" {
