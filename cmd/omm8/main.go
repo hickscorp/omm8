@@ -6,7 +6,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -27,14 +30,19 @@ commands:
   press [--each] [--force] [--unverified] [--record F] [--port P] CHORDS...
                 press chords ('shift+right down*4 edit+up~'), with the safety
                 guard, then print the screen (after each chord with --each)
-  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--manual F] [--tools T] [--unverified]
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--audio] [--clock]
+        [--manual F] [--tools T] [--unverified]
                 the MCP server on stdin and stdout (tools: md/mcp-tools.md);
                 it connects to the M8 on the first tool call. --ui also
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
-                a pseudo-terminal that behaves like the M8, linked from LINK
+                a pseudo-terminal that behaves like the M8, linked from LINK;
+                --audio records the M8's audio and --clock reads its MIDI
+                clock in the background, for m8_state and the web UI.
                 --tools gives the agent only some tools: those of roles
-                (perform,conduct) or by name; default $OMM8_TOOLS
-  bridge [--listen ADDR] [--pty LINK] [--port P] [--record F] [--unverified]
+                (perform,conduct) or by name; default $OMM8_TOOLS, then the
+                settings files
+  bridge [--listen ADDR] [--pty LINK] [--audio] [--clock] [--manual F]
+         [--port P] [--record F] [--unverified]
                 the player's way in without an agent: the web UI (default
                 http://127.0.0.1:8008) and, with --pty, m8c
   call TOOL JSON [TOOL JSON]... | call - | call --fifo F
@@ -48,7 +56,7 @@ commands:
                 look in the M8 manual, as m8_manual does: the sections with
                 WORDS, page N whole, or the contents. The first use
                 downloads it to the user's cache; --manual F reads a copy
-  skills [show NAME | install [--force] DIR [NAME...]]
+  skills [show NAME [FILE] | install [--force] DIR [NAME...]]
                 the agent skills omm8 comes with (m8-compose, m8-autopilot,
                 m8-perform, m8-conductor):
                 list them, print one, or write them into an agent's skill
@@ -73,11 +81,9 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	// Ctrl+C cancels: presses stop between two chords and the buttons are
-	// released on the way out.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop, out := startContext()
 	defer stop()
-	args, out := os.Args[2:], os.Stdout
+	args := os.Args[2:]
 	var err error
 	switch os.Args[1] {
 	case "detect":
@@ -112,7 +118,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "omm8: unknown command %q\n%s", os.Args[1], usage)
 		os.Exit(2)
 	}
-	if err != nil {
+	// -h: the flag package printed the command's flags, as asked.
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "omm8:", err)
 		stop()
 		os.Exit(1)
@@ -122,3 +129,31 @@ func main() {
 // unverifiedHelp is the help of the --unverified flag of press, serve and
 // bridge.
 const unverifiedHelp = "allow EDIT on an M8 omm8 has not measured (another model, firmware or font)"
+
+// startContext is the commands' context and stdout. The context ends on
+// Ctrl+C, SIGTERM and SIGHUP, and when a write to stdout fails (its reader
+// gone, as with omm8 press --each ... | head -1): presses then stop between
+// two chords and the buttons are released on the way out. Without the
+// SIGPIPE handler, that write would end omm8 at once, its buttons still
+// held; with it, a SIGPIPE from elsewhere (a web page closed mid-stream)
+// only fails its write, as before.
+func startContext() (context.Context, context.CancelFunc, io.Writer) {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel := context.WithCancel(ctx)
+	return ctx, func() { cancel(); stop() }, cancelOnError{os.Stdout, cancel}
+}
+
+// cancelOnError is a writer that cancels when a write fails.
+type cancelOnError struct {
+	w      io.Writer
+	cancel context.CancelFunc
+}
+
+func (c cancelOnError) Write(b []byte) (int, error) {
+	n, err := c.w.Write(b)
+	if err != nil {
+		c.cancel()
+	}
+	return n, err
+}

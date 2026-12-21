@@ -39,7 +39,10 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	only, err := toolSet(fs, *tools)
+	if err := noArgs(fs, "serve"); err != nil {
+		return err
+	}
+	only, err := toolSet(*tools)
 	if err != nil {
 		return err
 	}
@@ -47,17 +50,12 @@ func serve(ctx context.Context, args []string) error {
 }
 
 // toolsHelp is the help of serve's --tools.
-const toolsHelp = "give the agent only the tools of these roles (perform, conduct) or these tools (m8_state,...), comma-separated; default: $OMM8_TOOLS, else every tool"
+const toolsHelp = "give the agent only the tools of these roles (perform, conduct) or these tools (m8_state,...), comma-separated; default: $OMM8_TOOLS, else a settings file's, else every tool"
 
-// toolSet resolves serve's --tools, or $OMM8_TOOLS when the command line
-// doesn't give it: roles become the tools their skills use, and nil means
-// every tool.
-func toolSet(fs *flag.FlagSet, value string) ([]string, error) {
-	given := false
-	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "tools" })
-	if env := os.Getenv("OMM8_TOOLS"); !given && env != "" {
-		value = env
-	}
+// toolSet resolves serve's --tools (which parseWithSettings took from the
+// command line, else $OMM8_TOOLS, else the settings files): roles become
+// the tools their skills use, and nil means every tool.
+func toolSet(value string) ([]string, error) {
 	var only, roles []string
 	for _, n := range splitList([]string{value}) {
 		if strings.HasPrefix(n, "m8_") {
@@ -87,11 +85,15 @@ func bridge(ctx context.Context, args []string) error {
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	audio := fs.Bool("audio", false, audioHelp)
 	clock := fs.Bool("clock", false, clockHelp)
+	manualPath := fs.String("manual", "", manualHelp)
 	files, err := parseWithSettings(fs, "bridge", args)
 	if err != nil {
 		return err
 	}
-	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Logf: logf, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files)})
+	if err := noArgs(fs, "bridge"); err != nil {
+		return err
+	}
+	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Logf: logf, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}})
 	defer s.Close()
 	s.StartBackground(ctx)
 	if _, err := s.Connect(ctx); err != nil {

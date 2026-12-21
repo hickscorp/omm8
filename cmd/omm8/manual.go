@@ -10,7 +10,7 @@ import (
 	"omm8/internal/manual"
 )
 
-// manualHelp is the help of the --manual flag of serve and manual.
+// manualHelp is the help of the --manual flag of serve, bridge and manual.
 const manualHelp = "a copy of the M8 manual, PDF or text (default: download it on first use)"
 
 // readManual looks something up in the M8 manual, as m8_manual does: the

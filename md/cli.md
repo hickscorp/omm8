@@ -7,11 +7,11 @@ omm8 detect                        # find the M8
 omm8 screen                        # print the screen as text
 omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
 omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with statistics
-omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--tools T] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock; a role's tools
-omm8 bridge [--listen ADDR] [--pty LINK] [--audio] [--clock]   # the same without an agent (UI on 127.0.0.1:8008)
+omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--clock] [--tools T] [--manual F] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio and clock; a role's tools
+omm8 bridge [--listen ADDR] [--pty LINK] [--audio] [--clock] [--manual F]   # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
-omm8 manual [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
-omm8 skills [show NAME | install DIR]   # the agent skills omm8 comes with (below)
+omm8 manual [--manual F] [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
+omm8 skills [show NAME [FILE] | install DIR]   # the agent skills omm8 comes with (below)
 omm8 prompt ROLE...                # a system prompt for roles, from the skills (below)
 omm8 config                        # the settings files and what they set (below)
 omm8 version                       # the version, such as "omm8 0.3.0"
@@ -23,14 +23,14 @@ omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large
 
 `serve --clock` (and `bridge --clock`) reads the M8's MIDI out in the background: its clock, start, stop and song position. `m8_state` then has `clock` (the tempo in BPM, `beat_ms`, `bar_ms`, whether the song plays and where, as bar.beat.step from where playback started), and the web UI's **Live** card shows them with a light on each beat. The M8 sends them only with PROJECT > MIDI SETTINGS > SYNC OUT on `CLOCK` or more (`CLK+TRANSP+SPP` gives the position too): a setting saved in the song, which you turn on; until then `clock` says how. While omm8 reads it, no other program can read the M8's MIDI: leave `--clock` off when a DAW syncs to the M8. `bridge` takes `--audio` too.
 
-`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual` and `serve`, or `"manual"` in a settings file): a PDF, or its text with a form feed between pages.
+`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual`, `serve` and `bridge`, or `"manual"` in your settings file): a PDF, or its text with a form feed between pages.
 
 Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
 
 - `--port /dev/ttyACM0` picks the serial port; it is found by USB ID otherwise.
 - `--record F` records the session (not on `screen`), for bug reports.
 
-`press` also takes `--each` (the screen after every chord) and `--force` (EDIT on dangerous items and prompts, as `allow_dangerous` does for agents). Options go before the chords or the file: `omm8 replay --steps F`. `bridge --listen ''` serves no web UI, only `--pty`.
+`press` also takes `--each` (the screen after every chord) and `--force` (EDIT on dangerous items and prompts, as `allow_dangerous` does for agents). Options go before the chords or the file: `omm8 replay --steps F`. One that is true or false takes its value after `=` (`--audio=false`): `--audio false` would turn it on, so the commands that take no arguments (`screen`, `serve`, `bridge`, `detect`, `config`) refuse what is left after their options. `omm8 COMMAND -h` lists a command's options. `bridge --listen ''` serves no web UI, only `--pty`.
 
 ## Settings file
 
@@ -57,10 +57,12 @@ An option given on the command line wins over both. A key at the top sets an opt
 | `audio`  | `--audio`  | `serve`, `bridge` (`true` or `false`) |
 | `clock`  | `--clock`  | `serve`, `bridge` (`true` or `false`) |
 | `listen` | `--listen` | `bridge`                              |
-| `manual` | `--manual` | `serve`, `manual`                     |
+| `manual` | `--manual` | `serve`, `bridge`, `manual`           |
 | `tools`  | `--tools`  | `serve`                               |
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.
+
+A project's file belongs to whatever folder the agent starts in, so it may not choose the manual (`manual`, given to the agent as the M8's own), nor open the web UI beyond this machine (`ui` or `listen` on an address other than `127.0.0.1`, `[::1]` or `localhost`): those stop the command, and go in your file or on the command line. omm8 says on stderr each option a project's file sets.
 
 ### Table recipes
 
@@ -133,7 +135,7 @@ OMM8_TOOLS=perform,conduct omp ... # the same, for a server the agent starts fro
 
 `prompt` prints a short preamble (act rather than deliberate; while the song plays, queue the next bars of moves ahead), then each role's skill, then the files they read, inlined once. For an agent that takes a system prompt at startup (`omp --system-prompt "$(omm8 prompt perform conduct)"`), it replaces the skills; it is made from the same text, so it follows each omm8 release.
 
-`--tools` gives the agent only the tools its roles use: those their skills name, and `m8_state`, `m8_read`, `m8_play`, `m8_stop`, `m8_batch`, `m8_docs` and `m8_claim`. Fewer tools are fewer tokens on every turn a model doesn't cache: `perform` is about a third of every tool's description, `perform,conduct` about half. `compose` and `autopilot` write the song and keep every tool. Tool names work too (`--tools perform,m8_listen`). Without `--tools`, `serve` reads `OMM8_TOOLS`, and a settings file can set `tools`. `m8_batch` runs only the tools the agent has, and the web UI keeps all of them. `prompt` drops the rows of its tool table that name a tool a lean server doesn't have.
+`--tools` gives the agent only the tools its roles use: those their skills name, and `m8_state`, `m8_read`, `m8_play`, `m8_stop`, `m8_batch`, `m8_docs` and `m8_claim`. Fewer tools are fewer tokens on every turn a model doesn't cache: `perform` is about a third of every tool's description, `perform,conduct` about half. `compose` and `autopilot` write the song and keep every tool. Tool names work too (`--tools perform,m8_listen`). Without `--tools`, `serve` reads `OMM8_TOOLS`, and without either, a settings file's `tools`: the command line wins, then the environment, then the files. `m8_batch` runs only the tools the agent has, and the web UI keeps all of them. `prompt` drops the rows of its tool table that name a tool a lean server doesn't have.
 
 ## The web UI
 
@@ -151,13 +153,13 @@ The conductor card shows the last timeline `m8_conductor` wrote: a strip of its 
 
 The buttons under the screen work with a mouse or a touch screen. Presses made in the UI are the player's: omm8 sees them as they happen, rather than guessing from the screen, and takes turns with them like presses on the device. They skip the safety guard, as the device's own buttons do.
 
-The **Tools** card under the screen runs omm8's MCP tools ([mcp-tools.md](mcp-tools.md)) the way an agent calls them: through an MCP client connected to the same server, so a call takes turns with the player, returns receipts and meets the safety guard like an agent's. Pick a tool, fill in the form built from its input schema (arrays such as a phrase's `steps` are JSON), and Run, or Ctrl+Enter. "Arguments as JSON" shows and edits the whole call. Each tool's last arguments are kept in the browser, and `#tool=m8_read` in the address opens a tool. Keys typed in the form stay in it: they don't press the M8's buttons.
+The **Tools** card under the screen runs omm8's MCP tools ([mcp-tools.md](mcp-tools.md)) the way an agent calls them: through an MCP client connected to the same server, so a call takes turns with the player, returns receipts and meets the safety guard like an agent's. Pick a tool, fill in the form built from its input schema (arrays such as a phrase's `steps` are JSON), and Run, or Ctrl+Enter. "Arguments as JSON" shows and edits the whole call. Each tool's last arguments are kept in the browser, but for `allow_dangerous` and `force`, which hold for one run, and `#tool=m8_read` in the address opens a tool. Keys typed in the form stay in it: they don't press the M8's buttons.
 
 On a loopback address (the default), the UI answers only requests that name a loopback host, and button presses need the UI's own header, so other web pages can't press buttons. Listening on another address (`--listen 0.0.0.0:8008`, to play from a phone) lets anyone on that network press the M8's buttons. `/#shot` loads the screen and the tools before the page finishes loading, for headless screenshots (`firefox --headless --screenshot`).
 
 ## m8c
 
-Only one program can hold the M8's serial port. With `--pty LINK` (for example `--pty ~/m8c-tty`), omm8 keeps the port and creates a pseudo-terminal that behaves like the M8, linked from `LINK`. m8c opened on that device gets the M8's display stream, and its buttons and keyjazz reach the M8 through omm8, as the player's presses. omm8 answers m8c's handshake itself, so m8c quitting doesn't end omm8's session.
+Only one program can hold the M8's serial port. With `--pty LINK` (for example `--pty ~/m8c-tty`), omm8 keeps the port and creates a pseudo-terminal that behaves like the M8, linked from `LINK` once it has the M8, so a second omm8 leaves the first's link alone. m8c opened on that device gets the M8's display stream, and its buttons and keyjazz reach the M8 through omm8, as the player's presses. omm8 answers m8c's handshake itself, so m8c quitting doesn't end omm8's session.
 
 m8c has to be told to open that device rather than search for the M8 by its USB ID. This was checked with a stand-in for m8c on the Model:02, not yet with m8c itself.
 
@@ -189,8 +191,9 @@ To report a bug, `omm8 press --each --record F` presses chords, prints the scree
 ```sh
 omm8 call m8_state '{}' m8_read '{"what": "song"}'   # the calls given
 omm8 call - < calls.txt                               # one "TOOL JSON" line at a time from stdin
-omm8 call --fifo mcp.fifo > out.txt &                  # from a FIFO, until a "quit" line
-echo 'm8_screen {}' > mcp.fifo                          # one call through it; the answer goes to out.txt
+mkfifo mcp.fifo                                       # the FIFO first: a redirect to a missing path makes a file
+omm8 call --fifo mcp.fifo > out.txt &                 # from the FIFO, until a "quit" line
+echo 'm8_screen {}' > mcp.fifo                        # one call through it; the answer goes to out.txt
 ```
 
-The FIFO form keeps the session open between calls from other shells, so a prompt the M8 shows stays answerable.
+The FIFO form keeps the session open between calls from other shells, so a prompt the M8 shows stays answerable. omm8 makes the FIFO when it is missing, but a writer that comes first makes a regular file there, which `--fifo` refuses.

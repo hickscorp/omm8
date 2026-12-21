@@ -41,12 +41,44 @@ func TestSettingsFiles(t *testing.T) {
 	for _, want := range []string{
 		"user:    " + filepath.Join(home, "omm8", "config.json") + " (read)",
 		"omm8 bridge --listen 127.0.0.1:9001\t(user)",
-		"omm8 serve --audio true\t(project)",
+		"omm8 serve --audio=true\t(project)",
 		"omm8 serve --port /dev/user\t(user)",
 		"omm8 screen --port /dev/user\t(user)",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+}
+
+// serve's tools: the command line, then OMM8_TOOLS, then the files.
+func TestToolsFromTheEnvironmentBeatTheFiles(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	project := t.TempDir()
+	t.Chdir(project)
+	if err := os.MkdirAll(filepath.Join(project, ".omm8"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".omm8", "config.json"), []byte(`{"serve": {"tools": "perform"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		env  string
+		args []string
+		want string
+	}{
+		{"", nil, "perform"},
+		{"conduct", nil, "conduct"},
+		{"conduct", []string{"--tools", "m8_state"}, "m8_state"},
+	} {
+		t.Setenv("OMM8_TOOLS", c.env)
+		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+		tools := fs.String("tools", "", "")
+		if _, err := parseWithSettings(fs, "serve", c.args); err != nil {
+			t.Fatal(err)
+		}
+		if *tools != c.want {
+			t.Errorf("OMM8_TOOLS=%q %v: tools %q, want %q", c.env, c.args, *tools, c.want)
 		}
 	}
 }

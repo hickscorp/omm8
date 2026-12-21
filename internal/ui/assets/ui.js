@@ -661,12 +661,23 @@ $("raw").addEventListener("toggle", () => {
   }
 });
 
+// savedArgs are the arguments of the tool's last run, as keptArgs left them.
 function savedArgs(name) {
   try {
-    return JSON.parse(localStorage.getItem(`omm8.args.${name}`)) || {};
+    return keptArgs(JSON.parse(localStorage.getItem(`omm8.args.${name}`)) || {});
   } catch {
     return {};
   }
+}
+
+// keptArgs is what is saved of a run's arguments: all but those that lift
+// the safety guard or the player's turn, which hold for one action only, so
+// a later run never starts with them ticked.
+function keptArgs(args) {
+  const kept = { ...args };
+  delete kept.allow_dangerous;
+  delete kept.force;
+  return kept;
 }
 
 // answerStatus is the status an answer starts with, for its chip. Reads
@@ -692,7 +703,7 @@ async function run() {
   } else {
     args = formArgs();
   }
-  localStorage.setItem(`omm8.args.${name}`, JSON.stringify(args));
+  localStorage.setItem(`omm8.args.${name}`, JSON.stringify(keptArgs(args)));
 
   setStatus("pink", "running…");
   $("run").disabled = true;
@@ -730,7 +741,6 @@ document.querySelector(".tools").addEventListener("keydown", (e) => {
   }
 });
 
-// #shot: load the screen and state before the page's load event, for
 // -- the live strip: tempo and position from the M8's MIDI clock, levels ----------------
 
 // METER_FLOOR is the meters' bottom, in dBFS; HOLD_FALL how fast a peak
@@ -781,11 +791,14 @@ function showLive(l) {
   });
 }
 
+// connectLive follows the live strip; without the clock and the audio, the
+// server answers 204, which ends the EventSource for good.
 function connectLive() {
   const es = new EventSource("live");
   es.addEventListener("live", (e) => showLive(JSON.parse(e.data)));
 }
 
+// #shot: load the screen and state before the page's load event, for
 // headless screenshots (firefox --screenshot), which don't wait.
 function shot() {
   for (const [url, use] of [["frame", draw], ["state", show], ["tools", setTools]]) {

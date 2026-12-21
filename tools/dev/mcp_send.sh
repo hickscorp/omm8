@@ -6,6 +6,9 @@
 # captures/mcp.fifo.
 out=$1 call=$2 limit=${3:-180}
 fifo=${OMM8_FIFO:-captures/mcp.fifo}
+# Writing to a missing FIFO would make a regular file there, which omm8
+# call --fifo refuses: send nothing until omm8 has made it.
+[ -p "$fifo" ] || { echo "$fifo is not a FIFO: start omm8 call --fifo $fifo first" >&2; exit 1; }
 n=$(grep -c "^=== end" "$out" 2>/dev/null); n=${n:-0}
 printf '%s\n' "$call" > "$fifo"
 i=0

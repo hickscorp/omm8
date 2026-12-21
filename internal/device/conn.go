@@ -437,6 +437,13 @@ func (c *Conn) Close() error {
 			err = cerr
 		}
 	}
+	// A recording that stopped (a full disk) says so here: its writes
+	// are best effort, so nothing said it before.
+	if c.rec != nil && err == nil {
+		if rerr := c.rec.Err(); rerr != nil {
+			err = fmt.Errorf("the recording stopped early: %w", rerr)
+		}
+	}
 	return err
 }
 
