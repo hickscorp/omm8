@@ -453,9 +453,23 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		return v, err
 	}
 	before := cursorValue(v)
+	// Presses cut short (the call cancelled) may have stepped the cell part
+	// of the way: read it once the M8 has drawn it, the cancel ignored, so
+	// the receipt tells what changed.
+	cut := func(err error) (view.View, error) {
+		_, _ = e.conn.WaitContentQuiet(context.WithoutCancel(e.ctx), e.waits().EditCell.Quiet, e.waits().EditCell.Limit)
+		w := e.View()
+		if after := cursorValue(w); w.Position() == v.Position() && after != before {
+			if e.model != nil {
+				e.model.Wrote(key, after)
+			}
+			e.receiptFor(key, before).After = after
+		}
+		return w, err
+	}
 	w, err := e.Press(chords)
 	if err != nil {
-		return w, err
+		return cut(err)
 	}
 	// A press that took the cursor away may have opened a prompt: omm8
 	// confirms the loss of an instrument it set up itself, and cancels
@@ -490,7 +504,7 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		}
 		retried++
 		if w, err = e.Press(chords); err != nil {
-			return w, err
+			return cut(err)
 		}
 		if w.Position() != cell {
 			return w, leftCell(key, doing, w)

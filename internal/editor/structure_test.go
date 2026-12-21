@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -197,5 +199,33 @@ func TestMissedTapRemovalInterrupted(t *testing.T) {
 	r.m8.Do(func(m *vm8.M8) { col = [5]int{m.Song[3][0], m.Song[4][0], m.Chains[5][0].Phrase} })
 	if stage != 2 || col[0] != 5 || col[1] != vm8.Empty || col[2] != 5 {
 		t.Fatalf("stage %d; rows 03-04 of track 1 hold %X, chain 05 row 0 %X", stage, col[:2], col[2])
+	}
+}
+
+// A value write cancelled halfway leaves the cell part of the way: the
+// receipt says where.
+func TestCancelledWriteReceipt(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x10
+		m.AfterPress = func(m *vm8.M8) {
+			if m.Song[0][0] == 0x30 {
+				cancel()
+			}
+		}
+	})
+	ed := New(ctx, r.conn, r.model, r.obs)
+	ed.Observe()
+	_, err := ed.SetSong(map[SongCell]*int{{0, 1}: ptr(0x55)})
+	if !errors.Is(err, context.Canceled) {
+		r.fail(t, ed, fmt.Errorf("want a cancel, got %v", err))
+	}
+	var now int
+	r.m8.Do(func(m *vm8.M8) { now = m.Song[0][0] })
+	rs := ed.Receipts()
+	if now == 0x10 || len(rs) != 1 || rs[0].Before != "10" || rs[0].After != fmt.Sprintf("%02X", now) {
+		t.Fatalf("cell %02X, receipts %+v", now, rs)
 	}
 }
