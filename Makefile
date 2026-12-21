@@ -67,11 +67,13 @@ test:
 race:
 	OMM8_DEVICE= CGO_ENABLED=1 $(GO) test -race $(PKGS)
 
-# The shell scripts: the repository's *.sh and the dev container's hooks.
+# go vet, gofmt, staticcheck (a tool of go.mod, run by go tool, not linked into omm8), and
+# shellcheck on the shell scripts: the repository's *.sh and the dev container's hooks.
 SCRIPTS = $(shell git ls-files '*.sh') .devcontainer/post-create .devcontainer/post-start
 lint:
 	$(GO) vet $(PKGS)
 	@test -z "$$(gofmt -l $(GODIRS))" || { echo "Not gofmt-ed:" >&2; gofmt -l $(GODIRS) >&2; exit 1; }
+	$(GO) tool staticcheck $(PKGS)
 	shellcheck $(SCRIPTS)
 
 # The Markdown: Prettier formats it, cSpell checks its spelling (words in cspell.json). Both are
