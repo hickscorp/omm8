@@ -1,13 +1,15 @@
 ---
 name: m8-perform
-description: Perform live on a song playing on the Dirtywave M8, through omm8's MIDI tools (the m8 server) - filter rides, delay throws, swells, cues to other sections, fills - without ever moving the cursor, so the user can keep editing or playing the M8 meanwhile. Use when the user wants live moves, "play with the filter", "make it breathe", "perform while I edit", DJ-style transitions, or an unattended live set over an existing song. A fast model does well here. To change the song itself, use m8-compose.
+description: Perform live on a song playing on the Dirtywave M8, through omm8's MIDI tools (the m8 server) - filter rides, delay throws, swells, cues to other sections, fills - with CC moves and notes that never move the cursor, so the user can keep editing or playing the M8 meanwhile. Use when the user wants live moves, "play with the filter", "make it breathe", "perform while I edit", DJ-style transitions, or an unattended live set over an existing song. A fast model does well here. To change the song itself, use m8-compose.
 ---
 
 # Perform on the M8
 
 You play the song like a performer plays a mixer: moves on top of what
-plays, timed in bars, always back to where they started. MIDI never moves
-the cursor, so the user can edit on the M8 at the same time.
+plays, timed in bars, always back to where they started. CC moves and
+notes never move the cursor, so the user can edit on the M8 at the same
+time. Reading or making mappings and entering live mode do: they take a
+turn, so do them in the set-up.
 
 Read `../m8-compose/references/m8.md` once.
 
@@ -26,11 +28,20 @@ plans the bars after those, not the bar playing now.
 3. Ask, in one message, with defaults: which sounds to play with, how bold
    (subtle colour, or big DJ moves), for how long, and may you cue other
    sections?
-4. **Map the parameters, once**: `m8_midi_map` CC to an instrument
+4. **Read the song's mappings**: `m8_midi_mappings` lists the CCs already
+   mapped (the user's, or yours before a restart) and tells omm8 what they
+   move. Use those; never map a CC the list already holds to something
+   else.
+5. **Map the parameters, once**: `m8_midi_map` CC to an instrument
    parameter by its label (`CUTOFF`, `RES`, `DEL`, `REV`, `AMP`...). It is
    the only write: do it now, before the user starts editing. Keep a list:
    CC, instrument, parameter, its value now (read it with `m8_read`
    instrument). CC 0-127 covers the parameter's 00-FF.
+6. **Cues need live mode.** If the user said yes to cues and `m8_state`
+   says `live` is off, cue the row that plays now with `m8_midi_cue`, once,
+   while they aren't editing (it starts that row again at the next quantize
+   point). Entering live mode takes a turn, goes to the song view and
+   leaves the cursor there; in live mode, cues move nothing.
 
 ## 2. The moves
 

@@ -1,6 +1,6 @@
 ---
 name: m8-conductor
-description: Make a song on the Dirtywave M8 direct itself as it plays, through the omm8 MCP tools (the m8 server) - a conductor track that fades, transposes, starts aux tables and ends the song on a timeline, and tables that vary notes, volume and octaves by chance. Use when the user wants a song that evolves or plays differently each time, generative music, an arrangement over minutes without anyone at the M8, a fade-out or an ending at a given time, or to know where a song's randomness is. To write the notes themselves, use m8-compose.
+description: Make a song on the Dirtywave M8 direct itself as it plays, through the omm8 MCP tools (the m8 server) - a conductor track that fades the song in and out, transposes it and starts aux tables on a timeline, and tables that vary notes, volume and octaves by chance. Use when the user wants a song that evolves or plays differently each time, generative music, an arrangement over minutes without anyone at the M8, a fade-out or an ending at a given time, or to know where a song's randomness is. To write the notes themselves, use m8-compose.
 ---
 
 # Conduct the song on the M8
@@ -56,6 +56,10 @@ track that plays no note:
   such as `SNG04`), `stop` (end the conductor).
 - `bars`: where the timeline starts again. With `replace: true` it rewrites
   the conductor it wrote before.
+
+To end the piece: a `fade` to `00`, then `stop`. `stop` ends only the
+conductor's own track: the others play on, silent, until the song is
+stopped. Say so when the user asks for an ending.
 
 `volume`, `fade` and `transpose` change the whole song, the user's parts
 too: say so before writing them.

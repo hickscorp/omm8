@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -114,5 +115,161 @@ func TestLeanTools(t *testing.T) {
 	}
 	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "m8_press") || strings.HasPrefix(text, "ok") {
 		t.Fatalf("m8_batch ran a tool the agent doesn't have: %s", text)
+	}
+}
+
+// A lean server's instructions name only the tools it offers: a bullet
+// about a tool it lacks is left out, the rest stays.
+func TestLeanInstructions(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	sent := func(tools []string) string {
+		s := New(ctx, Options{Tools: tools})
+		t.Cleanup(s.Close)
+		st, ct := mcp.NewInMemoryTransports()
+		if _, err := s.MCP().Connect(ctx, st, nil); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs.InitializeResult().Instructions
+	}
+	if got := sent(nil); got != Instructions {
+		t.Errorf("every tool: the instructions differ from Instructions")
+	}
+	for _, roles := range [][]string{{"perform"}, {"conduct"}, {"perform", "conduct"}} {
+		tools, err := skills.Tools(roles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := sent(tools)
+		for _, name := range toolName.FindAllString(text, -1) {
+			if !slices.Contains(tools, name) {
+				t.Errorf("%v: the instructions name %s, which the server lacks", roles, name)
+			}
+		}
+		for _, want := range []string{"Answers start with a status", "- BUSY:", "m8_state:", "m8_docs(topic)", "m8_batch runs"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%v: the instructions lost %q", roles, want)
+			}
+		}
+		for _, section := range strings.Split(text, "\n\n")[1:] {
+			if !strings.Contains(section, "\n- ") {
+				t.Errorf("%v: a heading without its bullets: %q", roles, section)
+			}
+		}
+	}
+}
+
+// Mapping, reading the mappings and a cue outside live mode take a turn
+// and can leave the cursor elsewhere: no text agents or players read may
+// promise that every MIDI tool leaves it alone.
+func TestNoCursorPromiseForAllMIDI(t *testing.T) {
+	t.Parallel()
+	perform, err := skills.File("m8-perform", "SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{"Instructions": Instructions, "m8-perform": string(perform)}
+	for _, f := range []string{"../../README.md", "../../md/mcp-tools.md"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[f] = string(b)
+	}
+	for name, text := range texts {
+		for _, claim := range []string{"MIDI never moves the cursor", "without ever moving the cursor", "all without touching the cursor", "MIDI, never touches the cursor"} {
+			if strings.Contains(text, claim) {
+				t.Errorf("%s says %q", name, claim)
+			}
+		}
+	}
+}
+
+// Tool descriptions and the instructions follow the code: no claim the
+// code has since disproved, no bullet glued to the line before.
+func TestDescriptionsFollowTheCode(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := map[string]string{}
+	for _, tl := range res.Tools {
+		desc[tl.Name] = tl.Description
+		if i := strings.Index(tl.Description, ".- "); i >= 0 {
+			t.Errorf("%s: a bullet glued to the line before: %q", tl.Name, tl.Description[max(i-30, 0):i+10])
+		}
+	}
+	for _, c := range []struct{ tool, not, why string }{
+		{"m8_effects", "doesn't read yet", "m8_eq reads and sets the INPUT EQs"},
+		{"m8_scale", "A scale is the M8's", "16 scales per project (manual p. 28)"},
+		{"m8_write_phrase", "never reaches this chain", "SNG, HOPFF or a cue can reach it"},
+		{"m8_write_phrase", "A chain it created is then taken out", "only a chain built out of the way is"},
+	} {
+		if strings.Contains(desc[c.tool], c.not) {
+			t.Errorf("%s says %q: %s", c.tool, c.not, c.why)
+		}
+	}
+	for _, want := range []string{"audio (serve --audio)", "clock (serve --clock)"} {
+		if !strings.Contains(desc["m8_state"], want) {
+			t.Errorf("m8_state's description lacks %q, which it answers", want)
+		}
+	}
+	// A view change right after another is dropped while stopped too
+	// (protocol-notes.md, Button timing).
+	for name, text := range map[string]string{"m8_press": desc["m8_press"], "Instructions": Instructions} {
+		if !strings.Contains(text, "even when stopped") {
+			t.Errorf("%s says presses are dropped only during playback", name)
+		}
+	}
+	// The cursor goes back only when the user used the M8 lately (turns.Recent).
+	for name, text := range map[string]string{"m8_read": desc["m8_read"], "Instructions": Instructions} {
+		if !strings.Contains(text, "in the last two minutes") {
+			t.Errorf("%s promises the cursor back without saying when", name)
+		}
+	}
+	for _, name := range []string{"m8_effects", "m8_eq", "m8_scale", "m8_conductor", "m8_table_recipe", "m8_save", "m8_load"} {
+		if !strings.Contains(Instructions, name) {
+			t.Errorf("the instructions don't name %s", name)
+		}
+	}
+}
+
+// The skills' tool table names every tool, and mcp-tools.md lists every
+// tool that takes force: the pages agents and players read keep up with
+// the tools.
+func TestPagesListEveryTool(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := skills.File("m8-compose", "references/m8.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := os.ReadFile("../../md/mcp-tools.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, forceList, _ := strings.Cut(string(pages), "`force` (on the writes")
+	forceList, _, _ = strings.Cut(forceList, ")")
+	for _, tl := range res.Tools {
+		if !strings.Contains(string(table), "`"+tl.Name+"`") && !strings.Contains(string(table), "`"+tl.Name+"(") {
+			t.Errorf("m8-compose/references/m8.md's tool table lacks %s", tl.Name)
+		}
+		b, _ := json.Marshal(tl.InputSchema)
+		// The MIDI tools aren't "the writes" the list starts with.
+		if strings.HasPrefix(tl.Name, "m8_midi_") && strings.Contains(string(b), `"force"`) && !strings.Contains(forceList, tl.Name) {
+			t.Errorf("mcp-tools.md doesn't list %s among the tools that take force", tl.Name)
+		}
 	}
 }

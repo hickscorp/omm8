@@ -139,6 +139,10 @@ func TestListenRefuses(t *testing.T) {
 			t.Errorf("%v: %s", want, out)
 		}
 	}
+	// Below the floor of the levels it measures: the answer gives the range.
+	if out := call(t, cs, "m8_listen", map[string]any{"silence_db": -130}); out != "FAILED: silence_db must be below 0 and at least -120 (dBFS)" {
+		t.Errorf("silence_db -130: %s", out)
+	}
 	s.openAudio = func(profile.Audio, func([]float32)) (audioIn, error) {
 		return nil, errors.New("no PipeWire or PulseAudio server answers")
 	}

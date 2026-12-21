@@ -50,7 +50,8 @@ func (s *Server) addReadTools(ts toolset) {
   track (+ chain_row for a phrase); the answer then gives its number.
 - Answers from what omm8 has seen when that is current, otherwise visits
   the screen (taking turns with the user, then putting their cursor
-  back). refresh=true always visits.`,
+  back if they used the M8 in the last two minutes). refresh=true always
+  visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) { return s.read(ctx, in) })
 
 	tool(ts, "m8_state", `What omm8 knows now, as JSON, without pressing anything. Call it before
@@ -83,7 +84,11 @@ acting, and often while the user plays.
   since: "row 04 track 2: not played; played 00-01 x3 since" (rows seen
   in the song view), or "not observed" (no song view since). Gone once
   played or overwritten.
-- ui: the web UI's address (serve --ui), or why it isn't served.`,
+- ui: the web UI's address (serve --ui), or why it isn't served.
+- audio (serve --audio): the last 10 s of the M8's audio: peak and RMS
+  levels, clipping, silences, or why it isn't recording.
+- clock (serve --clock): the M8's MIDI clock: bpm, beat_ms, bar_ms,
+  running, position (bar.beat.step), or why there is none.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)

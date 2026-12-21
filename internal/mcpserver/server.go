@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"omm8/internal/recipe"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -57,8 +58,8 @@ The M8
 - Instruments 00-7F; each has its table (rows 0-F run alongside its notes).
   Tables 80-FF belong to no instrument: TBX runs one beside a track.
 - Numbers are hex everywhere. m8_docs(topic) is the M8 reference: read it
-  before using an effect command or feature you are unsure of. m8_manual
-  looks up what it doesn't cover in Dirtywave's manual.
+  before using an effect command or feature you are unsure of.
+- m8_manual looks up what m8_docs doesn't cover in Dirtywave's manual.
 
 How the song plays
 - m8_play starts every track on one song row; each track then goes down
@@ -88,9 +89,16 @@ Reading (no presses)
 Writing
 - State the result: give the values you want; only cells that differ are
   pressed, so repeating a call changes nothing. exact=true also empties
-  what you didn't give. m8_write_phrase creates the chain and phrase it
-  needs; m8_set_song, m8_set_chain, m8_set_phrase, m8_set_table,
-  m8_instrument, m8_mixer, m8_project and m8_groove set existing ones.
+  what you didn't give.
+- m8_write_phrase creates the chain and phrase it needs; m8_set_song,
+  m8_set_chain, m8_set_phrase, m8_set_table, m8_instrument, m8_mixer,
+  m8_project and m8_groove set existing ones.
+- m8_effects sets chorus, delay and reverb; m8_eq the EQs; m8_scale the
+  project's scales.
+- m8_table_recipe writes a table that varies as it plays; m8_conductor a
+  track that directs the song on a timeline (fades, transposes).
+- m8_save and m8_load: only when the user asks to save, or to load that
+  song.
 - Not idempotent: m8_song_rows (inserts song rows), m8_clone (a new number
   each call).
 - Every write answers with receipts: each cell's value before and after.
@@ -102,19 +110,22 @@ Answers start with a status
 - FAILED: why; the receipts say what changed before it failed.
 - BUSY: the user is using the M8; nothing changed: retry in a moment.
 - STOPPED: the user acted during the write; receipts so far.
-- REFUSED: the safety guard blocked a press (m8_press).
+- REFUSED: the safety guard blocked a press.
 
 Sharing the M8 (one cursor)
 - Writes wait for the user to leave the buttons alone, put their cursor
-  back afterwards, and report what they changed meanwhile.
+  back afterwards if they used the M8 in the last two minutes, and report
+  what they changed meanwhile.
 - force=true skips the wait: only when the user asked for this change now.
 - When the user says they aren't using the M8: m8_claim(true). Writes then
   neither wait nor put the cursor back, until the user's next press (an
   answer says so). m8_claim(false) when they want it back.
-- MIDI never moves the cursor, so use it for live changes while the user
-  edits: m8_midi_map once (a write), then m8_midi_cc to set or sweep the
-  parameter; m8_midi_cue starts a song row in live mode; m8_midi_note
-  plays a track's instrument.
+- CC moves and notes never move the cursor, so use them for live changes
+  while the user edits: m8_midi_map once (a write: it takes a turn), then
+  m8_midi_cc to set or sweep the parameter; m8_midi_note plays a track's
+  instrument.
+- m8_midi_cue starts a song row in live mode. Outside live mode it first
+  enters it: a turn, which leaves the cursor in the song view.
 
 Several calls at once
 - m8_batch runs a list of tool calls in one call, with no wait between
@@ -130,12 +141,62 @@ Low level, when no tool above does it
   with + and repeated with *N. EDIT inserts or confirms; edit+arrows change
   a value (left/right small, up/down large); edit+option deletes.
 - Views remember their cursor: read the cursor line before every EDIT.
-  During playback the M8 drops presses: move one step at a time.
+  During playback the M8 drops presses, and a view change right after
+  another even when stopped: move one step at a time.
 - EDIT on dangerous items (NEW, LOAD, SAVE, USB-DRIVE, settings, prompts,
   file browsers) is refused unless the user asked for that action
   (allow_dangerous). A prompt open since before omm8 connected ignores
   remote buttons: ask the user to answer it.
 `
+
+// toolName finds the tools a text names.
+var toolName = regexp.MustCompile(`\bm8_[a-z_]+[a-z]`)
+
+// instructions are the Instructions for a server with only the tools
+// named, or every tool when none is: each bullet is tagged by the tools it
+// names, and goes when the server lacks one of them, and its heading with
+// the last of its bullets. A lean server (serve --tools) shouldn't send its
+// agent to tools it doesn't have.
+func instructions(only []string) string {
+	if len(only) == 0 {
+		return Instructions
+	}
+	var out []string
+	for _, section := range strings.Split(strings.TrimSuffix(Instructions, "\n"), "\n\n") {
+		var kept []string
+		bullets, left := 0, 0
+		for _, b := range blocks(section) {
+			if !strings.HasPrefix(b, "- ") {
+				kept = append(kept, b)
+				continue
+			}
+			bullets++
+			if slices.ContainsFunc(toolName.FindAllString(b, -1), func(t string) bool { return !slices.Contains(only, t) }) {
+				continue
+			}
+			kept = append(kept, b)
+			left++
+		}
+		if bullets == 0 || left > 0 {
+			out = append(out, strings.Join(kept, "\n"))
+		}
+	}
+	return strings.Join(out, "\n\n") + "\n"
+}
+
+// blocks splits a section of the Instructions into its lines, each with the
+// indented lines that continue it.
+func blocks(section string) []string {
+	var bs []string
+	for _, l := range strings.Split(section, "\n") {
+		if strings.HasPrefix(l, "  ") && len(bs) > 0 {
+			bs[len(bs)-1] += "\n" + l
+			continue
+		}
+		bs = append(bs, l)
+	}
+	return bs
+}
 
 // Options configure the server.
 type Options struct {
@@ -501,7 +562,7 @@ func (s *Server) mcpServer(only []string) *mcp.Server {
 	if version == "" {
 		version = "dev"
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "m8", Version: version}, &mcp.ServerOptions{Instructions: Instructions})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "m8", Version: version}, &mcp.ServerOptions{Instructions: instructions(only)})
 	s.addTools(srv, only)
 	return srv
 }

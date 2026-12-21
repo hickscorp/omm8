@@ -21,8 +21,8 @@ This page is for using omm8. To work on omm8 itself, see [DEVELOPMENT.md](DEVELO
 
 - **Reads the song.** Song rows, chains, phrases, tables and instruments, as JSON. It watches the screen continuously, so it also knows what the player changes on the device.
 - **Writes by stating the result.** For example "phrase 03 is these steps": only the cells that differ change, and each one reports its value before and after.
-- **Shares the M8.** It waits while the player is pressing buttons, stops if they start during a write, and puts their cursor back afterwards.
-- **Performs over MIDI.** It maps CCs to parameters, sweeps them, cues song rows and plays notes, all without touching the cursor.
+- **Shares the M8.** It waits while the player is pressing buttons, stops if they start during a write, and puts their cursor back afterwards when they used the M8 in the last two minutes.
+- **Performs over MIDI.** It maps CCs to parameters, sweeps them, cues song rows and plays notes. CC moves, notes and cues in live mode never touch the cursor; mapping, and entering live mode for a first cue, take a turn like a write.
 - **Shows its side.** A small web UI shows the M8's screen, whose turn it is, what the agent wrote and what the player changed, and takes the player's buttons. m8c can share the M8 with omm8 through a pseudo-terminal (so far checked with a stand-in for m8c, not m8c itself).
 
 ## Install
@@ -88,12 +88,12 @@ A good first prompt: _"Call m8_state, then read the song and tell me what is in 
 
 omm8 comes with skills, instructions an agent follows for a whole session, one for each way of working with it ([skills/](skills/)):
 
-| Skill          | The agent...                                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `m8-compose`   | composes a song with you one change at a time: theme, key and mood first, then one small thing at a time, and "keep, mutate or revert?"    |
-| `m8-autopilot` | composes a whole song on its own while you play along on another instrument; a second agent, the "producer", answers its questions for you |
-| `m8-perform`   | performs over a playing song through MIDI (filter rides, delay throws, cues to other sections), never moving the cursor while you edit     |
-| `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades, transposes and ends it on a timeline, and tables that vary by chance |
+| Skill          | The agent...                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `m8-compose`   | composes a song with you one change at a time: theme, key and mood first, then one small thing at a time, and "keep, mutate or revert?"             |
+| `m8-autopilot` | composes a whole song on its own while you play along on another instrument; a second agent, the "producer", answers its questions for you          |
+| `m8-perform`   | performs over a playing song through MIDI (filter rides, delay throws, cues to other sections), its CC moves never moving the cursor while you edit |
+| `m8-conductor` | makes a song direct itself as it plays: a conductor track that fades it in and out and transposes it on a timeline, and tables that vary by chance  |
 
 Install them into the folder your agent reads skills from, then ask for what you want ("let's compose something in A minor", "make a song on your own while I play guitar"):
 

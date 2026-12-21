@@ -101,13 +101,15 @@ When you test on the device:
 
 - The person may be playing it while you work. Don't press buttons on screens
   you haven't read, and put their place back when you are done (the
-  declarative tools do this).
+  declarative tools do this when the person used the M8 in the last two
+  minutes; otherwise they leave the cursor where they end).
 - **Dangerous actions only when the user asks:** loading a song, a new
   project, deleting files, overwriting a saved song, system settings. The
   safety guard refuses EDIT on them unless `allow_dangerous` is set. Set it
   only for an action the user asked for, and only for that action.
-- **Presses get dropped during playback.** With `m8_press`, move one step at a
-  time and check where the cursor is before every EDIT.
+- **Presses get dropped during playback**, and a view change right after
+  another can be dropped while stopped too. With `m8_press`, move one step
+  at a time and check where the cursor is before every EDIT.
 - Two EDIT presses within about 0.6 s are a double tap, which creates
   chains and phrases. The editor waits around lone EDIT presses; don't work
   around that wait.
