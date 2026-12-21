@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"omm8/internal/vm8"
+	"omm8/internal/wire"
 )
 
 // Saving never replaces a song unless asked: the M8's question is
@@ -47,4 +48,31 @@ func TestSave(t *testing.T) {
 	if _, err := ed.Save("/DEMOS", false); err == nil || !strings.Contains(err.Error(), "offers to save to /SONGS") {
 		t.Fatalf("want a refusal of another directory, got %v", err)
 	}
+}
+
+// An EDIT on SAVE dropped during playback is pressed again, twice at
+// most: then saving fails, with nothing saved.
+func TestSaveDroppedEdit(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		copy(m.Project.Name[:], "8")
+		m.DropPresses = map[wire.Buttons]int{wire.Edit: 1}
+	})
+	ed := r.editor()
+	saved, err := ed.Save("/SONGS", false)
+	if err != nil || saved != (Saved{Path: "/SONGS/8.m8s"}) {
+		t.Fatalf("saved %+v, %v", saved, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		delete(m.Songs, "/SONGS/8.m8s")
+		m.DropPresses = map[wire.Buttons]int{wire.Edit: 3}
+	})
+	if _, err := ed.Save("/SONGS", false); err == nil || !strings.Contains(err.Error(), "did not show") {
+		t.Fatalf("want a failure after three dropped EDITs, got %v", err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if m.Songs["/SONGS/8.m8s"] {
+			t.Error("saved after three dropped EDITs")
+		}
+	})
 }

@@ -23,7 +23,8 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	if sv.Title == "" {
 		return Saved{}, errorf("this M8's profile doesn't say how saving shows")
 	}
-	if _, err := e.gotoProjectItem("PROJECT", "SAVE"); err != nil {
+	onSave, err := e.gotoProjectItem("PROJECT", "SAVE")
+	if err != nil {
 		return Saved{}, err
 	}
 	name := strings.TrimSpace(nameText(e.params()["NAME"].Value))
@@ -36,10 +37,22 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	// pressUnchecked keeps two EDITs in a row out of the double-tap window.
 	edit := func() error { return e.pressUnchecked(wire.Edit) }
 	cancel := func() { _ = e.pressUnchecked(wire.Option) }
-	if err := edit(); err != nil {
-		return Saved{}, err
+	// During playback the M8 drops presses, the EDIT on SAVE among them:
+	// press again while the cursor is still on SAVE, twice at most. Not
+	// once the screen has changed, where a late EDIT would save unchecked.
+	stillOnSave := func(v view.View) bool {
+		return v.Kind == "project" && v.Prompt == nil && v.CursorRow != nil && onSave.CursorRow != nil &&
+			*v.CursorRow == *onSave.CursorRow && cursorValue(v) == cursorValue(onSave)
 	}
-	v := e.waitFor(shows(sv.Title), e.waits().SaveOpen)
+	var v view.View
+	for try := 0; try < 3; try++ {
+		if err := edit(); err != nil {
+			return Saved{}, err
+		}
+		if v = e.waitFor(shows(sv.Title), e.waits().SaveOpen); shows(sv.Title)(v) || !stillOnSave(v) {
+			break
+		}
+	}
 	if !shows(sv.Title)(v) {
 		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
 	}
