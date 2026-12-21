@@ -98,10 +98,8 @@ func songLeft(m *vm8.M8) []string {
 			}
 		}
 		for r, row := range m.Tables[0xFF] {
-			for _, fx := range row.FX {
-				if fx.Command >= 0 {
-					left = append(left, fmt.Sprintf("table FF row %X", r))
-				}
+			if row.Volume >= 0 || row.Transpose != 0 || slices.ContainsFunc(row.FX[:], func(fx vm8.FX) bool { return fx.Command >= 0 }) {
+				left = append(left, fmt.Sprintf("table FF row %X", r))
 			}
 		}
 	})
