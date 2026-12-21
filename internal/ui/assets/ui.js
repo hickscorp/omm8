@@ -345,8 +345,16 @@ let editorTouched = false; // the person changed it: don't load over it
 let editorFrom = ""; // the request it was loaded from
 let editorBarTicks = 0; // the loaded request's bar_ticks, which the form doesn't show
 
+// input is a field of the editor, wide enough for its placeholder, which is
+// also its tooltip.
 function input(cls, value, placeholder, size) {
-  return Object.assign(document.createElement("input"), { className: cls, value: value ?? "", placeholder, size });
+  return Object.assign(document.createElement("input"), {
+    className: cls,
+    value: value ?? "",
+    placeholder,
+    title: placeholder,
+    size: Math.max(size, placeholder.length),
+  });
 }
 
 // eventRow is one event of the editor: when, what, and its values.
@@ -567,7 +575,9 @@ function field(name, prop, required) {
   } else {
     input = document.createElement("input");
     input.type = type === "integer" || type === "number" ? "number" : "text";
-    input.placeholder = prop.description ? prop.description.split(/[.(]/)[0] : "";
+    // The description's first clause, short enough to fit; the whole of it
+    // is the field's tooltip.
+    input.placeholder = prop.description ? prop.description.split(/[.(;]/)[0] : "";
   }
   input.name = name;
   input.dataset.type = type;

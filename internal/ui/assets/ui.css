@@ -76,6 +76,9 @@ body {
 .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
 .chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
 .chip.pink { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+/* A status with nothing to say yet (the conductor editor's, before a write) hides:
+   empty, it looked like a button without a label. */
+.chip:empty { display: none; }
 
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12.5px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
