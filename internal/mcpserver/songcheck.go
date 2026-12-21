@@ -33,7 +33,9 @@ func playWarnings(m *model.Model, tracks, start int) []string {
 				if !ok {
 					continue
 				}
-				out = append(out, fmt.Sprintf("track %d: empty on row %02X, plays rows %s instead (song rows); %s",
+				// The M8 played nothing from a row with track 8 empty and a
+				// chain above (6.6.5): a fallback may end playback.
+				out = append(out, fmt.Sprintf("track %d: empty on row %02X, plays rows %s instead (song rows), which may end playback; %s",
 					t, start, songflow.Span(first, last), songflow.Conditions(m, t, first, last)))
 				continue
 			}

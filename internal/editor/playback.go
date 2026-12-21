@@ -59,6 +59,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		return view.View{}, err
 	}
 	v, err := e.MoveCursor(&songRow, "")
+	at := v // the start row, as shown before PLAY
 	if err != nil {
 		return v, err
 	}
@@ -93,7 +94,7 @@ func (e *Editor) Play(songRow int) (view.View, error) {
 		return v, err
 	}
 	if !e.plays(v) {
-		return v, errorf("pressed PLAY but nothing plays (empty song row?)")
+		return v, nothingPlays(at, songRow)
 	}
 	return v, nil
 }
@@ -137,6 +138,7 @@ func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 	if v, err = e.MoveCursor(&songRow, ""); err != nil || e.plays(v) {
 		return false, v, err
 	}
+	at := v
 	before()
 	// As in Play: markers or notes, since the display was empty.
 	v, err = e.pressUntil("play", e.plays, e.waits().PlayStart)
@@ -144,7 +146,36 @@ func (e *Editor) Start(songRow int, before func()) (bool, view.View, error) {
 		return true, v, err
 	}
 	if !e.plays(v) {
-		return true, v, errorf("pressed PLAY but nothing plays (empty song row?)")
+		return true, v, nothingPlays(at, songRow)
 	}
 	return true, v, nil
+}
+
+// nothingPlays is the error when PLAY started nothing on song row row, as
+// v showed it before: an empty row plays nothing, but a row with chains
+// should. A track empty there plays the chains above it instead, which
+// may end playback: on the M8 a row with track 8 empty played nothing.
+func nothingPlays(v view.View, row int) error {
+	for _, r := range v.Rows {
+		if r.Row != row || r.Tracks == nil {
+			continue
+		}
+		var chains, empty int
+		for _, c := range r.Tracks {
+			if model.Normalize(c) == "" {
+				empty++
+			} else {
+				chains++
+			}
+		}
+		switch {
+		case chains == 0:
+			return errorf("pressed PLAY but nothing plays: song row %02X is empty", row)
+		case empty > 0:
+			return errorf("pressed PLAY but nothing plays, though song row %02X has chains: a track empty there plays the chains above it, "+
+				"which may end playback (the M8 played nothing from a row with track 8 empty, until it had a chain there)", row)
+		}
+		return errorf("pressed PLAY but nothing plays, though song row %02X has a chain on every track", row)
+	}
+	return errorf("pressed PLAY but nothing plays (song row %02X not seen: empty?)", row)
 }

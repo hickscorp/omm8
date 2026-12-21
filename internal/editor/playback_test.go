@@ -1,9 +1,11 @@
 package editor
 
 import (
+	"strings"
 	"testing"
 
 	"omm8/internal/vm8"
+	"omm8/internal/wire"
 )
 
 // A track empty on the start row plays the chains above it, so the song
@@ -25,5 +27,24 @@ func TestStartOffScreen(t *testing.T) {
 	}
 	if _, err := ed.Play(0x50); err != nil || !r.m8.Playing() {
 		t.Fatalf("Play: %v, playing %v\n%s", err, r.m8.Playing(), r.m8.Text())
+	}
+}
+
+// When PLAY starts nothing, the error says whether the start row is empty
+// or has chains: a track empty there plays the chains above, which may end
+// playback (seen on the M8 with track 8 empty).
+func TestNothingPlays(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0x05][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.DropPresses = map[wire.Buttons]int{wire.Play: 2}
+	})
+	ed := r.editor()
+	_, err := ed.Play(0x05)
+	if err == nil || strings.Contains(err.Error(), "empty song row") || !strings.Contains(err.Error(), "song row 05 has chains") {
+		t.Fatalf("Play: %v", err)
+	}
+	if _, _, err = ed.Start(0x06, func() {}); err == nil || !strings.Contains(err.Error(), "song row 06 is empty") {
+		t.Fatalf("Start: %v", err)
 	}
 }
