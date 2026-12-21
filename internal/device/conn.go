@@ -74,8 +74,11 @@ type Conn struct {
 	ownButtons    wire.Buttons // omm8's, as last set
 	playerButtons wire.Buttons // the player's, as last set
 
-	// keyjazzOn: a keyjazz note was sent and no note off since (sendMu).
-	keyjazzOn bool
+	// keyjazzOn: a keyjazz note (keyjazzNote) was sent and no note off
+	// since; keyjazzCure ends one that rings on (sendMu).
+	keyjazzOn   bool
+	keyjazzNote uint8
+	keyjazzCure func(note uint8)
 	// stuck: why a write timed out, after which none is tried (sendMu).
 	stuck error
 
@@ -701,20 +704,41 @@ func (c *Conn) Unverified() bool {
 // releaseAll lets go of every button, omm8's (those held by a 'chord~'
 // included) and the player's, and forgets them, so what is recorded as
 // down matches what the M8 was last sent. A keyjazz note still on (m8c
-// gone with a key down) is stopped too.
+// gone with a key down) is stopped too, with the keyjazz cure.
 func (c *Conn) releaseAll() {
 	c.mu.Lock()
 	c.held = 0
 	c.mu.Unlock()
 	c.buttonsMu.Lock()
-	defer c.buttonsMu.Unlock()
 	c.ownButtons, c.playerButtons = 0, 0
 	_ = c.send(wire.Controller(0))
+	c.buttonsMu.Unlock()
+	c.StopKeyjazz()
+}
+
+// SetKeyjazzCure sets what ends a keyjazz note that rings on after its
+// note off (md/protocol-notes.md): a MIDI note off of note, which the
+// owner of the M8's MIDI sends. StopKeyjazz calls it, and so do a
+// handshake and Close for a note left on. nil: nothing does.
+func (c *Conn) SetKeyjazzCure(cure func(note uint8)) {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
-	if c.keyjazzOn {
+	c.keyjazzCure = cure
+}
+
+// StopKeyjazz stops a keyjazz note that may be on, one a player left held:
+// the keyjazz note off, then the keyjazz cure. It sends nothing when no
+// note is on.
+func (c *Conn) StopKeyjazz() {
+	c.sendMu.Lock()
+	on, note, cure := c.keyjazzOn, c.keyjazzNote, c.keyjazzCure
+	if on {
 		c.keyjazzOn = false
 		_ = c.sendLocked(wire.KeyjazzOff())
+	}
+	c.sendMu.Unlock()
+	if on && cure != nil { // outside the locks: it sends on another device
+		cure(note)
 	}
 }
 

@@ -253,6 +253,9 @@ func (c *Conn) Keyjazz(note, velocity uint8) error {
 	defer c.sendMu.Unlock()
 	// Counted as on even if the write failed: part of it may have gone.
 	c.keyjazzOn = note != 0xFF
+	if c.keyjazzOn {
+		c.keyjazzNote = note
+	}
 	return c.sendLocked(wire.Keyjazz(note, velocity))
 }
 

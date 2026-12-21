@@ -353,7 +353,7 @@ func (b *Bridge) letGo() {
 		b.logf("bridge: let go of the buttons the other side held")
 	}
 	if b.playing.Swap(false) {
-		b.Conn.KeyjazzOff()
+		b.Conn.StopKeyjazz() // and its cure: the note may ring on
 		b.logf("bridge: stopped the keyjazz note the other side held")
 	}
 }

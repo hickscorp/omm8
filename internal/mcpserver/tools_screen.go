@@ -121,10 +121,14 @@ its note column: the M8 would write the note there.
 - Answers the note the track display shows ("track 2 C-5"), or FAILED
   when none appeared there: the M8 sometimes plays nothing.
 - On an instrument that sustains (no volume envelope, or one held at
-  sustain) the note rings on after duration_ms, though omm8 sent the
-  note off, until the song plays and stops: m8_play then m8_stop (the
-  song sounds meanwhile); m8_stop alone does nothing on a stopped song.
-  Audition such an instrument with m8_midi_note, whose notes end.`,
+  sustain) the keyjazz note off leaves the note ringing: after
+  duration_ms omm8 also sends a MIDI note off of the note on the channel
+  of the track it showed on (track N listens on channel N by default),
+  when it has the M8's MIDI and the track display showed the track. If
+  it still rings, an m8_midi_note of the same note on that channel ends
+  it, and so does the song playing and stopping (m8_play then m8_stop;
+  m8_stop alone does nothing on a stopped song). m8_midi_note auditions
+  such an instrument with notes that end.`,
 		func(ctx context.Context, in keyjazzIn) (*mcp.CallToolResult, error) {
 			velocity, duration := or(in.Velocity, 100), or(in.DurationMS, 300)
 			bad := firstFailed(
@@ -164,7 +168,14 @@ its note column: the M8 would write the note there.
 					obs.ObserveNow()
 				}
 				s.model.HoldNotes(before)
-				answer = keyjazzHeard(before, s.model.UI(), p.Firmware.Layout.NoTrackDisplay)
+				after := s.model.UI()
+				answer = keyjazzHeard(before, after, p.Firmware.Layout.NoTrackDisplay)
+				// The keyjazz cure, on the track the note showed on: a note
+				// that sustains rings on after K FF.
+				if t := keyjazzTrack(before, after, in.Note, s.keyjazzAt); t > 0 {
+					s.keyjazzAt = lastKeyjazz{note: in.Note, track: t, shown: after.NowPlaying[t]}
+					s.keyjazzNoteOff(in.Note, t)
+				}
 				return nil
 			})
 			return text(answer), err
@@ -220,3 +231,72 @@ func keyjazzHeard(before, after model.UI, blind []string) string {
 	}
 	return "FAILED: the note was sent, but no note appeared in the track display: the M8 played nothing. Play it again"
 }
+
+// lastKeyjazz is the last m8_keyjazz whose track omm8 saw: its note, the
+// track, and what the track display showed there.
+type lastKeyjazz struct {
+	note, track int
+	shown       string
+}
+
+// keyjazzTrack is the track a keyjazz of note played on, from the track
+// display before and after it: the one track showing a new note, else the
+// last keyjazz's track when it was the same note and the track shows what
+// it showed then (the same note again); 0 when the display can't tell,
+// as while the song plays.
+func keyjazzTrack(before, after model.UI, note int, last lastKeyjazz) int {
+	if len(before.Playing) > 0 || before.PlayRow != nil || len(before.Sounding()) > 0 || len(after.Playing) > 0 || after.PlayRow != nil {
+		return 0
+	}
+	shown := newNotes(before, after)
+	if len(shown) == 1 {
+		for t := range shown {
+			return t
+		}
+	}
+	if len(shown) == 0 && last.track > 0 && last.note == note && after.NowPlaying[last.track] == last.shown {
+		return last.track
+	}
+	return 0
+}
+
+// keyjazzNoteOff is the keyjazz cure (md/protocol-notes.md): a keyjazz
+// note can ring on after its note off, which a MIDI note off of the same
+// note on its track's channel ends (track N listens on channel N, the M8's
+// default). Track 0 is a track not known: the note off goes to every
+// track's channel, unless the song plays, where it could end the song's
+// notes. It answers whether it was sent: not without the M8's MIDI.
+func (s *Server) keyjazzNoteOff(note, track int) bool {
+	tracks := min(s.profile().Firmware.Layout.Song.Tracks, 16)
+	var channels []int
+	switch {
+	case track >= 1 && track <= tracks:
+		channels = []int{track}
+	case track != 0:
+		return false
+	default:
+		ui := s.model.UI()
+		playing, _ := playback(ui, s.profile().Firmware.Layout.NoTrackDisplay)
+		if c := s.clockPlays(time.Now()); playing == true || c.known && c.plays {
+			return false
+		}
+		for t := 1; t <= tracks; t++ {
+			channels = append(channels, t)
+		}
+	}
+	out, err := s.midiOut()
+	if err != nil {
+		return false
+	}
+	for _, ch := range channels {
+		if out.NoteOff(ch, note) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// keyjazzCure is the keyjazz cure for a note left on (device.Conn's
+// SetKeyjazzCure): a player gone with a key down, a handshake, Close.
+// Which track it played on is not known.
+func (s *Server) keyjazzCure(note uint8) { s.keyjazzNoteOff(int(note), 0) }
