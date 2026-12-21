@@ -103,6 +103,54 @@ func TestCurveIsNoCursor(t *testing.T) {
 	}
 }
 
+// rects lists the rectangles kept, oldest first.
+func rects(s *Screen) [][5]any {
+	var out [][5]any
+	s.Rects(func(x, y, w, h int, c wire.Color) bool {
+		out = append(out, [5]any{x, y, w, h, c})
+		return true
+	})
+	return out
+}
+
+// The M8 wipes a view one pixel row at a time, with full-width background
+// rectangles: a line crossing those rows goes with them, though none
+// covers it whole (the PROJECT view showed the previous view's column
+// lines, s1.rec at 131 s, until this was so).
+func TestRowWipeErasesLines(t *testing.T) {
+	s := NewScreen(DefaultConfig())
+	s.Apply(wire.DrawRect{W: 480, H: 320, Color: black})
+	s.Apply(wire.DrawRect{X: 17, Y: 86, W: 1, H: 140, Color: blue})
+	s.Apply(wire.DrawRect{X: 458, Y: 178, W: 1, H: 2, Color: white})
+	s.Apply(wire.DrawRect{X: 40, Y: 40, W: 3, H: 1, Color: white}) // above the wipe
+	for y := 85; y < 240; y++ {
+		s.Apply(wire.DrawRect{X: 0, Y: y, W: 480, H: 1, Color: black})
+	}
+	if got, want := rects(s), [][5]any{{40, 40, 3, 1, white}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the wipe: %v, want %v", got, want)
+	}
+}
+
+// A background rectangle over part of another leaves the rest of it, in
+// its place among the others.
+func TestEraseLeavesTheRest(t *testing.T) {
+	s := NewScreen(DefaultConfig())
+	s.Apply(wire.DrawRect{W: 480, H: 320, Color: black})
+	s.Apply(wire.DrawRect{X: 10, Y: 10, W: 10, H: 10, Color: blue})
+	s.Apply(wire.DrawRect{X: 100, Y: 100, W: 3, H: 1, Color: white})
+	s.Apply(wire.DrawRect{X: 12, Y: 12, W: 4, H: 4, Color: black}) // a hole
+	want := [][5]any{
+		{10, 10, 10, 2, blue}, // above
+		{10, 12, 2, 4, blue},  // left
+		{16, 12, 4, 4, blue},  // right
+		{10, 16, 10, 4, blue}, // below
+		{100, 100, 3, 1, white},
+	}
+	if got := rects(s); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+}
+
 // TestSystemInfoConfigures checks that a SystemInfo resolves the profile,
 // resizes the screen and clears it.
 func TestSystemInfoConfigures(t *testing.T) {
