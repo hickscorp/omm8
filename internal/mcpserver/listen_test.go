@@ -190,3 +190,52 @@ func TestPositionsAt(t *testing.T) {
 		t.Errorf("blind = %v", b)
 	}
 }
+
+// With serve --audio, m8_state sums up the last seconds, and m8_listen
+// recent=true answers from them at once.
+func TestHearing(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	withAudio(s, sine440, zero)
+	if out := call(t, cs, "m8_listen", map[string]any{"recent": true, "seconds": 1}); !strings.HasPrefix(out, "FAILED: omm8 records the M8 in the background only with serve --audio") {
+		t.Errorf("recent without --audio: %s", out)
+	}
+	if strings.Contains(call(t, cs, "m8_state", nil), `"audio"`) {
+		t.Error("m8_state has audio without --audio")
+	}
+	s.startHearing(s.ctx)
+	time.Sleep(1500 * time.Millisecond)
+	state := call(t, cs, "m8_state", nil)
+	if !strings.Contains(state, `"audio": {"clipping":null,"last_s":1.`) || !strings.Contains(state, `"peak_dbfs":[-6,-120]`) {
+		t.Errorf("m8_state: %s", state)
+	}
+	start := time.Now()
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"recent": true, "seconds": 1}))
+	if time.Since(start) > 500*time.Millisecond {
+		t.Errorf("recent took %v", time.Since(start))
+	}
+	if s := v["seconds"].(float64); s < 0.7 || s > 1.2 { // the last window may not be complete
+		t.Errorf("seconds = %v", s)
+	}
+	if out := call(t, cs, "m8_listen", map[string]any{"recent": true, "start_playback": true}); !strings.HasPrefix(out, "FAILED") {
+		t.Errorf("recent with start_playback: %s", out)
+	}
+}
+
+// When the audio stops, the background recording says so and tries again.
+func TestHearingStalls(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	s.openAudio = func(profile.Audio, func([]float32)) (audioIn, error) {
+		return &fakeAudio{start: time.Now(), done: make(chan struct{})}, nil // sends nothing
+	}
+	s.startHearing(s.ctx)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(call(t, cs, "m8_state", nil), `"audio": "not recording (the audio stopped): trying again every 5 s"`) {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Error("no stall reported")
+}

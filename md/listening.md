@@ -6,7 +6,7 @@ spectrum over time, each tied to the song position. It would then know when a
 track goes silent unexpectedly, when the mix clips, or when a sound is dull or
 harsh, and could fix the cause in the song.
 
-`m8_listen` is built; the rolling buffer is not (see [Status](#status)).
+Built: `m8_listen`, and the rolling buffer of `omm8 serve --audio` (see [Status](#status)).
 
 ## What exists
 
@@ -122,10 +122,15 @@ stamps and `start_playback`.
   view that shows no position, a window gets the last position seen and its
   age (no estimate from the tempo).
 
+The rolling buffer is opt-in, `omm8 serve --audio`, since a stream kept open
+stops the M8's input from suspending. It keeps the last minute measured and
+the screen's positions; `m8_state` sums up the last 10 s under `audio`, and
+`m8_listen recent=true` answers from it at once. Windows are stamped from when
+their frames arrived, so the audio's clock never drifts from the screen's. When
+no frames arrive for 3 s (the M8 unplugged), it records again every 5 s, and
+`audio` says why it isn't recording.
+
 Left:
 
-- **The rolling buffer**, opt-in (`omm8 serve --audio`): a stream kept open
-  stops the M8's input from suspending. `m8_state` then mentions recent
-  clipping and silences.
 - A rough pitch per segment, if agents ask for it.
 - The raw ALSA fallback, if someone needs it.

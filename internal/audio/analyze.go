@@ -213,3 +213,11 @@ func (a *Analyzer) Windows(flush bool) []Window {
 	}
 	return append([]Window(nil), a.windows...)
 }
+
+// Take returns the windows measured since the last Take and forgets them,
+// for a recording that never ends.
+func (a *Analyzer) Take() []Window {
+	out := a.windows
+	a.windows = nil
+	return out
+}

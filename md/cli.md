@@ -7,13 +7,15 @@ omm8 detect                        # find the M8
 omm8 screen                        # print the screen as text
 omm8 press --each "shift+right edit down*4"   # press chords, print the screen after each
 omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with statistics
-omm8 serve [--ui ADDR] [--pty LINK] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device
+omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio
 omm8 bridge [--listen ADDR] [--pty LINK]          # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
 omm8 version                       # the version, such as "omm8 0.3.0"
 ```
 
 omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large font. On another model, firmware or font it reads the screen with guesses, which every screen it returns lists, and refuses EDIT, so that a misread layout can't write in the wrong place. `--unverified` (on `serve`, `bridge` and `press`) allows EDIT there anyway.
+
+`serve --audio` records the M8's USB audio in the background, through PipeWire or PulseAudio, and keeps the last minute measured: `m8_state` then sums up the last 10 s under `audio` (levels, clipping, silences), and `m8_listen` with `recent` answers from it at once ([mcp-tools.md](mcp-tools.md)). Without it, `m8_listen` records only while it is called.
 
 Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
 

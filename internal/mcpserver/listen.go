@@ -46,6 +46,7 @@ type listenIn struct {
 	Seconds       *float64 `json:"seconds,omitempty" jsonschema:"How long to listen, 1-60 s, default 10"`
 	StartPlayback bool     `json:"start_playback,omitempty" jsonschema:"Start the song if it isn't playing, and stop it afterwards"`
 	SongRow       *string  `json:"song_row,omitempty" jsonschema:"With start_playback: the song row (hex) to start on, default 00"`
+	Recent        bool     `json:"recent,omitempty" jsonschema:"Answer at once from the last seconds omm8 recorded in the background (serve --audio)"`
 	SilenceDB     *float64 `json:"silence_db,omitempty" jsonschema:"Level below which a channel is silent, default -60 dBFS"`
 	SilenceMinS   *float64 `json:"silence_min_s,omitempty" jsonschema:"How long a silence lasts at least, default 1 s"`
 	Force         bool     `json:"force,omitempty" jsonschema:"With start_playback: don't wait for the user, only when they asked for this now"`
@@ -74,6 +75,8 @@ nothing, so it can run while the user plays.
   position then), rms, peak, bands (in the bands order), centroid_hz,
   loudest_hz. Positions come from the screen: during playback they can
   lag the audio by a second or so.
+- recent=true answers at once from the last seconds omm8 recorded in
+  the background (only with omm8 serve --audio): what just happened.
 - Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
 		func(ctx context.Context, in listenIn) (*mcp.CallToolResult, error) {
 			return text(s.listen(ctx, in)), nil
@@ -119,6 +122,20 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	} else if in.SongRow != nil {
 		return "FAILED: song_row goes with start_playback"
 	}
+	if in.Recent {
+		if in.StartPlayback {
+			return "FAILED: recent answers from what was recorded: no start_playback"
+		}
+		ws, where, rate, err := s.hear.recent(time.Duration(secs * float64(time.Second)))
+		if err != nil {
+			return "FAILED: " + err.Error()
+		}
+		s.hear.mu.Lock()
+		source := s.hear.source
+		s.hear.mu.Unlock()
+		sum := audio.Summarize(ws, rate, opts)
+		return "ok\n" + compactJSON(listenReport(sum, where, s.mix(), source, "recorded in the background: the last seconds", nil))
+	}
 
 	var notes []string
 	// The positions come from the screen: connect, so the observer runs.
@@ -160,23 +177,11 @@ func (s *Server) listen(ctx context.Context, in listenIn) string {
 	watch, stopWatch := context.WithCancel(ctx)
 	var watched sync.WaitGroup
 	watched.Go(func() {
-		var last time.Time
-		tick := time.NewTicker(20 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			if ui := s.model.UI(); !ui.Seen.Equal(last) {
-				last = ui.Seen
-				text, why := songPosition(ui)
-				mu.Lock()
-				seen = append(seen, position{at: ui.Seen, text: text, why: why})
-				mu.Unlock()
-			}
-			select {
-			case <-watch.Done():
-				return
-			case <-tick.C:
-			}
-		}
+		watchPositions(watch, s.model, func(p position) {
+			mu.Lock()
+			seen = append(seen, p)
+			mu.Unlock()
+		})
 	})
 	defer func() { stopWatch(); watched.Wait() }()
 
@@ -413,4 +418,24 @@ func listenReport(s audio.Summary, where positions, mix any, source, playback st
 		report["notes"] = notes
 	}
 	return report
+}
+
+// watchPositions gives add each screen the model records, with its song
+// position, until ctx ends.
+func watchPositions(ctx context.Context, m *model.Model, add func(position)) {
+	var last time.Time
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if ui := m.UI(); !ui.Seen.Equal(last) {
+			last = ui.Seen
+			text, why := songPosition(ui)
+			add(position{at: ui.Seen, text: text, why: why})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

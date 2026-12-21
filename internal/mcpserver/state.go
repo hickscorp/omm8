@@ -174,6 +174,9 @@ func (s *Server) state(reader string) string {
 	if u := s.uiStatus.Load(); u != nil { // only with --ui
 		state["ui"] = *u
 	}
+	if a := s.hearingState(); a != nil { // only with --audio
+		state["audio"] = a
+	}
 	return compactJSON(state)
 }
 

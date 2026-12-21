@@ -140,6 +140,9 @@ type Options struct {
 	Version string
 	// Unverified allows EDIT on an M8 whose profile was never measured.
 	Unverified bool
+	// Audio records the M8's audio in the background (serve --audio), for
+	// m8_state and m8_listen recent=true.
+	Audio bool
 	// Open connects to the M8 instead of the serial port (tests).
 	Open func(context.Context) (*device.Conn, error)
 }
@@ -172,6 +175,7 @@ type Server struct {
 	ui       uiClient               // the web UI's MCP session (uiclient.go)
 	uiStatus atomic.Pointer[string] // m8_state's "ui": nil without --ui
 	bat      batches                // m8_batch's background batches (batch.go)
+	hear     hearing                // the background recording (hearing.go)
 }
 
 // New returns a server; it ends with ctx.
@@ -234,6 +238,7 @@ func (s *Server) dropConn() {
 // Close lets go of the M8 and the MIDI device.
 func (s *Server) Close() {
 	s.closed.Store(true)
+	s.hear.stopHearing()
 	// Background batches first: none sends a note after the note-offs below.
 	s.bat.close()
 	s.mu.Lock()
@@ -408,6 +413,9 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 		cancel()
 		s.Close()
 	}()
+	if opts.Audio {
+		s.startHearing(ctx)
+	}
 	if uiListen != "" {
 		go s.serveUIRetrying(ctx, uiListen, logf)
 	}

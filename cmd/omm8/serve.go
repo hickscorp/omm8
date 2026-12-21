@@ -20,11 +20,12 @@ func serve(ctx context.Context, args []string) error {
 	record := fs.String("record", "", "record the session to this file")
 	ui := fs.String("ui", "", "also serve the web UI on this address, such as 127.0.0.1:8008")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
+	audio := fs.Bool("audio", false, "record the M8's audio in the background, for m8_state and m8_listen recent=true")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified}, *ui, *pty, logf)
+	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio}, *ui, *pty, logf)
 }
 
 // bridge serves the web UI only: the player's screen and buttons, and
