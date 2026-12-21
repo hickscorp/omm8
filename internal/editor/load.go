@@ -26,6 +26,9 @@ const browserDepth = 32
 // and presses EDIT only with the cursor on file's own entry. Everything
 // omm8 had seen of the old song is forgotten.
 func (e *Editor) Load(file string) (Loaded, error) {
+	if err := e.measured(); err != nil { // before going anywhere: loading presses EDIT
+		return Loaded{}, err
+	}
 	ld, b, prompt := e.layout().Load, e.layout().Browser, e.layout().Prompt
 	if ld.Title == "" {
 		return Loaded{}, errorf("this M8's profile doesn't say how loading shows")

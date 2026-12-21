@@ -123,7 +123,7 @@ func CheckConn(ctx context.Context, c *device.Conn, b wire.Buttons, count int, f
 	if b&wire.Edit == 0 {
 		return nil
 	}
-	if err := unmeasured(c); err != nil {
+	if err := Unmeasured(c); err != nil {
 		return err
 	}
 	check := func() (err error) {
@@ -165,7 +165,7 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 		// allow_dangerous lifts the guard on what EDIT does, not on where:
 		// an unmeasured M8's screen may be misread.
 		if (t.Chord|c.Held())&wire.Edit != 0 {
-			if err := unmeasured(c); err != nil {
+			if err := Unmeasured(c); err != nil {
 				c.Release(context.WithoutCancel(ctx))
 				return err
 			}
@@ -219,10 +219,10 @@ func CheckKeyjazz(v view.View, fw *profile.Firmware) error {
 		"move the cursor off the %s column, or to another view, to only hear it", v.Kind, col, col)}
 }
 
-// unmeasured refuses EDIT on an M8 whose profile was never measured, unless
+// Unmeasured refuses EDIT on an M8 whose profile was never measured, unless
 // omm8 was started with --unverified: its screen may be misread, and EDIT
 // would then write where nobody meant.
-func unmeasured(c *device.Conn) error {
+func Unmeasured(c *device.Conn) error {
 	p := c.Profile()
 	if p.Verified() || c.Unverified() {
 		return nil

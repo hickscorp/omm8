@@ -20,6 +20,9 @@ type Saved struct {
 // overwrite: otherwise the M8's question is cancelled and nothing is
 // saved.
 func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
+	if err := e.measured(); err != nil { // before going anywhere: saving presses EDIT
+		return Saved{}, err
+	}
 	sv := e.layout().Save
 	if sv.Title == "" {
 		return Saved{}, errorf("this M8's profile doesn't say how saving shows")

@@ -299,6 +299,11 @@ func (e *Editor) pressedEdit(chord wire.Buttons) {
 // itself, and waits for the screen to settle. It still keeps out of the
 // double-tap window.
 func (e *Editor) pressUnchecked(chord wire.Buttons) error {
+	if (chord|e.conn.Held())&wire.Edit != 0 {
+		if err := e.measured(); err != nil {
+			return err
+		}
+	}
 	if err := e.waitDoubleTap(chord); err != nil {
 		return err
 	}
@@ -313,10 +318,24 @@ func (e *Editor) pressUnchecked(chord wire.Buttons) error {
 	return err
 }
 
+// measured refuses EDIT on an M8 omm8 never measured, as the safety guard
+// does, for the presses that go past the guard (pressUnchecked, holdEdit)
+// and before saving or loading starts: allowed or not, EDIT then writes
+// where a misread screen says.
+func (e *Editor) measured() error {
+	if err := safety.Unmeasured(e.conn); err != nil {
+		return &Error{err.Error()}
+	}
+	return nil
+}
+
 // holdEdit holds EDIT down, out of the double-tap window, for a picker
 // (the effect picker, the character picker). what names it in the log.
 // releaseEdit must follow.
 func (e *Editor) holdEdit(what string) error {
+	if err := e.measured(); err != nil {
+		return err
+	}
 	if err := e.waitDoubleTap(wire.Edit); err != nil {
 		return err
 	}
