@@ -160,7 +160,12 @@ func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step stri
 		if err != nil {
 			return nil, err
 		}
-		return nil, nil2(ed.SetMixer(map[string]string{"OUTPUT VOL": mix["OUTPUT VOL"]}))
+		for _, k := range []string{"SPEAKER VOL", "OUTPUT VOL"} { // the label the M8 shows
+			if v, ok := mix[k]; ok {
+				return nil, nil2(ed.SetMixer(map[string]string{k: v}))
+			}
+		}
+		return nil, fmt.Errorf("no output level in %v", mix)
 	})
 	look("the effect settings", func(ed *editor.Editor) (any, error) {
 		fx, err := ed.ReadEffects()
