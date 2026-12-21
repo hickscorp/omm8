@@ -166,3 +166,36 @@ func TestPhraseSharedThroughChain(t *testing.T) {
 		r.fail(t, ed, err)
 	}
 }
+
+// The player moves the cursor right after omm8 took out the chain a missed
+// double tap inserted: omm8 stops, and doesn't follow the cursor to empty
+// the player's cell, which holds the same chain.
+func TestMissedTapRemovalInterrupted(t *testing.T) {
+	r := newRig(t)
+	stage := 0
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[3][0], m.Chains[5][0].Phrase = 5, 5
+		m.SetLast("song", 5)
+		m.MissDoubleTaps = 1
+		m.AfterPress = func(m *vm8.M8) {
+			switch {
+			case stage == 0 && m.Song[4][0] == 5:
+				stage = 1 // the missed double tap inserted chain 05
+			case stage == 1 && m.Song[4][0] == vm8.Empty:
+				stage = 2 // omm8 took it out again: the player goes up
+				m.PressLocked(wire.Up)
+			}
+		}
+	})
+	ed := r.editor()
+	ed.Observe()
+	_, err := ed.WritePhraseAt(4, 1, 0, map[int]Step{0: {Note: ptr("E-4")}}, false)
+	if !IsInterference(err) {
+		r.fail(t, ed, fmt.Errorf("want the user's move to stop omm8, got %v", err))
+	}
+	var col [5]int
+	r.m8.Do(func(m *vm8.M8) { col = [5]int{m.Song[3][0], m.Song[4][0], m.Chains[5][0].Phrase} })
+	if stage != 2 || col[0] != 5 || col[1] != vm8.Empty || col[2] != 5 {
+		t.Fatalf("stage %d; rows 03-04 of track 1 hold %X, chain 05 row 0 %X", stage, col[:2], col[2])
+	}
+}

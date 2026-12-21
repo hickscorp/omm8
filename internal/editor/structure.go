@@ -116,14 +116,17 @@ func (e *Editor) createTap(kind string) (view.View, error) {
 	}
 	back = e.placed(back)
 	for range 2 { // presses are sometimes dropped during playback
-		if back.CursorText == nil || *back.CursorText != number {
+		if back.Position() != cell || back.CursorText == nil || *back.CursorText != number {
 			break
 		}
 		if back, err = e.editPress("edit+option", "removing it again", nowEmpty); err != nil {
 			if !IsInterference(err) {
 				return back, err
 			}
-			back = e.placed(e.View())
+			// The cursor is the user's now. Never follow it: their cell may
+			// show the same number, and EDIT+OPTION there would empty it.
+			return back, &missedTap{fmt.Errorf("%w (%s %s, inserted at %s by a missed double tap, may still be there)",
+				err, kind, number, fmtPos(cell)), false}
 		}
 	}
 	cleared := back.Position() == cell && back.CursorText != nil && !isHexCell(back.CursorText)
