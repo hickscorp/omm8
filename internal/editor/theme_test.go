@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"testing"
 
 	"omm8/internal/vm8"
@@ -66,6 +67,24 @@ func TestThemes(t *testing.T) {
 			}
 			if rs := ed.Receipts(); len(rs) != 0 {
 				t.Errorf("a repeated write wrote %v", rs)
+			}
+			// The views off the main row: omm8 opens each and finds its way
+			// back, which the view map alone can't show in one colour.
+			r.m8.Do(func(m *vm8.M8) { m.Pool[0].Name = "KICK" })
+			for name, read := range map[string]func(*Editor) error{
+				"effect settings": func(ed *Editor) error { _, err := ed.ReadEffects(); return err },
+				"scale":           func(ed *Editor) error { _, err := ed.ReadScale(2); return err },
+				"pool":            func(ed *Editor) error { _, err := ed.ReadPool(); return err },
+				"modulators":      func(ed *Editor) error { _, err := ed.ReadMods(0); return err },
+				"groove":          func(ed *Editor) error { _, err := ed.OpenGroove(1); return err },
+			} {
+				ed = r.editor()
+				if err := read(ed); err != nil {
+					r.fail(t, ed, fmt.Errorf("%s: %w", name, err))
+				}
+				if _, err := ed.GotoView("song"); err != nil {
+					r.fail(t, ed, fmt.Errorf("back from %s: %w", name, err))
+				}
 			}
 		})
 	}
