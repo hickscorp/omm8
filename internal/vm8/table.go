@@ -61,6 +61,8 @@ func (m *M8) stepNumber(dir wire.Buttons) {
 		if m.table <= m.lastOf("instrument") {
 			m.inst = m.table
 		}
+	case "scale":
+		m.scale = clamp(m.scale+d, 0, m.lastOf("scale"))
 	}
 }
 

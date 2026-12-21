@@ -311,7 +311,7 @@ func TestSweepsKeepTheirWindows(t *testing.T) {
 // drawn.
 func TestMixer(t *testing.T) {
 	lay := profile.Fallback().Firmware.Layout
-	lay.Mixer = []profile.Cell{{Name: "MIX", Row: 17, Col: 28, Width: 2}, {Name: "INPUT", Row: 17, Col: 13, Width: 2}}
+	lay.Placed = map[string][]profile.Cell{"mixer": {{Name: "MIX", Row: 17, Col: 28, Width: 2}, {Name: "INPUT", Row: 17, Col: 13, Width: 2}}}
 	m := New(&lay)
 	// Half drawn: INPUT isn't shown yet.
 	m.Observe(view.View{Kind: "mixer", Params: map[string]string{"MIX": "E0"}}, at(1), false)

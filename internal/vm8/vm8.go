@@ -137,8 +137,15 @@ type M8 struct {
 	// Mixer holds the mixer's levels by name (mixer.go).
 	Mixer      map[string]int
 	mixerAt    string // the mixer cell under the cursor
-	effectsAt  int    // the effect setting under the cursor (effectRows)
 	mixerFresh bool   // the mixer just opened: it ignores the first move
+
+	// Effects holds the effect settings by name (effects.go).
+	Effects               map[string]int
+	effectsAt, effectsCol int // the effect settings' cursor: row and value (effectLines)
+
+	// Scales are the scales (scale.go).
+	Scales                    [16]Scale
+	scale, scaleRow, scaleCol int // the scale shown, and the cursor's row and column
 
 	// Project holds the project view's settings (project.go).
 	Project          Project
@@ -168,7 +175,7 @@ type M8 struct {
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
 		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
-		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}, Songs: map[string]bool{}, Dirs: map[string]bool{},
+		Mixer: newMixer(), mixerAt: "MX", Effects: newEffects(), Scales: newScales(), Project: Project{Tempo: 12000}, Songs: map[string]bool{}, Dirs: map[string]bool{},
 		files: files{saveDir: "/SONGS", loadDir: "/SONGS"}}
 	for r := range m.Song {
 		for t := range m.Song[r] {
@@ -471,7 +478,9 @@ func (m *M8) move(dir wire.Buttons, n int) {
 	case "mixer":
 		m.mixerMove(dir)
 	case "effect settings":
-		m.effectsMove(dr)
+		m.effectsMove(dr, dc)
+	case "scale":
+		m.scaleMove(dr, dc)
 	case "project":
 		m.projectMove(dir)
 	}
@@ -507,6 +516,10 @@ func (m *M8) navigate(dir wire.Buttons) {
 		m.kind = "groove"
 	case dir == wire.Down && m.kind == "groove":
 		m.kind = "phrase"
+	case dir == wire.Up && m.kind == "groove":
+		m.kind, m.scale = "scale", m.Project.Scale
+	case dir == wire.Down && m.kind == "scale":
+		m.kind = "groove"
 	case dir == wire.Down && m.kind == "song":
 		m.openMixer()
 	case dir == wire.Down && m.kind == "mixer":
@@ -541,6 +554,8 @@ func (m *M8) at() (*int, string) {
 		return &v, "mixer" // written back by adjust
 	case "project":
 		return nil, "project" // projectAdjust
+	case "effect settings", "scale":
+		return nil, m.kind // effectsAdjust, scaleAdjust
 	case "groove":
 		return &m.Grooves[m.groove][m.grooveRow], "ticks"
 	case "table":
@@ -685,8 +700,16 @@ func (m *M8) clear() {
 
 // adjust is edit+direction: small steps for left/right, large for up/down.
 func (m *M8) adjust(dir wire.Buttons) {
-	if m.kind == "project" {
+	dr, dc := step(dir)
+	switch m.kind {
+	case "project":
 		m.projectAdjust(dir)
+		return
+	case "effect settings":
+		m.effectsAdjust(dc - dr*m.prof.Firmware.Edit.BigStep)
+		return
+	case "scale":
+		m.scaleAdjust(dc)
 		return
 	}
 	p, col := m.at()
@@ -710,7 +733,6 @@ func (m *M8) adjust(dir wire.Buttons) {
 	case "transpose":
 		big = m.prof.Firmware.Edit.TransposeStep
 	}
-	dr, dc := step(dir)
 	d := dc - dr*big
 	switch col {
 	case "note":
@@ -799,6 +821,9 @@ func (m *M8) screen() [][]cell {
 	case "effect settings":
 		title = "EFFECT SETTINGS"
 		curRow, curCol, curW = m.drawEffects(put)
+	case "scale":
+		title = m.scaleTitle()
+		curRow, curCol, curW = m.drawScale(put)
 	case "project":
 		title = "PROJECT"
 		curRow, curCol, curW = m.drawProject(put)
@@ -944,6 +969,10 @@ func (m *M8) drawViewMap(g [][]cell, put putFunc) {
 	case "groove": // above the phrase
 		put(vm.FirstRow+1, vm.FirstCol+2, "G", white, black)
 		g[vm.FirstRow+1][vm.FirstCol+2].fg = accent
+	case "scale": // above the groove
+		put(vm.FirstRow+1, vm.FirstCol+2, "G", white, black)
+		put(vm.FirstRow, vm.FirstCol+2, "S", white, black)
+		g[vm.FirstRow][vm.FirstCol+2].fg = accent
 	default:
 		i := slices.Index(m.prof.Firmware.Nav.MainRow, m.kind)
 		g[vm.FirstRow+2][vm.FirstCol+i].fg = accent

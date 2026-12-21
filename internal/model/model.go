@@ -45,6 +45,8 @@ const (
 	Mods       = "inst. mods"
 	Instrument = "instrument"
 	Mixer      = "mixer"
+	Effects    = "effect settings"
+	Scale      = "scale"
 	Project    = "project"
 )
 
@@ -70,6 +72,12 @@ func GridKey(kind string, number, row int, column string) Key {
 // MixerKey is a parameter of the mixer.
 func MixerKey(label string) Key { return Key{Kind: Mixer, Column: label} }
 
+// EffectsKey is a value of the effect settings ("DELAY FEEDBACK").
+func EffectsKey(label string) Key { return Key{Kind: Effects, Column: label} }
+
+// ScaleKey is a value of a scale ("C EN", "KEY").
+func ScaleKey(number int, label string) Key { return Key{Kind: Scale, Number: number, Column: label} }
+
 // ProjectKey is a setting of the project view ("TEMPO").
 func ProjectKey(label string) Key { return Key{Kind: Project, Column: label} }
 
@@ -94,6 +102,10 @@ func (k Key) Name() string {
 		return fmt.Sprintf("instrument %02X mods %s", k.Number, k.Column)
 	case Mixer:
 		return "mixer " + k.Column
+	case Effects:
+		return "effects " + k.Column
+	case Scale:
+		return fmt.Sprintf("scale %02X %s", k.Number, k.Column)
 	case Project:
 		return "project " + k.Column
 	}
@@ -104,7 +116,7 @@ func (k Key) Name() string {
 // the mixer, the project.
 func (k Key) group() Key {
 	switch k.Kind {
-	case Instrument, Mods, Mixer, Project:
+	case Instrument, Mods, Mixer, Effects, Scale, Project:
 		return Key{Kind: k.Kind, Number: k.Number}
 	case Song:
 		return k
@@ -178,7 +190,7 @@ type Model struct {
 	formats  map[string]*regexp.Regexp
 	columns  map[string][]string // grid columns in order, by kind
 	gridRows int                 // rows a whole grid view shows (the layout's GridRows)
-	mixer    []string            // the mixer's cells (the layout's Mixer)
+	placed   map[string][]string // the names of the placed views' cells, by kind (the layout's Placed)
 	project  []string            // the project's settings (the layout's Project)
 	first    string              // what an instrument draws first (the layout's InstrumentFirst)
 
@@ -236,9 +248,11 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gridRows = lay.GridRows
-	m.mixer = nil
-	for _, c := range lay.Mixer {
-		m.mixer = append(m.mixer, c.Name)
+	m.placed = map[string][]string{}
+	for kind, cells := range lay.Placed {
+		for _, c := range cells {
+			m.placed[kind] = append(m.placed[kind], c.Name)
+		}
 	}
 	m.project = slices.Clone(lay.Project)
 	m.first = lay.InstrumentFirst
@@ -588,14 +602,19 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		}
 	case (v.Kind == Instrument || v.Kind == Mods) && v.Number != nil:
 		m.observeInstrument(v, now)
-	case v.Kind == Mixer && len(m.mixer) > 0:
-		for _, l := range m.mixer {
-			if value, ok := v.Params[l]; !ok || !m.wellFormed(Mixer, value) {
+	case (v.Kind == Mixer || v.Kind == Effects || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
+		names := m.placed[v.Kind]
+		for _, l := range names {
+			if value, ok := v.Params[l]; !ok || !m.wellFormed(v.Kind, value) {
 				return // half drawn
 			}
 		}
-		for _, l := range m.mixer {
-			m.put(MixerKey(l), strings.TrimSpace(v.Params[l]), now)
+		for _, l := range names {
+			k := Key{Kind: v.Kind, Column: l}
+			if v.Kind == Scale {
+				k.Number = *v.Number
+			}
+			m.put(k, strings.TrimSpace(v.Params[l]), now)
 		}
 	case v.Kind == Project:
 		for _, l := range m.project {
@@ -897,7 +916,7 @@ func (m *Model) Known() []string {
 	defer m.mu.Unlock()
 	set := map[string]bool{}
 	for k := range m.cells {
-		if k.Kind != Song && k.Kind != Mixer && k.Kind != Project { // not numbered
+		if k.Kind != Song && k.Kind != Mixer && k.Kind != Effects && k.Kind != Project { // not numbered
 			set[fmt.Sprintf("%s %02X", k.Kind, k.Number)] = true
 		}
 	}

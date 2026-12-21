@@ -218,8 +218,8 @@ is; without params, only read them.
   high-pass). OTT: parallel compression (00-80 mixes it in).
 Names and values are checked before the first press. To move levels in
 time with the song, use mixer effects in a phrase (VMV, VT1-VT8, DJC...:
-m8_docs effects). The effect settings (delay time, reverb size...) have no
-tool: m8_press on the view below the mixer.`,
+m8_docs effects). The effect settings (delay time, reverb size...) are
+m8_effects.`,
 		func(ctx context.Context, in mixerIn) (*mcp.CallToolResult, error) {
 			params := map[string]string{}
 			for l, v := range in.Params {
@@ -237,6 +237,80 @@ tool: m8_press on the view below the mixer.`,
 				}
 				return ed.ReadMixer()
 			})
+		})
+
+	type effectsIn struct {
+		Params map[string]string `json:"params,omitempty" jsonschema:"Settings by block and label, such as {\"DELAY FEEDBACK\": \"A0\", \"MODFX MOD TYPE\": \"PHASER\", \"DELAY TIME L:R\": \"30:30\"}; none only reads"`
+		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_effects", `Set the effect settings (the view below the mixer) by block and label,
+then answer every setting as it now is; without params, only read them.
+- MODFX: MOD TYPE (CHORUS, PHASER, FLANGER, or 00-02), MOD DEPTH, MOD
+  FREQ, STEREO WIDTH, REVERB SEND.
+- DELAY: TIME L, TIME R (in beats and fractions), FEEDBACK, STEREO
+  WIDTH, REVERB SEND.
+- REVERB: ROOM SIZE, DECAY, SHIMMER, MOD DEPTH, MOD FREQ, STEREO WIDTH.
+- Names are the block, a space and the label: "DELAY FEEDBACK". A pair
+  can be given as one: "DELAY TIME L:R": "30:30", "REVERB
+  DECAY:SHIMMER": "E0:00".
+- Values are hex 00-FF. They are the whole song's: the returns are
+  levels of m8_mixer (MX, DE, RE).
+Names and values are checked before the first press. The INPUT EQ
+buttons open EQ editors omm8 doesn't read yet.`,
+		func(ctx context.Context, in effectsIn) (*mcp.CallToolResult, error) {
+			params := map[string]string{}
+			for l, v := range in.Params {
+				name := strings.Join(strings.Fields(strings.ToUpper(l)), " ")
+				if _, dup := params[name]; dup {
+					return failed("%s is given twice", name), nil
+				}
+				params[name] = v
+			}
+			return s.edit(ctx, force(in.Force), func(ed *editor.Editor) (any, error) {
+				if len(params) > 0 {
+					if _, err := ed.SetEffects(params); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadEffects()
+			})
+		})
+
+	type scaleIn struct {
+		Number string            `json:"number" jsonschema:"Scale number (hex 00-0F); m8_project SCALE is the one the song uses"`
+		Params map[string]string `json:"params,omitempty" jsonschema:"Values by label, such as {\"KEY\": \"D\", \"F# EN\": \"ON\", \"F EN\": \"OFF\"}; none only reads"`
+		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_scale", `Set a scale's KEY and which notes are on, then answer the scale as it
+now is; without params, only read it.
+- A scale is the M8's, not the song's: changing one changes every song
+  that uses it. Prefer a scale no song of the user's uses, and pick it
+  with m8_project SCALE.
+- KEY: C C# D D# E F F# G G# A A# B.
+- "<NOTE> EN": ON or OFF (shown "--"), for C to B, counted from C.
+- Read only: "<NOTE> OFFSET" and "<NOTE> CENTS" (the note's tuning, in
+  semitones and hundredths), TUNE and TUNE CENTS (440.00), NAME.
+- The scale editor opens from the groove view, above a phrase: the song
+  needs one.
+Labels and values are checked before the first press.`,
+		func(ctx context.Context, in scaleIn) (*mcp.CallToolResult, error) {
+			params := map[string]string{}
+			for l, v := range in.Params {
+				name := strings.Join(strings.Fields(strings.ToUpper(l)), " ")
+				if _, dup := params[name]; dup {
+					return failed("%s is given twice", name), nil
+				}
+				params[name] = v
+			}
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				n := must(hexArg(in.Number, "number"))
+				if len(params) > 0 {
+					if _, err := ed.SetScale(n, params); err != nil {
+						return nil, err
+					}
+				}
+				return ed.ReadScale(n)
+			}))
 		})
 
 	type projectIn struct {

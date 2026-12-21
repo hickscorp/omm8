@@ -15,6 +15,15 @@ const grooveRows = 16
 // the number. The groove view opens only from a phrase, so the song needs
 // one.
 func (e *Editor) OpenGroove(number int) (view.View, error) {
+	v, err := e.reachGroove()
+	if err != nil {
+		return v, err
+	}
+	return e.stepTo(v, e.prof.Firmware.Nav.Groove.Kind, number)
+}
+
+// reachGroove opens the groove view on whichever groove it shows.
+func (e *Editor) reachGroove() (view.View, error) {
 	hop := e.prof.Firmware.Nav.Groove
 	if hop.Kind == "" {
 		return e.View(), errorf("omm8 doesn't know how to reach the groove view on this M8")
@@ -38,7 +47,7 @@ func (e *Editor) OpenGroove(number int) (view.View, error) {
 		}
 	}
 	e.at = nil
-	return e.stepTo(v, hop.Kind, number)
+	return v, nil
 }
 
 // SetGroove makes groove number exactly ticks: one value per step (00

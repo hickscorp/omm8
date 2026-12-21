@@ -22,7 +22,7 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 	// Every name and value is checked before the first press, so a typo
 	// changes nothing.
 	var names []string
-	for _, c := range e.layout().Mixer {
+	for _, c := range e.layout().Placed["mixer"] {
 		names = append(names, c.Name)
 	}
 	labels := make([]string, 0, len(params))

@@ -108,7 +108,7 @@ func (m *M8) drawMixer(put putFunc) (curRow, curCol, curW int) {
 	} {
 		put(l.r, l.c, l.s, white, black)
 	}
-	for _, c := range m.lay.Mixer {
+	for _, c := range m.lay.Placed["mixer"] {
 		put(c.Row, c.Col, fmt.Sprintf("%02X", m.Mixer[c.Name]), white, black)
 		if c.Name == m.mixerAt {
 			curRow, curCol, curW = c.Row, c.Col, c.Width

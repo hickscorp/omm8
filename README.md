@@ -204,7 +204,8 @@ talk to you while it runs: ask for the volume, change direction, or stop
 it. `m8_state` shows how it goes, and `m8_batch` with `stop: true` stops it
 at once. Keep quick requests (volume, play, stop) in the foreground, between
 or alongside the background work. Set levels (the main mix, a track's volume,
-the DJ filter) with `m8_mixer`, and the tempo, transpose, groove, scale or
+the DJ filter) with `m8_mixer`, the delay, reverb and chorus with
+`m8_effects`, and the tempo, transpose, groove, scale or
 name with `m8_project`. When the user asks to save, `m8_save` saves the song
 under its name (or a new one) and says where; it never replaces a song
 unless told to.
@@ -245,9 +246,9 @@ unless told to.
   a time and check the cursor before every EDIT. The safety guard refuses
   EDIT on LOAD, SAVE and NEW, but don't rely on it.
 - **Modulators and levels have their tools**: `m8_instrument` with `mods`
-  (`MOD1`, `MOD1 DEST`, `MOD1 AMT`...), and `m8_mixer`. Effect settings
-  (chorus, delay, reverb) have none: use `m8_press` (shift+down twice
-  from the song view).
+  (`MOD1`, `MOD1 DEST`, `MOD1 AMT`...), `m8_mixer`, and `m8_effects` for
+  the chorus, delay and reverb settings. `m8_scale` reads a scale and sets
+  its key and notes; a scale is the M8's, shared by every song that uses it.
 - **Saving**: `m8_save` saves under the project's `NAME`, or a new `name`
   it types first, into `/SONGS` or another `directory` that exists. A new
   name saves a new file; a song of that name is replaced only with

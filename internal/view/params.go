@@ -79,11 +79,11 @@ var (
 // the accent colour). A word at column 1 is always a label.
 func ParamLayout(s *raster.Screen, lay *profile.Layout) map[string]Param {
 	blocks := false
-	if len(lay.Mixer) > 0 || len(lay.Blocks) > 0 {
+	if len(lay.Placed) > 0 || len(lay.Blocks) > 0 {
 		lines := toLines(s.Lines())
 		kind, _, _ := title(lines, lay)
-		if kind == "mixer" && len(lay.Mixer) > 0 {
-			return placedParams(lines, lay.Mixer)
+		if cells := lay.Placed[kind]; len(cells) > 0 {
+			return placedParams(lines, cells)
 		}
 		blocks = slices.Contains(lay.Blocks, kind)
 	}

@@ -371,6 +371,12 @@ func cellKey(v view.View) (model.Key, bool) {
 		}
 	case "mixer":
 		return model.MixerKey(col), true
+	case model.Effects:
+		return model.EffectsKey(col), true
+	case model.Scale:
+		if v.Number != nil {
+			return model.ScaleKey(*v.Number, col), true
+		}
 	case "project":
 		return model.ProjectKey(col), true
 	case model.Mods:

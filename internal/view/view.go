@@ -370,9 +370,10 @@ func readParams(v *View, s *raster.Screen, cursor *raster.Highlight, lay *profil
 	v.CursorText = ptr(strings.TrimSpace(cursor.Text))
 	// The parameter whose value starts nearest left of the cursor, on its
 	// row; the larger label wins a tie (labels are tried in order). The
-	// mixer's values are placed: the cursor is on one or on none (the EQ
+	// values of the views the profile places (mixer, effect settings,
+	// scale) start where it says: the cursor is on one or on none (an EQ
 	// button, a value the profile leaves out).
-	placed := v.Kind == "mixer" && len(lay.Mixer) > 0
+	placed := len(lay.Placed[v.Kind]) > 0
 	best, bestCol := "", -1
 	for _, k := range slices.Sorted(maps.Keys(params)) {
 		p := params[k]

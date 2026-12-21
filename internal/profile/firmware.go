@@ -77,10 +77,12 @@ type Layout struct {
 	// Project are the project view's settings, by their labels on screen
 	// ("LIVE QUANTIZ"): the values m8_project sets and omm8 watches.
 	Project []string
-	// Mixer places the mixer view's values. Its labels are below their
-	// values or missing (track volumes), so they are named here, not read.
-	// Empty: the mixer is read like the other parameter screens.
-	Mixer []Cell
+	// Placed places the values of views whose labels can't be read as
+	// labels, by view kind: the mixer's are below their values or missing
+	// (track volumes), the effect settings' repeat in each block, and the
+	// scale's are its note names. They are named here, not read. A kind
+	// without cells is read like the other parameter screens.
+	Placed map[string][]Cell
 
 	// Blocks are the views laid out in blocks of labels under a head, such
 	// as the modulators (MOD1 over DEST, AMT...): there every label is named
@@ -233,6 +235,8 @@ type Navigation struct {
 	Groove Hop
 	// Effects is how the effect settings view opens from the mixer.
 	Effects Hop
+	// Scale is how the scale view opens from the groove view.
+	Scale Hop
 }
 
 // Hop is a view next to another, off the main row: its kind, and the
@@ -289,7 +293,10 @@ func (f Firmware) clone() Firmware {
 	l.Groove.Columns = slices.Clone(l.Groove.Columns)
 	l.TextParams = slices.Clone(l.TextParams)
 	l.Project = slices.Clone(l.Project)
-	l.Mixer = slices.Clone(l.Mixer)
+	l.Placed = maps.Clone(l.Placed)
+	for k, cells := range l.Placed {
+		l.Placed[k] = slices.Clone(cells)
+	}
 	l.Blocks = slices.Clone(l.Blocks)
 	l.CharPicker.Layouts = slices.Clone(l.CharPicker.Layouts)
 	l.CharPicker.Keys = slices.Clone(l.CharPicker.Keys)
@@ -360,15 +367,47 @@ var firmware6 = Firmware{
 		// The mixer of the Model:02 with the large font, toured on 6.6.5
 		// (md/protocol-notes.md). Left out: EQ (a sub-view) and the second
 		// INPUT volume ('--' until dual mono is on).
-		Mixer: []Cell{
-			{"OUTPUT VOL", 5, 13, 2},
-			{"TRACK 1", 12, 1, 2}, {"TRACK 2", 12, 4, 2}, {"TRACK 3", 12, 7, 2}, {"TRACK 4", 12, 10, 2},
-			{"TRACK 5", 12, 13, 2}, {"TRACK 6", 12, 16, 2}, {"TRACK 7", 12, 19, 2}, {"TRACK 8", 12, 22, 2},
-			{"MX", 17, 1, 2}, {"DE", 17, 4, 2}, {"RE", 17, 7, 2},
-			{"INPUT", 17, 13, 2}, {"USB", 17, 19, 2},
-			{"INPUT MX", 19, 13, 2}, {"INPUT DE", 20, 13, 2}, {"INPUT RE", 21, 13, 2},
-			{"USB MX", 19, 19, 2}, {"USB DE", 20, 19, 2}, {"USB RE", 21, 19, 2},
-			{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
+		Placed: map[string][]Cell{
+			"mixer": {
+				{"OUTPUT VOL", 5, 13, 2},
+				{"TRACK 1", 12, 1, 2}, {"TRACK 2", 12, 4, 2}, {"TRACK 3", 12, 7, 2}, {"TRACK 4", 12, 10, 2},
+				{"TRACK 5", 12, 13, 2}, {"TRACK 6", 12, 16, 2}, {"TRACK 7", 12, 19, 2}, {"TRACK 8", 12, 22, 2},
+				{"MX", 17, 1, 2}, {"DE", 17, 4, 2}, {"RE", 17, 7, 2},
+				{"INPUT", 17, 13, 2}, {"USB", 17, 19, 2},
+				{"INPUT MX", 19, 13, 2}, {"INPUT DE", 20, 13, 2}, {"INPUT RE", 21, 13, 2},
+				{"USB MX", 19, 19, 2}, {"USB DE", 20, 19, 2}, {"USB RE", 21, 19, 2},
+				{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
+			},
+			// Seen on 6.6.5: three blocks, named after the manual where
+			// the screen cuts a label short (MOD DEPTH:FRQ, TIME L:R).
+			// INPUT EQ opens an EQ editor: no value.
+			"effect settings": {
+				{"MODFX MOD TYPE", 5, 22, 10}, {"MODFX MOD DEPTH", 7, 22, 2}, {"MODFX MOD FREQ", 7, 25, 2},
+				{"MODFX STEREO WIDTH", 8, 22, 2}, {"MODFX REVERB SEND", 9, 22, 2},
+				{"DELAY TIME L", 12, 22, 2}, {"DELAY TIME R", 12, 25, 2}, {"DELAY FEEDBACK", 13, 22, 2},
+				{"DELAY STEREO WIDTH", 14, 22, 2}, {"DELAY REVERB SEND", 15, 22, 2},
+				{"REVERB ROOM SIZE", 18, 22, 2}, {"REVERB DECAY", 19, 22, 2}, {"REVERB SHIMMER", 19, 25, 2},
+				{"REVERB MOD DEPTH", 20, 22, 2}, {"REVERB MOD FREQ", 20, 25, 2}, {"REVERB STEREO WIDTH", 21, 22, 2},
+			},
+			// Seen on 6.6.5: KEY, then a row per note from C: EN (ON or
+			// --) and OFFSET in semitones and hundredths (-24.00 to
+			// +24.00, two cursor stops), TUNE (two stops) and NAME.
+			"scale": {
+				{"KEY", 5, 7, 2},
+				{"C EN", 7, 4, 2}, {"C OFFSET", 7, 7, 2}, {"C CENTS", 7, 10, 2},
+				{"C# EN", 8, 4, 2}, {"C# OFFSET", 8, 7, 2}, {"C# CENTS", 8, 10, 2},
+				{"D EN", 9, 4, 2}, {"D OFFSET", 9, 7, 2}, {"D CENTS", 9, 10, 2},
+				{"D# EN", 10, 4, 2}, {"D# OFFSET", 10, 7, 2}, {"D# CENTS", 10, 10, 2},
+				{"E EN", 11, 4, 2}, {"E OFFSET", 11, 7, 2}, {"E CENTS", 11, 10, 2},
+				{"F EN", 12, 4, 2}, {"F OFFSET", 12, 7, 2}, {"F CENTS", 12, 10, 2},
+				{"F# EN", 13, 4, 2}, {"F# OFFSET", 13, 7, 2}, {"F# CENTS", 13, 10, 2},
+				{"G EN", 14, 4, 2}, {"G OFFSET", 14, 7, 2}, {"G CENTS", 14, 10, 2},
+				{"G# EN", 15, 4, 2}, {"G# OFFSET", 15, 7, 2}, {"G# CENTS", 15, 10, 2},
+				{"A EN", 16, 4, 2}, {"A OFFSET", 16, 7, 2}, {"A CENTS", 16, 10, 2},
+				{"A# EN", 17, 4, 2}, {"A# OFFSET", 17, 7, 2}, {"A# CENTS", 17, 10, 2},
+				{"B EN", 18, 4, 2}, {"B OFFSET", 18, 7, 2}, {"B CENTS", 18, 10, 2},
+				{"TUNE", 19, 7, 4}, {"TUNE CENTS", 19, 11, 2}, {"NAME", 20, 7, 16},
+			},
 		},
 		Blocks:  []string{"inst. mods"},
 		Prompt:  Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
@@ -405,13 +444,15 @@ var firmware6 = Firmware{
 		// Seen on 6.6.5: the instrument view stops at 7F; the table view
 		// steps its own number on to FF (tables 80-FF, which phrases and
 		// tables play with TBX).
-		Last: map[string]int{"instrument": 0x7F, "table": 0xFF},
+		Last: map[string]int{"instrument": 0x7F, "table": 0xFF, "scale": 0x0F},
 		// The view map puts the modulators (M) above the instrument (I).
 		Mods: Hop{Kind: "inst. mods", There: "shift+up", Back: "shift+down"},
 		// The view map puts the groove (G) above the phrase (P).
 		Groove: Hop{Kind: "groove", There: "shift+up", Back: "shift+down"},
 		// The view map puts the effect settings (X) below the mixer (V).
 		Effects: Hop{Kind: "effect settings", There: "shift+down", Back: "shift+up"},
+		// The view map puts the scale (S) above the groove (G).
+		Scale: Hop{Kind: "scale", There: "shift+up", Back: "shift+down"},
 	},
 	Edit: Editing{
 		DoubleTap:      600 * time.Millisecond,
