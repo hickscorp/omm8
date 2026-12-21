@@ -133,11 +133,12 @@ func TestSpeed(t *testing.T) {
 }
 
 func TestHops(t *testing.T) {
-	// HOP 2 times back to row 0, then on: rows 0-2 three times, then 4-F
-	// (the HOP row takes no time).
+	// HOP 2 times back to row 0, then on: rows 0-2 three times, then 3-F
+	// (the HOP row takes no time while it hops, a row once its count has
+	// run out).
 	got := TableIn{Rows: table("0: 0C 40 |", "3: HOP20"), Instrument: true, TIC: "01"}.Explain(rules)
 	// The transpose and volume follow FX1's HOPs (seen on the M8, 6.6.5).
-	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0, 1, 2, 0, 1, 2, 0, 1, 2, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 21 rows")
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0, 1, 2, 0, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 22 rows")
 
 	got = TableIn{Rows: table("0: 0C 40 |", "3: HOP03")}.Explain(rules)
 	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0-2 once, then stops on row 3 (a HOP to its own row)")
@@ -166,6 +167,8 @@ func TestHopRowsTakeNoTime(t *testing.T) {
 	), Tempo: 120}.Explain(rules)
 	has(t, got, got.Loop, "play row 0 again and again: 1 row")
 	has(t, got, got.Loop, "row 1 takes no time (a HOP or THO there moves on at once): its volume 00, CHAFF never last a row")
+	got = TableIn{Rows: table("0: 00 7F |", "1: 00 00 | HOP00", "F: TIC0C")}.Explain(rules)
+	has(t, got, got.Loop, "row 1 takes no time (a HOP or THO there moves on at once): its volume 00 never lasts a row")
 	if strings.Contains(show(got), "row 1 is never played") {
 		t.Errorf("a row passed is not a row never played:\n%s", show(got))
 	}
@@ -181,6 +184,36 @@ func TestHopRowsTakeNoTime(t *testing.T) {
 	if strings.Contains(show(got), "takes no time") {
 		t.Errorf("nothing is lost:\n%s", show(got))
 	}
+}
+
+// A HOP row takes no time only when it hops: once a counted HOP's count has
+// run out, its row lasts a row and what is on it plays (seen on the M8,
+// 6.6.5: TIC0C, row 1 volume 00 with HOP10 between rows of volume 7F, gave
+// a silence 0.5-0.75 s into every note; HOP00 there gave none).
+func TestSpentHopTakesARow(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: 00 7F |",
+		"1: 00 00 | HOP10",
+		"2: 00 7F |",
+		"F: TIC0C",
+	), Tempo: 120}.Explain(rules)
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 17 rows, 204 ticks")
+	has(t, got, got.Loop, "row 1 takes no time while its HOP hops; once the HOP's count has run out it lasts a row and its volume 00 plays")
+	if s := show(got); strings.Contains(s, "never lasts") || strings.Contains(s, "never last ") {
+		t.Errorf("row 1's volume plays once a loop:\n%s", s)
+	}
+
+	// A THO the column reaches after the spent HOP still moves it on at
+	// once (seen on the M8, 6.6.5: no silence from row 2's volume 00).
+	got = TableIn{Rows: table(
+		"0: 00 7F |",
+		"1: 00 7F | HOP10",
+		"2: 00 00 | --- THO00",
+		"F: TIC0C TIC0C TIC0C",
+	), Tempo: 120}.Explain(rules)
+	has(t, got, got.Loop, "transpose and volume, FX1 play rows 0, 0, 1 again and again: 3 rows, 36 ticks")
+	has(t, got, got.Loop, "FX2, FX3 play rows 0-1 again and again: 2 rows")
+	has(t, got, got.Loop, "row 2 takes no time (a HOP or THO there moves on at once): its volume 00 never lasts a row")
 }
 
 // Each FX column runs at the speed of a TIC in it, the transpose and

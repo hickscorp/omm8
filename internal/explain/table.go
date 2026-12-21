@@ -97,22 +97,26 @@ func fxCells(rows []map[string]string) []cell {
 }
 
 // cycle is where one column plays: the rows it plays first, then the rows
-// it plays again and again, and the rows it only passes.
+// it plays again and again, and the rows it passes.
 type cycle struct {
 	first, loop []int
 	paused      bool // a HOP to its own row stops it there
-	// passed are the rows it reaches and leaves at once: a row with a HOP
-	// or a THO takes no time (seen on the M8, 6.6.5).
+	// passed are the rows it reaches and leaves at once at least once: a
+	// row whose THO or HOP moves it on takes no time (seen on the M8,
+	// 6.6.5). A counted HOP's row is in first or loop too, as it plays
+	// once its count has run out.
 	passed []int
 }
 
 // play follows column col (0 transpose and volume, 1-3 an FX column) from
 // row 0: a THO moves the columns on its row, HOP only its own (the
 // transpose and volume follow FX1's); HOP XY jumps to row Y X times (X 0:
-// always), and a HOP to its own row pauses there. A HOP's count starts
-// again once it lets the column go on. A row with a HOP or a THO takes no
-// time: the column goes on at once, and the row is not one it plays (seen
-// on the M8, 6.6.5).
+// always), and a HOP to its own row pauses there. A row whose THO or HOP
+// moves the column on takes no time: the column goes on at once, and the
+// row is not one it plays then. Once a HOP's count has run out, its row is
+// an ordinary row: it lasts a row and what is on it plays (seen on the M8,
+// 6.6.5); then the count starts again (the manual doesn't say when it
+// does).
 func play(rows []map[string]string, col int) cycle {
 	col = max(col, 1)
 	counts := make([]int, len(rows))
@@ -146,6 +150,7 @@ func play(rows []map[string]string, col int) cycle {
 				next = y
 			default:
 				counts[r] = 0
+				flow = false
 			}
 		}
 		if flow {
@@ -160,7 +165,8 @@ func play(rows []map[string]string, col int) cycle {
 // tho is the row a THO on this row sends the columns on it to. The M8
 // moved the columns on the row when the THO played, not one out of step
 // (seen on 6.6.5); play follows each column alone, so it moves a column
-// when that column reaches the row, which the M8 has not shown.
+// when that column reaches the row: a column put out of step by a HOP,
+// reaching the THO row later, was moved too (seen on 6.6.5).
 func tho(row map[string]string) (int, bool) {
 	for col := 1; col <= 3; col++ {
 		if strings.TrimSpace(row[fmt.Sprintf("fx%d", col)]) == "THO" {
@@ -293,26 +299,47 @@ func (in TableIn) Explain(rules Rules) Table {
 		}
 		out.Loop = append(out.Loop, s)
 	}
-	// What a column passes on a HOP or THO row never lasts a row.
+	// What a column passes on a HOP or THO row doesn't last a row then: never,
+	// unless the column also plays the row (a counted HOP whose count has
+	// run out).
 	for r, row := range rows {
-		var lost []string
-		if slices.Contains(cycles[0].passed, r) {
-			if v := strings.TrimSpace(row["transpose"]); !noTranspose(v) {
-				lost = append(lost, "transpose "+v)
-			}
-			if v := strings.TrimSpace(row["volume"]); !empty(v) {
-				lost = append(lost, "volume "+v)
+		var lost, spent []string
+		add := func(col int, what string) {
+			c := cycles[col]
+			switch {
+			case !slices.Contains(c.passed, r):
+			case slices.Contains(c.first, r) || slices.Contains(c.loop, r):
+				spent = append(spent, what)
+			default:
+				lost = append(lost, what)
 			}
 		}
+		if v := strings.TrimSpace(row["transpose"]); !noTranspose(v) {
+			add(0, "transpose "+v)
+		}
+		if v := strings.TrimSpace(row["volume"]); !empty(v) {
+			add(0, "volume "+v)
+		}
 		for col := 1; col <= 3; col++ {
-			if x := cellAt(row, r, col); x != nil && !slices.Contains([]string{"HOP", "THO", "TIC"}, x.cmd) &&
-				slices.Contains(cycles[col].passed, r) {
-				lost = append(lost, x.String())
+			if x := cellAt(row, r, col); x != nil && !slices.Contains([]string{"HOP", "THO", "TIC"}, x.cmd) {
+				add(col, x.String())
 			}
 		}
 		if len(lost) > 0 {
+			verb := "lasts"
+			if len(lost) > 1 {
+				verb = "last"
+			}
 			out.Loop = append(out.Loop, fmt.Sprintf("row %X takes no time (a HOP or THO there moves on at once): "+
-				"its %s never last a row (seen on the M8)", r, strings.Join(lost, ", ")))
+				"its %s never %s a row (seen on the M8)", r, strings.Join(lost, ", "), verb))
+		}
+		if len(spent) > 0 {
+			verb := "plays"
+			if len(spent) > 1 {
+				verb = "play"
+			}
+			out.Loop = append(out.Loop, fmt.Sprintf("row %X takes no time while its HOP hops; once the HOP's count has run out "+
+				"it lasts a row and its %s %s (seen on the M8)", r, strings.Join(spent, ", "), verb))
 		}
 	}
 
@@ -326,10 +353,10 @@ func (in TableIn) Explain(rules Rules) Table {
 			}
 		}
 		switch {
-		case n == 0 && slices.Contains(cy.passed, c.row):
-			return "never for a row: a HOP or THO on its row moves on at once"
 		case n == 0 && slices.Contains(cy.first, c.row):
 			return "once, at the start"
+		case n == 0 && slices.Contains(cy.passed, c.row):
+			return "never for a row: a HOP or THO on its row moves on at once"
 		case n == 0:
 			return "never"
 		case cy.paused:
