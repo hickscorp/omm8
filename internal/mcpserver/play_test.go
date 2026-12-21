@@ -1,8 +1,10 @@
 package mcpserver
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"omm8/internal/view"
 	"omm8/internal/vm8"
@@ -94,5 +96,26 @@ func TestPlayWarnsUnlessCuedInLiveMode(t *testing.T) {
 	out := call(t, cs, "m8_play", map[string]any{})
 	if !strings.Contains(out, "track 1: loops at empty row 01 back to row 00") || !strings.Contains(out, "unless cued") {
 		t.Fatalf("play: %s", out)
+	}
+}
+
+// With the rows playing scrolled off the song view, m8_listen says why it
+// has no position, and gives the last one seen before, with its age.
+func TestListenPlayingOffScreen(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	withAudio(s, sine440, sine440)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0x20][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0x20}
+	})
+	s.listening.saw(position{at: time.Now().Add(-2 * time.Second), text: "song row 20"})
+	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1}))
+	tl := v["timeline"].([]any)
+	if at, _ := tl[0].(map[string]any)["at"].(string); !strings.HasPrefix(at, "song row 20 (seen ") {
+		t.Errorf("timeline: %v", tl)
+	}
+	if notes := fmt.Sprint(v["notes"]); !strings.Contains(notes, "no song position while the rows playing were off the song view's screen (its cursor on row 00)") {
+		t.Errorf("notes: %s", notes)
 	}
 }
