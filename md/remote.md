@@ -32,7 +32,7 @@ So the work is in omm8, and it helps a desktop as much as a Pi.
 (`mcp.NewStreamableHTTPHandler`), stateful, at `/mcp`:
 
 ```sh
-omm8 serve --http :8765 --token-file ~/.config/omm8/token --audio --ui :8008
+omm8 serve --http :8765 --tokens ~/.config/omm8/tokens --audio --ui :8008
 ```
 
 - **One server, many sessions.** `getServer` returns the same `Server` for
@@ -101,13 +101,16 @@ recordings, so the player always knows which agent moved their cursor.
 ### Roles
 
 The token's role decides which tools a session gets. `tools/list` shows only
-those, so an agent never tries what it can't do:
+those, so an agent never tries what it can't do. These roles are about
+access, and kept with the token. They are not the roles of `serve --tools`
+and `omm8 prompt` (compose, autopilot, perform, conduct), which pick tools
+for a way of working: a session would get the tools both allow.
 
-| Role    | Tools                                                                                                                                           |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `watch` | `m8_state`, `m8_read`, `m8_screen`, `m8_redraw`, `m8_docs`, and `m8_listen` without `start_playback`                                            |
-| `play`  | `watch`, plus what never touches the cursor: `m8_midi_note`, `m8_midi_cc`, `m8_midi_cue`                                                        |
-| `edit`  | everything: the writes, `m8_press`, `m8_keyjazz`, `m8_goto`, `m8_play`, `m8_stop`, `m8_midi_map`, `m8_claim`, `m8_listen` with `start_playback` |
+| Role    | Tools                                                                                                                                                                                       |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `watch` | `m8_state`, `m8_screen`, `m8_redraw`, `m8_docs`, `m8_manual`, `m8_read` of what omm8 has seen (reading the rest visits screens with presses), and `m8_listen` without `start_playback`      |
+| `play`  | `watch`, plus what never touches the cursor: `m8_midi_note`, `m8_midi_cc`, `m8_midi_cue` in live mode (outside it, a cue first enters live mode, a turn), and `m8_batch` of those           |
+| `edit`  | everything: the writes, every read, `m8_press`, `m8_keyjazz`, `m8_goto`, `m8_play`, `m8_stop`, `m8_midi_map`, `m8_midi_mappings`, `m8_claim`, `m8_batch`, `m8_listen` with `start_playback` |
 
 `play` is the jamming role: MIDI moves parameters and plays notes whatever
 the M8 shows, so any number of `play` agents can play at once without
@@ -128,7 +131,8 @@ holds **the turn**:
   studio/claude-code (holds the turn), laptop/goose".
 - **Only the holder moves the cursor.** Another `edit` session's write
   answers `NOT YOUR TURN: studio/claude-code has it`, a status like BUSY,
-  with nothing pressed. Its reads, listens and MIDI go on as usual.
+  with nothing pressed. Its reads of what omm8 has seen, listens and MIDI go
+  on as usual.
 - **`m8_turn`** asks for the turn (`ask=true`), passes it (`give="NAME"`),
   lets it go (`release=true`), or says who has it and who waits (no
   arguments). The holder's next answers say who asked.
@@ -169,8 +173,8 @@ runs, so the M8's audio is decoded once for every listener. Measure first.
 - A systemd user unit (`omm8 serve --http … --audio --ui …`) in the README's
   install section, with the udev rule and `loginctl enable-linger` so it runs
   without a login.
-- Measure on a Pi Zero 2 W: screen decoding, the observer's gap at 120 BPM
-  ([protocol-notes.md](protocol-notes.md)), and audio recording, which may be
+- Measure on a Pi Zero 2 W: screen decoding, whether the observer keeps up
+  at 120 BPM ([architecture.md](architecture.md#known-gaps)), and audio recording, which may be
   the heaviest part. If the Zero is too slow, recommend a Pi 4 or 5.
 - Discovery (mDNS `_omm8._tcp`) would make the URL `http://m8.local:8765`.
   It's nice to have, after the rest works.
