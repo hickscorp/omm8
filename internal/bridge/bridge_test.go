@@ -97,8 +97,9 @@ func TestM8cThroughPTY(t *testing.T) {
 	if _, what := m.UserActive(); what != "pressed down" {
 		t.Fatalf("user activity %q", what)
 	}
-	m8c.Write([]byte{'K', 60, 100}) // keyjazz is the player playing too
-	m8c.Write([]byte{'K', 0xFF})
+	m8c.Write([]byte{'C', byte(wire.Down)}) // held when m8c leaves
+	m8c.Write([]byte{'K', 60, 100})         // keyjazz is the player playing too
+	m8c.Write([]byte{'K', 0xFF})            // m8c 2.x's note off: two bytes
 	time.Sleep(100 * time.Millisecond)
 	if _, what := m.UserActive(); what != "played note 60 (keyjazz)" {
 		t.Fatalf("user activity after keyjazz %q", what)
@@ -109,6 +110,19 @@ func TestM8cThroughPTY(t *testing.T) {
 	if err := conn.Err(); err != nil {
 		t.Fatalf("m8c's D ended omm8's connection: %v", err)
 	}
+	if held := conn.PlayerHeld(); held != 0 {
+		t.Fatalf("after m8c's D the player still holds %s", held)
+	}
+
+	// A three-byte note off (omm8's own) loses nothing either.
+	m8c.Write([]byte{'K', 60, 100})
+	m8c.Write([]byte{'K', 0xFF, 0})
+	m8c.Write([]byte{'C', byte(wire.Down)})
+	time.Sleep(100 * time.Millisecond)
+	if held := conn.PlayerHeld(); held != wire.Down {
+		t.Fatalf("after a three-byte note off the player holds %s, want down", held)
+	}
+	m8c.Write([]byte{'C', 0})
 	cancel()
 	select {
 	case err := <-done:

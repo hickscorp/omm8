@@ -162,13 +162,22 @@ func (b *Bridge) waitForServe(port io.ReadWriter, served <-chan struct{}) {
 func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 	buf := make([]byte, 4096)
 	var pending []byte
+	afterOff := false // the last message was a two-byte keyjazz off
 	for ctx.Err() == nil {
 		n, err := port.Read(buf)
 		pending = append(pending, buf[:n]...)
 		for len(pending) > 0 {
-			size := messageSize(pending[0])
+			if afterOff && pending[0] == 0 {
+				// The velocity of a three-byte keyjazz off (omm8's own):
+				// part of the off, not a message.
+				afterOff = false
+				pending = pending[1:]
+				continue
+			}
+			size := messageSize(pending)
 			if size == 0 { // unknown: skip a byte
 				b.logf("bridge: unknown message byte %#x", pending[0])
+				afterOff = false
 				pending = pending[1:]
 				continue
 			}
@@ -178,6 +187,7 @@ func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 			if herr := b.handle(ctx, port, pending[:size]); herr != nil {
 				return herr
 			}
+			afterOff = size == 2 && pending[0] == 'K'
 			pending = pending[size:]
 		}
 		if err != nil {
@@ -190,15 +200,23 @@ func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 	return nil
 }
 
-// messageSize is the length of the message m8c starts with first, or 0
-// if it is not one omm8 knows.
-func messageSize(first byte) int {
-	switch first {
+// messageSize is the length of the message pending starts with, 0 if it is
+// not one omm8 knows, or more than len(pending) when its end has not come.
+// A keyjazz off is two bytes, K FF, as m8c 2.x sends it: waiting for a
+// velocity would take the next message's first byte for it.
+func messageSize(pending []byte) int {
+	switch pending[0] {
 	case 'E', 'R', 'D':
 		return 1
 	case 'C':
 		return 2
 	case 'K':
+		if len(pending) < 2 {
+			return 2 // the note tells the size
+		}
+		if pending[1] == 0xFF {
+			return 2
+		}
 		return 3
 	}
 	return 0
