@@ -543,6 +543,10 @@ the rows not given.
 - Tables 80-FF belong to no instrument: TBX in a phrase or table runs one
   beside the track's notes. They have no TBL.TIC: a TIC command in the
   table sets its speed.
+- The answer says what the table does: its speed, the rows each column
+  loops and for how long at the tempo omm8 last saw, the chance of each
+  CHA, what each RNL and RND randomizes, and the commands that change the
+  whole song (the player's too).
 - Read m8_docs tables first.`,
 		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
 			if (in.Instrument == "") == (in.Table == "") {
@@ -589,8 +593,15 @@ the rows not given.
 						return nil, err
 					}
 				}
-				_, err := ed.SetTable(n, rows, in.Exact)
-				return nil, err
+				v, err := ed.SetTable(n, rows, in.Exact)
+				if err != nil {
+					return nil, err
+				}
+				// What the table does now, worked out from its rows: no presses.
+				if does, ok := ed.ExplainTable(n, v); ok {
+					return map[string]any{"table": fmt.Sprintf("%02X", n), "does": does}, nil
+				}
+				return nil, nil
 			}))
 		})
 }

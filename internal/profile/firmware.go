@@ -19,8 +19,15 @@ type Firmware struct {
 	Edit     Editing
 	// FX is the global effect commands, in the order edit+left/right cycles
 	// them (it wraps around), with the help text shown for value 00.
-	FX     []FXCommand
-	Safety Safety
+	FX []FXCommand
+	// SongFX are the commands that act on the whole song wherever they
+	// play: in a table or phrase the player shares, they change the
+	// player's song too.
+	SongFX []string
+	// TicksPerBeat is how many ticks a beat has: the unit of a groove's
+	// steps and of a table's TIC.
+	TicksPerBeat int
+	Safety       Safety
 }
 
 // FXCommand is an effect command and its help text at value 00.
@@ -274,6 +281,7 @@ func (f Firmware) clone() Firmware {
 	f.Nav.Step = maps.Clone(f.Nav.Step)
 	f.Nav.Last = maps.Clone(f.Nav.Last)
 	f.FX = slices.Clone(f.FX)
+	f.SongFX = slices.Clone(f.SongFX)
 	f.Safety.DangerousProjectItems = slices.Clone(f.Safety.DangerousProjectItems)
 	f.Safety.SafeProjectRows = slices.Clone(f.Safety.SafeProjectRows)
 	f.Safety.KeyjazzRecords = maps.Clone(f.Safety.KeyjazzRecords)
@@ -395,7 +403,9 @@ var firmware6 = Firmware{
 		NoteInsertStep: true, // Model:02, firmware 6.6.5
 		TempoBigStep:   10,   // the tempo is decimal: edit+up adds 10 (6.6.5)
 	},
-	FX: fx6,
+	FX:           fx6,
+	SongFX:       songFX6(),
+	TicksPerBeat: 24, // the default groove is 6 ticks a 16th [p. 26]
 	Safety: Safety{
 		DangerousProjectItems: []string{
 			"NEW", "LOAD", "SAVE", "USB-DRIVE", "SETTINGS", "UNUSED", "PHRASES", "INST/TBL",

@@ -1,0 +1,144 @@
+package explain
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+var rules = Rules{
+	SongFX:       []string{"TPO", "TSP", "VMV", "DJC"},
+	Help:         map[string]string{"TSP": "GLOBAL TRANSP.:0", "VMV": "MIX VOLUME:00"},
+	TicksPerBeat: 24,
+}
+
+// table is 16 rows from lines such as "0: PVB00 RNL25 CHA80" (effects) or
+// "0: 0C 40 |" (transpose and volume, then effects after the bar).
+func table(lines ...string) []map[string]string {
+	rows := make([]map[string]string, tableRows)
+	for i := range rows {
+		rows[i] = map[string]string{"transpose": "--", "volume": "--"}
+		for c := 1; c <= 3; c++ {
+			rows[i][fmt.Sprintf("fx%d", c)] = "---"
+			rows[i][fmt.Sprintf("fx%d_value", c)] = "00"
+		}
+	}
+	for _, l := range lines {
+		var r int
+		fmt.Sscanf(l, "%X:", &r)
+		rest := strings.TrimSpace(l[strings.Index(l, ":")+1:])
+		if nv, fx, ok := strings.Cut(rest, "|"); ok {
+			f := strings.Fields(nv)
+			rows[r]["transpose"], rows[r]["volume"] = f[0], f[1]
+			rest = fx
+		}
+		for c, x := range strings.Fields(rest) {
+			if x == "---" {
+				continue
+			}
+			rows[r][fmt.Sprintf("fx%d", c+1)] = x[:3]
+			rows[r][fmt.Sprintf("fx%d_value", c+1)] = x[3:]
+		}
+	}
+	return rows
+}
+
+func show(t Table) string {
+	b, _ := json.MarshalIndent(t, "", " ")
+	return string(b)
+}
+
+// has fails unless one of lines contains want.
+func has(t *testing.T, got Table, lines []string, want string) {
+	t.Helper()
+	for _, l := range lines {
+		if strings.Contains(l, want) {
+			return
+		}
+	}
+	t.Errorf("no line has %q:\n%s", want, show(got))
+}
+
+// The vibrato that wavers (m8_docs generative 2.2): table 80 at TIC60.
+func TestWaveringVibrato(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: PVB00 RNL25 CHA80",
+		"1: HOP00 HOP00 HOP00",
+		"F: TIC60 TIC60 TIC60",
+	), Tempo: 120}.Explain(rules)
+	if want := "TIC60 on row F: a row every 96 ticks (4 beats, 2.00 s at 120 BPM)"; got.Speed != want {
+		t.Errorf("speed %q, want %q", got.Speed, want)
+	}
+	has(t, got, got.Loop, "FX1, FX2, FX3 play rows 0-1 again and again: 2 rows, 192 ticks (8 beats, 4.00 s at 120 BPM)")
+	has(t, got, got.Loop, "row F is never played (a TIC there still sets the speed)")
+	has(t, got, got.Chance, "row 0: PVB00 RNL25 plays CHA80 = about 50% of the time")
+	has(t, got, got.Random, "row 0 RNL25: randomizes PVB00: its first digit by up to 2 and its second by up to 5")
+	has(t, got, got.Random, "once a loop of 192 ticks (8 beats, 4.00 s at 120 BPM), about 50% of the time (CHA80)")
+	if len(got.Song) != 0 {
+		t.Errorf("nothing acts on the whole song:\n%s", show(got))
+	}
+}
+
+// The drift that drifts (2.3): RND re-rolls the commands left of it.
+func TestDrift(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: LF302 LF402",
+		"1: RND01 RND07",
+		"2: HOP01 HOP01",
+		"F: TIC18 TIC18",
+	), Instrument: true, TIC: "06"}.Explain(rules)
+	if !strings.HasPrefix(got.Speed, "TIC18 on row F: a row every 24 ticks (1 beats; the tempo is not known yet: m8_project reads it)") {
+		t.Errorf("speed %q", got.Speed)
+	}
+	has(t, got, got.Loop, "FX1, FX2 play rows 0 once, then rows 1-2 again and again: 2 rows")
+	has(t, got, got.Random, "row 1 RND07: randomizes the previous command, RND01")
+	has(t, got, got.Random, "row 1 RND01: randomizes the previous command: its first digit by up to 0 and its second by up to 1")
+}
+
+// A conductor table: a random transpose of the whole song, most of the time.
+func TestWholeSong(t *testing.T) {
+	got := TableIn{Rows: table(
+		"0: TSPFA RNL06 CHAC0",
+		"1: --- --- ---",
+		"1: THO00",
+		"F: TIC30",
+	), Tempo: 90}.Explain(rules)
+	has(t, got, got.Loop, "play rows 0-1 again and again: 2 rows, 96 ticks (4 beats, 2.67 s at 90 BPM)")
+	has(t, got, got.Song, "row 0 TSPFA (GLOBAL TRANSP.) changes the whole song, the player's too: once a loop")
+	has(t, got, got.Song, "about 75% of the time (CHAC0)")
+	has(t, got, got.Random, "row 0 RNL06: randomizes TSPFA: its first digit by up to 0 and its second by up to 6")
+}
+
+func TestSpeed(t *testing.T) {
+	for _, c := range []struct {
+		in   TableIn
+		want string
+	}{
+		{TableIn{}, "no TIC: a TIC on the phrase row of its TBX, or in the table, sets its speed"},
+		{TableIn{Instrument: true}, "its instrument's TBL.TIC, not seen yet (m8_read the instrument)"},
+		{TableIn{Instrument: true, TIC: "06", Tempo: 120}, "its instrument's TBL.TIC 06: a row every 6 ticks (0.25 beats, 0.12 s at 120 BPM)"},
+		{TableIn{Instrument: true, TIC: "00"}, "its instrument's TBL.TIC 00: a row each time a note triggers the instrument"},
+		{TableIn{Rows: table("F: TICFF")}, "TICFF on row F: a row every 5 ms (200 Hz), whatever the tempo"},
+		{TableIn{Rows: table("0: TIC06 TIC0C")}, "TIC06 on row 0, TIC0C on row 0: the FX columns run at their own speeds, so no times are given"},
+	} {
+		if got := c.in.Explain(rules).Speed; got != c.want {
+			t.Errorf("speed %q, want %q", got, c.want)
+		}
+	}
+}
+
+func TestHops(t *testing.T) {
+	// HOP 2 times back to row 0, then on: rows 0-3 three times, then 4-F.
+	got := TableIn{Rows: table("0: 0C 40 |", "3: HOP20"), Instrument: true, TIC: "01"}.Explain(rules)
+	has(t, got, got.Loop, "transpose and volume plays rows 0-F again and again: 16 rows")
+	has(t, got, got.Loop, "FX1 plays rows 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, A, B, C, D, E, F again and again: 24 rows")
+
+	got = TableIn{Rows: table("0: 0C 40 |", "3: HOP03")}.Explain(rules)
+	has(t, got, got.Loop, "FX1 plays rows 0-2 once, then stops on row 3 (a HOP to its own row)")
+
+	got = TableIn{Rows: table("0: 0C 40 | VMV40", "4: THO00", "8: 00 7F |")}.Explain(rules)
+	has(t, got, got.Loop, "play rows 0-4 again and again: 5 rows")
+	has(t, got, got.Loop, "row 8 is never played")
+	has(t, got, got.Song, "row 0 VMV40 (MIX VOLUME) changes the whole song, the player's too: once a loop")
+}

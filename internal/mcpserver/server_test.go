@@ -537,3 +537,31 @@ func TestShallowDeepClone(t *testing.T) {
 		t.Fatalf("deep clone: %s\nchain %X %+v", out, c, m8.Chains[c][:2])
 	}
 }
+
+// m8_set_table answers what the table does, at the tempo omm8 last saw.
+func TestSetTableExplains(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Phrases[0][0].Note = 50
+	})
+	call(t, cs, "m8_project", map[string]any{})
+	out := call(t, cs, "m8_set_table", map[string]any{"table": "80", "rows": []any{
+		map[string]any{"row": "0", "fx1": "PVB00", "fx2": "RNL25", "fx3": "CHA80"},
+		map[string]any{"row": "1", "fx1": "HOP00", "fx2": "HOP00", "fx3": "HOP00"},
+		map[string]any{"row": "F", "fx1": "TIC60", "fx2": "TIC60", "fx3": "TIC60"},
+	}})
+	for _, want := range []string{
+		`"table": "80"`,
+		"TIC60 on row F: a row every 96 ticks (4 beats, 2.00 s at 120 BPM)",
+		"FX1, FX2, FX3 play rows 0-1 again and again: 2 rows",
+		"row F is never played (a TIC there still sets the speed)",
+		"row 0: PVB00 RNL25 plays CHA80 = about 50% of the time",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}

@@ -1,0 +1,38 @@
+package editor
+
+import (
+	"omm8/internal/explain"
+	"omm8/internal/model"
+	"omm8/internal/view"
+)
+
+// ExplainTable says what table number does, from v, the table as the
+// screen shows it, and what omm8 has seen of its instrument's TBL.TIC and
+// the project's TEMPO: no presses. False when v is not the whole table.
+func (e *Editor) ExplainTable(number int, v view.View) (explain.Table, bool) {
+	if v.Kind != "table" || v.Number == nil || *v.Number != number || len(v.Rows) != gridLen {
+		return explain.Table{}, false
+	}
+	in := explain.TableIn{Instrument: e.HasInstrument(number)}
+	for _, r := range v.Rows {
+		in.Rows = append(in.Rows, r.Cells)
+	}
+	if e.model != nil {
+		if in.Instrument {
+			if tic, ok := e.model.Instrument(number)["TBL.TIC"]; ok {
+				in.TIC = tic.Value
+			}
+		}
+		if t, ok := e.model.Get(model.ProjectKey("TEMPO")); ok {
+			if whole, hundredths, ok := parseTempo(t.Value); ok {
+				in.Tempo = float64(whole) + float64(hundredths)/100
+			}
+		}
+	}
+	fw := e.prof.Firmware
+	rules := explain.Rules{SongFX: fw.SongFX, TicksPerBeat: fw.TicksPerBeat, Help: map[string]string{}}
+	for _, c := range fw.FX {
+		rules.Help[c.Name] = c.Help
+	}
+	return in.Explain(rules), true
+}

@@ -83,3 +83,18 @@ var fx6 = []FXCommand{
 	{"OTC", "OTT COLOR:-100%"},
 	{"OTI", "OTT TIME:10%"},
 }
+
+// songFX6 are the commands of firmware 6.6.5 that act on the whole song:
+// the tempo, the global transpose, groove and scale, and the mixer and
+// effect commands (VMV to OTI, the third group of edit+left/right).
+func songFX6() []string {
+	out := []string{"TPO", "TSP", "GGR", "SCG"}
+	mixer := false
+	for _, c := range fx6 {
+		mixer = mixer || c.Name == "VMV"
+		if mixer {
+			out = append(out, c.Name)
+		}
+	}
+	return out
+}

@@ -38,6 +38,7 @@ Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `mod
 | `internal/view`        | A screen to a View: kind, number, cursor cell, grid rows, parameters, playback, prompt.                                                       |
 | `internal/model`       | Snapshots, who changed what, changes, staleness.                                                                                              |
 | `internal/songflow`    | How the song plays from the cells seen: loops at empty cells, the SNG and HOPFF that change them.                                             |
+| `internal/explain`     | What a table does, from its rows and the tempo: loops, speed, chance, randomness, commands on the whole song.                                 |
 | `internal/observer`    | Settled screens to the model.                                                                                                                 |
 | `internal/safety`      | Refuses EDIT on prompts and dangerous project items; the checked press sequence.                                                              |
 | `internal/editor`      | Checked navigation and edits, receipts, the declarative writes and reads.                                                                     |
