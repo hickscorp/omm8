@@ -42,7 +42,12 @@ commands:
   replay [--steps] [-v] FILE
                 what a recording shows: the M8, its profile, the screen at
                 the end (or before each press with --steps), and its packets
+  config        the settings files and what they set
   version       the version, as "omm8 X.Y.Z"
+
+Settings files give the flags of screen, press, serve and bridge their
+defaults: ~/.config/omm8/config.json, then .omm8/config.json in the
+current directory; a flag given on the command line wins (md/cli.md).
 
 --unverified allows EDIT on an M8 omm8 has not measured (another model,
 firmware or font).
@@ -75,6 +80,8 @@ func main() {
 		err = call(ctx, args, out)
 	case "replay":
 		err = replay(args, out)
+	case "config":
+		err = config(args, out)
 	case "version", "--version":
 		fmt.Fprintln(out, "omm8", appVersion())
 		return

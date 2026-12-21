@@ -80,6 +80,8 @@ claude mcp add m8 --scope user -- "$(command -v omm8)" serve --ui 127.0.0.1:8008
 
 Then `/mcp` in a session shows it connected. For Goose, Oh My Pi and the server's options, see [md/clients.md](md/clients.md), and for which models do well, [md/models.md](md/models.md).
 
+Options you always use, such as `--ui` or `--port`, can go in a settings file instead (`~/.config/omm8/config.json`, or `.omm8/config.json` in a project): see [md/cli.md](md/cli.md#settings-file).
+
 A good first prompt: _"Call m8_state, then read the song and tell me what is in it."_ The server tells the agent how to work, and its `m8_docs` tool holds an M8 reference (effects, instruments, modulation, tables, shortcuts). The agent can't load or delete songs, start a new project or change system settings unless you ask for it: omm8's safety guard refuses those presses otherwise.
 
 ## Compose with the agent

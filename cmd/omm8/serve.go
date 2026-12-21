@@ -22,7 +22,7 @@ func serve(ctx context.Context, args []string) error {
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	audio := fs.Bool("audio", false, "record the M8's audio in the background, for m8_state and m8_listen recent=true")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
-	if err := fs.Parse(args); err != nil {
+	if err := parseWithSettings(fs, "serve", args); err != nil {
 		return err
 	}
 	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio}, *ui, *pty, logf)
@@ -37,7 +37,7 @@ func bridge(ctx context.Context, args []string) error {
 	listen := fs.String("listen", "127.0.0.1:8008", "address of the web UI; empty for none")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
-	if err := fs.Parse(args); err != nil {
+	if err := parseWithSettings(fs, "bridge", args); err != nil {
 		return err
 	}
 	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified})
