@@ -166,7 +166,8 @@ func (e *Editor) setTempo(value string) (view.View, error) {
 	}
 	e.placed(v)
 	big := e.prof.Firmware.Edit.TempoBigStep
-	if v, err = e.adjust(readDecimal, whole, big, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
+	// The highest tempo is unmeasured: no overshoot up (top = whole).
+	if v, err = e.adjust(readDecimal, whole, big, whole, func(n int) string { return fmt.Sprintf("%03d", n) }); err != nil {
 		return v, err
 	}
 	if v, err = e.Press("right"); err != nil {
@@ -176,7 +177,7 @@ func (e *Editor) setTempo(value string) (view.View, error) {
 	if p, ok := e.params()["TEMPO"]; !ok || row == nil || *row != p.Row || v.CursorText == nil || len(strings.TrimSpace(*v.CursorText)) != 2 {
 		return v, errorf("expected TEMPO's hundredths right of its beats per minute (%s)", v.Summary())
 	}
-	return e.adjust(readDecimal, hundredths, big, func(n int) string { return fmt.Sprintf(".%02d", n) })
+	return e.adjust(readDecimal, hundredths, big, 99, func(n int) string { return fmt.Sprintf(".%02d", n) })
 }
 
 // ReadProject returns the project's settings by label.

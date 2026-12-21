@@ -396,7 +396,8 @@ func (e *Editor) checkPlace(v view.View, doing string) error {
 }
 
 // check tells whether a cell's new value is what the presses can produce:
-// "" if so, "dropped" if a press was dropped, or what went wrong.
+// "" if so, "dropped" if a press was dropped, "twice" if relative presses
+// landed twice (a retry after a late draw), or what went wrong.
 type check func(before, after string) string
 
 // nowEmpty accepts a cell that reads empty ("--", "---") after a delete.
@@ -467,6 +468,19 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 		if w.Position() != cell {
 			return w, leftCell(key, doing, w)
 		}
+		if after = cursorValue(w); after == before {
+			continue
+		}
+		// The first presses may have landed after all, drawn later than
+		// LateCell: then the value moves on, and relative chords (edit+up)
+		// applied twice. Wait for it, so chk sees the value as it ends.
+		late := after
+		w = e.waitFor(func(u view.View) bool {
+			return u.Position() != cell || cursorValue(u) != late
+		}, e.waits().LateCell)
+		if w.Position() != cell {
+			return w, leftCell(key, doing, w)
+		}
 		after = cursorValue(w)
 	}
 	if e.model != nil {
@@ -493,6 +507,14 @@ func (e *Editor) editPress(chords, doing string, chk check) (view.View, error) {
 	case "":
 	case "dropped":
 		r.note(droppedNote)
+	case "twice":
+		if retried == 0 {
+			return w, &Interference{fmt.Sprintf("%s: moved twice as far as omm8's presses while omm8 was %s: someone else edited it; stopped",
+				key.Name(), doing)}
+		}
+		// Not someone else's edit: the caller reads the value and goes on
+		// from it (adjust plans its next presses from there).
+		r.note("the M8 drew omm8's first presses late, and they landed as well as the retry's: the value moved twice as far")
 	default:
 		return w, &Interference{fmt.Sprintf("%s: %s while omm8 was %s: someone else edited it; stopped",
 			key.Name(), problem, doing)}

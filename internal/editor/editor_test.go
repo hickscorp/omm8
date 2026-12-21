@@ -1091,3 +1091,44 @@ func TestMissedTapThenNoWayBack(t *testing.T) {
 		}
 	})
 }
+
+// Relative presses the M8 draws late, after omm8 has pressed them again,
+// land twice: omm8 sees the value move on, and goes on from it to the value
+// asked for, instead of answering ok on a value that then moves.
+func TestLatePressesLandTwice(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	var changes, held int
+	r.m8.Do(func(m *vm8.M8) {
+		m.Phrases[0][0].Note, m.Phrases[0][0].Volume = 48, 0x10
+		last := 0x10
+		m.AfterPress = func(m *vm8.M8) {
+			v := &m.Phrases[0][0].Volume
+			if *v == last {
+				return
+			}
+			changes++
+			switch {
+			case changes <= 2: // the first presses: drawn only later
+				held += *v - last
+				*v = last
+			case changes == 4: // the retry's presses are in: the first ones land
+				d := held
+				time.AfterFunc(50*time.Millisecond, func() {
+					r.m8.Do(func(m *vm8.M8) { m.Phrases[0][0].Volume += d })
+				})
+			}
+			last = *v
+		}
+	})
+	if _, err := ed.WritePhrase(map[int]Step{0: {Volume: ptr("30")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	time.Sleep(200 * time.Millisecond) // any change still to land
+	if v := r.m8.Phrases[0][0].Volume; v != 0x30 || changes < 4 {
+		t.Fatalf("phrase 00 row 0 volume %02X after %d changes", v, changes)
+	}
+}

@@ -6,21 +6,24 @@ import (
 	"testing"
 
 	"omm8/internal/view"
+	"omm8/internal/vm8"
 )
 
 func TestPlanNudge(t *testing.T) {
 	for _, c := range []struct {
-		cur, target, big int
-		chords           string
+		cur, target, big, top int
+		chords                string
 	}{
-		{0, 0x10, 16, "edit+up*1"},
-		{0, 0x03, 16, "edit+right*3"},
-		{0x20, 0x1D, 16, "edit+left*3"},
-		{0x00, 0x0F, 16, "edit+up*1 edit+left*1"}, // overshoot and come back
-		{0x40, 0x31, 16, "edit+down*1 edit+right*1"},
-		{0xF8, 0xFF, 16, "edit+right*7"}, // overshoot would pass FF
+		{0, 0x10, 16, 0xFF, "edit+up*1"},
+		{0, 0x03, 16, 0xFF, "edit+right*3"},
+		{0x20, 0x1D, 16, 0xFF, "edit+left*3"},
+		{0x00, 0x0F, 16, 0xFF, "edit+up*1 edit+left*1"}, // overshoot and come back
+		{0x40, 0x31, 16, 0xFF, "edit+down*1 edit+right*1"},
+		{0xF8, 0xFF, 16, 0xFF, "edit+right*7"},            // overshoot would pass FF
+		{0x10, 0x7A, 16, 0x7F, "edit+up*6 edit+right*10"}, // or pass the highest volume
+		{0x10, 0x7A, 16, 0xFF, "edit+up*7 edit+left*6"},
 	} {
-		p := planNudge(c.cur, c.target, c.big)
+		p := planNudge(c.cur, c.target, c.big, c.top)
 		if p.chords != c.chords || p.expect != c.target {
 			t.Errorf("%02X to %02X: %q expecting %02X, want %q", c.cur, c.target, p.chords, p.expect, c.chords)
 		}
@@ -164,5 +167,28 @@ func TestCellValues(t *testing.T) {
 	}
 	if !view.MultiCell("00> 00 00 00 00 00 00") {
 		t.Error("a chord is not taken for several cells")
+	}
+}
+
+// A volume near the highest the M8 takes is reached without overshooting
+// it: the M8 stops at 7F, and the steps back would land short, which looked
+// like a dropped press.
+func TestVolumeNearTheTop(t *testing.T) {
+	r := newRig(t)
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(1, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) { m.Phrases[0][0].Note, m.Phrases[0][0].Volume = 48, 0x10 })
+	if _, err := ed.WritePhrase(map[int]Step{0: {Volume: ptr("7A")}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if v := r.m8.Phrases[0][0].Volume; v != 0x7A {
+		t.Fatalf("phrase 00 row 0 volume %02X", v)
+	}
+	for _, rc := range ed.Receipts() {
+		if len(rc.Notes) > 0 {
+			t.Fatalf("%s: %v (the M8 stopped at 7F, and no press was dropped)", rc.Cell, rc.Notes)
+		}
 	}
 }

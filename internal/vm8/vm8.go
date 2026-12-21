@@ -692,6 +692,12 @@ func (m *M8) adjust(dir wire.Buttons) {
 		if *p != Off {
 			*p = clamp(*p+d, 0, 119)
 		}
+	case "volume": // the M8 stops at its highest volume
+		top := 0xFF
+		if mv := m.prof.Firmware.Edit.MaxVolume; mv > 0 {
+			top = mv
+		}
+		*p = clamp(*p+d, 0, top)
 	case "fx": // within the command's group, as on the M8
 		lo, hi := 0, m.mixerFX()
 		if *p >= hi {

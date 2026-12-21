@@ -53,8 +53,9 @@ type nudge struct {
 
 // planNudge plans the presses from cur toward target: big steps first, then
 // small ones. When the remainder is more than half a big step it is cheaper
-// to overshoot by one big step and come back, if that stays in 00-FF.
-func planNudge(cur, target, big int) nudge {
+// to overshoot by one big step and come back, if that stays in 0-top: past
+// the column's highest the M8 stops, and the small steps back go wrong.
+func planNudge(cur, target, big, top int) nudge {
 	d := target - cur
 	sign := signedStep(d)
 	nBig, remainder := abs(d)/big, abs(d)%big
@@ -62,7 +63,7 @@ func planNudge(cur, target, big int) nudge {
 	nSmall := remainder
 	if remainder > big/2 {
 		overshoot := cur + (nBig+1)*big*sign
-		if overshoot >= 0 && overshoot <= 0xFF {
+		if overshoot >= 0 && overshoot <= top {
 			nBig++
 			nSmall = big - remainder
 			smallStep = -sign
@@ -97,13 +98,14 @@ func planNudge(cur, target, big int) nudge {
 func twoHex(n int) string { return fmt.Sprintf("%02X", n) }
 
 // adjust changes the value under the cursor to target with edit+arrows:
-// big is the edit+up/down step, and format writes a value for messages as
+// big is the edit+up/down step, top the highest value the column takes
+// (or a lower one an overshoot must not pass: the target), and format writes a value for messages as
 // the screen shows it (twoHex, a note name, a decimal tempo). Every batch
 // of presses is checked: the new value must be one the presses can produce
 // (some may be dropped). Anything else means the user changed it
 // meanwhile: Interference. A value that does not move (a limit) is an
 // *Error.
-func (e *Editor) adjust(read reader, target, big int, format func(int) string) (view.View, error) {
+func (e *Editor) adjust(read reader, target, big, top int, format func(int) string) (view.View, error) {
 	v := e.View()
 	probed := false
 	var err error
@@ -125,7 +127,7 @@ func (e *Editor) adjust(read reader, target, big int, format func(int) string) (
 			}
 			continue
 		}
-		p := planNudge(cur, target, big)
+		p := planNudge(cur, target, big, top)
 		before := cur
 		chk := func(_, _ string) string {
 			got, ok := read(e.View())
@@ -136,6 +138,8 @@ func (e *Editor) adjust(read reader, target, big int, format func(int) string) (
 				return ""
 			case explained(before, got, p.bigStep, p.nBig, p.smallStep, p.nSmall):
 				return "dropped"
+			case explained(before, got, p.bigStep, 2*p.nBig, p.smallStep, 2*p.nSmall):
+				return "twice"
 			}
 			return fmt.Sprintf("went from %s to %s, omm8's presses lead to %s", format(before), format(got), format(p.expect))
 		}
@@ -172,7 +176,11 @@ func (e *Editor) setHex(value *int, big int) (view.View, error) {
 			big = e.prof.Firmware.Edit.TransposeStep
 		}
 	}
-	return e.adjust(cursorHex, *value, big, twoHex)
+	top := 0xFF
+	if v.CursorColumn != nil && *v.CursorColumn == "volume" && e.prof.Firmware.Edit.MaxVolume > 0 {
+		top = e.prof.Firmware.Edit.MaxVolume
+	}
+	return e.adjust(cursorHex, *value, big, top, twoHex)
 }
 
 // hexArg reads an optional hex argument: nil leaves alone, "" clears.
@@ -248,7 +256,7 @@ func (e *Editor) setNote(note string) (view.View, error) {
 		}
 		v = e.stepDrawn(v, true)
 	}
-	return e.adjust(readNote, target, e.prof.Firmware.Edit.NoteStep, view.NoteName)
+	return e.adjust(readNote, target, e.prof.Firmware.Edit.NoteStep, target, view.NoteName) // the highest note is unmeasured: no overshoot up
 }
 
 // stepDrawn waits, briefly, for the step under the cursor to show the
@@ -308,7 +316,7 @@ func (e *Editor) SetParam(label, value string) (view.View, error) {
 	target := strings.ToUpper(strings.TrimSpace(value))
 	if hex2.MatchString(target) {
 		n, _ := hex(target)
-		return e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, twoHex)
+		return e.adjust(leadingHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
 	}
 	return e.cycleTo(label, target)
 }
@@ -421,6 +429,13 @@ func (e *Editor) cycle(label, doing string, match func(string) bool) (v view.Vie
 			}
 		}
 	}
+	// The last step's value: each step above checks only the value it
+	// starts from.
+	if text := shown(); match(text) {
+		return v, seen, true, nil
+	} else if !slices.Contains(seen, text) {
+		seen = append(seen, text)
+	}
 	return v, seen, false, nil
 }
 
@@ -479,7 +494,7 @@ func (e *Editor) setFX(row, slot int, command, value string) (view.View, error) 
 	if _, err = e.MoveCursor(&row, col+"_value"); err != nil {
 		return v, carried(err)
 	}
-	w, err := e.adjust(cursorHex, *n, e.prof.Firmware.Edit.BigStep, twoHex)
+	w, err := e.adjust(cursorHex, *n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex)
 	return w, carried(err)
 }
 
@@ -587,7 +602,7 @@ func (e *Editor) setCells(label, value string, shown view.Param) (view.View, err
 		if cur, ok := cursorHex(e.View()); ok && cur == n {
 			continue
 		}
-		if v, err = e.adjust(cursorHex, n, e.prof.Firmware.Edit.BigStep, twoHex); err != nil {
+		if v, err = e.adjust(cursorHex, n, e.prof.Firmware.Edit.BigStep, 0xFF, twoHex); err != nil {
 			return v, annotate(err, fmt.Sprintf(" (cell %d of %s)", i+1, label))
 		}
 	}
