@@ -9,7 +9,8 @@
 //
 // Each change is attributed:
 //   - "omm8" when the cell is one the editor said it would edit (or in the
-//     same row or instrument: inserting a command also writes its value);
+//     same row or instrument: inserting a command also writes its value),
+//     or one omm8's MIDI moved since it was last seen (Moved);
 //   - "user" otherwise. Values only change through edits, so a change to a
 //     cell omm8 was not editing is the user's, even during an omm8 action.
 //     Cursor and view moves count as the user's only when omm8 has not
@@ -276,6 +277,7 @@ type Model struct {
 	userWhat    string
 	targets     map[Key]time.Time // cells the editor is editing, until when (forever while it runs)
 	windows     map[Key]time.Time // cells a sweep moves (ExpectFor), until when: apart, so no action shortens them
+	moved       map[Key]time.Time // cells omm8's MIDI moved (Moved), when its last move of each ended
 	setUp       map[int]bool      // instruments omm8 set up (SetUp)
 	rawUntil    time.Time         // raw presses can edit any cell: omm8's until then
 	written     map[Key]string    // values omm8 wrote, until seen again
@@ -391,6 +393,38 @@ func (m *Model) ExpectFor(k Key, d time.Duration) {
 	if until.After(m.windows[k]) {
 		m.windows[k] = until
 	}
+}
+
+// Moved says omm8's MIDI moves k (a CC mapped to it) from now, for lasts
+// (a sweep; 0 for one CC): a change of k seen until settle after it ends
+// is omm8's (as with ExpectFor), and so is the next change seen of k when
+// k was last seen before the move ended. The M8 sets a mapped value
+// wherever its view is: the move changed it out of sight, and seen later,
+// when omm8 or the player opens its view, the change is omm8's still.
+func (m *Model) Moved(k Key, lasts, settle time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	end := m.now().Add(lasts)
+	if until := end.Add(settle); until.After(m.windows[k]) {
+		m.windows[k] = until
+	}
+	if m.moved == nil {
+		m.moved = map[Key]time.Time{}
+	}
+	if end.After(m.moved[k]) {
+		m.moved[k] = end
+	}
+}
+
+// movedUnseen tells whether omm8's MIDI moved k, or the same value in
+// another view (the pool's DRY is the instrument's), after k was last
+// seen, at seen (Moved). The caller holds the lock.
+func (m *Model) movedUnseen(k Key, seen time.Time) bool {
+	if seen.Before(m.moved[k]) {
+		return true
+	}
+	t, same, ok := m.twin(k)
+	return ok && same && seen.Before(m.moved[t])
 }
 
 // EndAction ends the editor's action: its cells (the targets Expect set)
@@ -510,7 +544,7 @@ func (m *Model) put(k Key, value string, now time.Time) (source string) {
 	delete(m.written, k)
 	if had && old.Value != value {
 		src := m.source(k, now)
-		if wrote && (mine == value || mine == anyValue) {
+		if wrote && (mine == value || mine == anyValue) || m.movedUnseen(k, old.Seen) {
 			src = "omm8"
 		}
 		m.seq++

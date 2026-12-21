@@ -418,9 +418,9 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 	s.mu.Unlock()
 	target, note := "", ""
 	switch {
-	case len(moves) > 0: // what the CC changes on screen is omm8's doing
+	case len(moves) > 0: // what the CC changes is omm8's doing, seen now or later
 		for _, l := range moves {
-			s.model.ExpectFor(l.key, time.Duration(max(durationMS, 0))*time.Millisecond+time.Second)
+			s.model.Moved(l.key, time.Duration(max(durationMS, 0))*time.Millisecond, time.Second)
 		}
 		target = " (" + strings.Join(names, ", ") + ")"
 	case len(on) > 0:

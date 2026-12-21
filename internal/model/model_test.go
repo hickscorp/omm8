@@ -281,6 +281,52 @@ func TestShorterValueIsAChange(t *testing.T) {
 	}
 }
 
+// A value omm8's MIDI moved while its view was not on screen, seen long
+// after, is omm8's change, and the instrument omm8 set up stays its own
+// (device pass: CUTOFF, AMP and RES, moved from the project view, were
+// the player's once seen, and the instrument's TYPE change was refused).
+// A change seen after the value was seen since the move is the player's.
+func TestMovesSeenLater(t *testing.T) {
+	m := newModel()
+	now := at(0)
+	m.now = func() time.Time { return now }
+	inst := func(cutoff, res string) view.View {
+		return view.View{Kind: Instrument, Number: ptr(0), Params: map[string]string{"TYPE": "WAVSYNTH", "CUTOFF": cutoff, "RES": res, "DRY": "C0"}}
+	}
+	pool := func(dry string) view.View {
+		return view.View{Kind: Pool, Rows: []view.Row{{Row: 0, Cells: map[string]string{"NAME": "------------", "DRY": dry}}}}
+	}
+	m.Observe(inst("20", "00"), at(0), true)
+	m.Observe(pool("C0"), at(0), true)
+	m.SetUp(0)
+	m.Observe(songView(nil, 0, 0, "track1"), at(1), true)
+	now = at(2)
+	m.Moved(InstrumentKey(0, "CUTOFF"), 0, time.Second)
+	m.Moved(InstrumentKey(0, "DRY"), 3*time.Second, time.Second) // a sweep
+	m.Observe(inst("FF", "00"), at(30), true)
+	m.Observe(pool("80"), at(31), true)
+	cs := m.ChangesSince("test")
+	if len(cs) != 2 {
+		t.Fatalf("changes %+v", cs)
+	}
+	for _, c := range cs {
+		if c.Source != "omm8" {
+			t.Fatalf("omm8's move seen later taken for the player's: %+v", c)
+		}
+	}
+	if !m.OwnInstrument(0) {
+		t.Fatal("omm8's moves ended its ownership of the instrument")
+	}
+	// Seen since the move: the player's change after it is theirs.
+	m.Observe(inst("10", "00"), at(40), false)
+	if cs := m.ChangesSince("test"); len(cs) != 1 || cs[0].Source != "user" {
+		t.Fatalf("the player's change: %+v", cs)
+	}
+	if m.OwnInstrument(0) {
+		t.Fatal("still own after the player changed it")
+	}
+}
+
 // TestSweepsKeepTheirWindows checks that ending one sweep or action keeps
 // the window of a longer sweep.
 func TestSweepsKeepTheirWindows(t *testing.T) {
