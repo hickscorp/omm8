@@ -80,6 +80,7 @@ type M8 struct {
 	phraseRow, phrCol  int
 	groove, grooveRow  int // shown in the groove view
 	inst               int // the current instrument, shown in the instrument view
+	instAt, modAt      int // the cursors of the instrument and modulators views (instrument.go)
 	table              int // shown in the table view
 	tableRow, tableCol int
 	last               map[string]int // last value inserted, by column
@@ -155,6 +156,12 @@ type M8 struct {
 	eqFrom       string // the view an EQ editor opened from
 	eqRow, eqCol int    // its cursor: parameter and band
 
+	// Instruments are the instruments, by number (instrument.go).
+	Instruments [128]Instrument
+	losing      *losePrompt // LOSE CHANGES TO INSTRUMENT? shows
+	message     string      // the message at the bottom (ASSIGNED MIDIMAP), shown a moment from messageAt
+	messageAt   time.Time
+
 	// Pool is the instrument pool, by instrument (pool.go).
 	Pool                      [128]PoolSlot
 	poolRow, poolCol, poolTop int // the pool's cursor, and the first instrument shown
@@ -212,6 +219,9 @@ func New(p profile.Profile) *M8 {
 		for r := range m.Tables[t] {
 			m.Tables[t][r] = emptyTableRow()
 		}
+	}
+	for i := range m.Instruments {
+		m.Instruments[i] = newInstrument()
 	}
 	for g := range m.Grooves {
 		for r := range m.Grooves[g] {
@@ -354,6 +364,7 @@ func (m *M8) setButtons(b wire.Buttons) {
 	down := b &^ was
 	if down != 0 {
 		m.presses++
+		m.message = "" // a press redraws the bottom of the screen
 		if m.DropPresses[b] > 0 {
 			m.DropPresses[b]--
 			m.buttons = was // dropped
@@ -390,7 +401,7 @@ func (m *M8) setButtons(b wire.Buttons) {
 	if m.eqKey(b, down) || m.mappingsKey(b, was) {
 		return
 	}
-	if m.fileKey(down, was == wire.Edit && b == 0 && m.editOnly) {
+	if m.fileKey(down, was == wire.Edit && b == 0 && m.editOnly) || m.loseKey(down, was == wire.Edit && b == 0 && m.editOnly) {
 		m.editOnly = b == wire.Edit && was == 0
 		return
 	}
@@ -522,6 +533,12 @@ func (m *M8) move(dir wire.Buttons, n int) {
 		m.mapMove(dr, dc)
 	case "mix eq", "modfx eq", "delay eq", "reverb eq":
 		m.eqMove(dr, dc)
+	case "instrument":
+		m.instAt = paramMove(m.instCellsNow(), m.instAt, dr, dc)
+	case "inst. mods":
+		if m.Instruments[m.inst].Type != 0 {
+			m.modAt = paramMove(m.modCells(), m.modAt, dr, dc)
+		}
 	case "project":
 		m.projectMove(dir)
 	}
@@ -556,7 +573,7 @@ func (m *M8) navigate(dir wire.Buttons) {
 	case dir == wire.Down && m.kind == "inst. mods":
 		m.kind = "instrument"
 	case dir == wire.Up && m.kind == "inst. mods":
-		m.kind, m.poolRow, m.poolCol = "instrument pool", m.inst, 0
+		m.kind, m.poolRow = "instrument pool", m.inst // the column stays from the last visit
 		m.poolMove(0, 0)
 	case dir == wire.Down && m.kind == "instrument pool":
 		m.kind = "inst. mods"
@@ -612,6 +629,9 @@ func (m *M8) at() (*int, string) {
 		return m.tableAt()
 	case "instrument":
 		return nil, "instrument"
+	case "phrase":
+	default:
+		return nil, m.kind // the MIDI mappings, and any view without cells: EDIT does nothing
 	}
 	s := &m.Phrases[m.phrase][m.phraseRow]
 	col := m.columns()[m.phrCol]
@@ -770,6 +790,12 @@ func (m *M8) adjust(dir wire.Buttons) {
 	case "mix eq", "modfx eq", "delay eq", "reverb eq":
 		m.eqAdjust(dr, dc)
 		return
+	case "instrument":
+		m.instAdjust(dr, dc)
+		return
+	case "inst. mods":
+		m.modAdjust(dr, dc)
+		return
 	}
 	p, col := m.at()
 	if p == nil {
@@ -870,6 +896,10 @@ func (m *M8) screen() [][]cell {
 		kind = "files"
 		curRow, curCol, curW = m.drawFiles(put)
 	}
+	if m.losing != nil {
+		kind = "prompt"
+		curRow, curCol, curW = m.drawLose(put)
+	}
 	switch kind {
 	case "song":
 		title = "SONG"
@@ -903,7 +933,7 @@ func (m *M8) screen() [][]cell {
 		curRow, curCol, curW = m.drawInstrument(put)
 	case "inst. mods":
 		title = fmt.Sprintf("INST. MODS %02X", m.inst)
-		curRow, curCol, curW = 5, 1, 0
+		curRow, curCol, curW = m.drawMods(put)
 	case "mix eq", "modfx eq", "delay eq", "reverb eq":
 		title = m.eqTitle()
 		curRow, curCol, curW = m.drawEQ(put)
@@ -918,6 +948,7 @@ func (m *M8) screen() [][]cell {
 		curRow, curCol, curW = m.drawTable(put)
 	}
 	put(m.lay.TitleRow, 1, title, white, black)
+	m.drawMessage(put)
 	for i := range curW {
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}

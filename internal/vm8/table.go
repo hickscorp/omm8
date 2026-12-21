@@ -7,8 +7,8 @@ import (
 )
 
 // The instrument and table views, right of the phrase view on the main
-// row, as seen on a Model:02 with firmware 6.6.5. The instrument view shows
-// only its TYPE (NONE). Its number steps with option+arrows (left/right by
+// row, as seen on a Model:02 with firmware 6.6.5 (the instrument view is
+// in instrument.go). Its number steps with option+arrows (left/right by
 // one, up/down by 16), stopping at 00 and at the last instrument (7F); the
 // table view's number steps the same way up to the last table (FF), and
 // each table up to the last instrument makes that instrument the current
@@ -89,13 +89,6 @@ func fxAt(fx *[3]FX, col string) (*int, string) {
 		return &fx[slot].Value, "fx_value"
 	}
 	return &fx[slot].Command, "fx"
-}
-
-// drawInstrument draws the instrument view: its TYPE, under the cursor.
-func (m *M8) drawInstrument(put putFunc) (curRow, curCol, curW int) {
-	put(5, 1, "TYPE", labelColor, black)
-	put(5, 9, "NONE", white, black)
-	return 5, 9, 4
 }
 
 // drawTable draws the table view's rows, and returns its cursor.

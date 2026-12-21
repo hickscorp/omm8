@@ -37,7 +37,7 @@ The same container with plain Podman, from the repository's root:
 
 ```sh
 podman build -t localhost/omm8:devcontainer --build-arg WORKSPACE_FOLDER=/workspaces/omm8 .devcontainer
-podman run -d --name omm8_dev --userns keep-id:uid=1000,gid=1000 --security-opt label=disable \
+podman run -d --init --name omm8_dev --userns keep-id:uid=1000,gid=1000 --security-opt label=disable \
   -v "$PWD:/workspaces/omm8" -v /dev:/run/host/dev:rslave -v /run/udev:/run/udev:ro \
   -v "$XDG_RUNTIME_DIR/pulse:/run/host/pulse" -e PULSE_SERVER=unix:/run/host/pulse/native \
   -v omm8-asdf:/home/dev/.asdf -v omm8-cache:/home/dev/.cache \
@@ -47,4 +47,6 @@ podman exec omm8_dev .devcontainer/post-start    # after each start: links the M
 podman exec -it omm8_dev bash
 ```
 
-Inside a plain container, the web UI must listen on every interface to be reached through `-p`: `bin/omm8 bridge --listen 0.0.0.0:8008` (the `-p` above still publishes it on the host's loopback only). Remove it with `podman rm -f omm8_dev` (the two volumes keep Go and the caches for next time).
+`--init`, like `init: true` in `compose.yml`, runs an init as PID 1 in front of `sleep infinity`: it reaps the processes left behind, whose zombies would otherwise fill the container's process limit in about a day. A container made before it needs to be made again (in VS Code: _Rebuild Container_).
+
+Inside a plain container, the web UI must listen on every interface to be reached through `-p`: `bin/omm8 bridge --listen 0.0.0.0:8008` (the `-p` above still publishes it on the host's loopback only). Listening on 0.0.0.0 turns off the UI's check of the `Host` header, which on a loopback address refuses any host but `localhost` and loopback addresses: a web page open in the host's browser could then reach the UI through DNS rebinding, press buttons and load a song. Run it so only while you use it. Remove it with `podman rm -f omm8_dev` (the two volumes keep Go and the caches for next time).

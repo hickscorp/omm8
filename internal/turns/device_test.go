@@ -2,7 +2,12 @@ package turns
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,13 +15,18 @@ import (
 	"omm8/internal/editor"
 	"omm8/internal/model"
 	"omm8/internal/observer"
+	"omm8/internal/view"
 )
 
 // TestDevice writes a phrase and a table above 7F on a real M8, and
 // empties them again. It runs only with OMM8_DEVICE set (a port, or
 // "auto"). It works in a song cell no track reaches (an empty cell between
 // empty cells at the end of track 1), and in table FF only when it is
-// empty, so it can run on any song. OMM8_RECORD names a recording to write.
+// empty, so it can run on any song. OMM8_RECORD names a recording to write
+// (make device makes it absolute: go test runs in internal/turns).
+//
+// A failed step stops the test, but what it wrote is emptied all the same
+// (undo), on a context of its own: the player's song keeps nothing of it.
 func TestDevice(t *testing.T) {
 	port := os.Getenv("OMM8_DEVICE")
 	if port == "" {
@@ -32,12 +42,35 @@ func TestDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	// The observer outlives the 3-minute context, for the undo: it stops
+	// after the undo (defers run last first) and before conn.Close.
+	obsCtx, stopObs := context.WithCancel(context.Background())
+	defer stopObs()
 	p := conn.Profile()
 	m := model.New(&p.Firmware.Layout)
-	r := &rig{conn: conn, model: m, obs: observer.Start(ctx, conn, m)}
-	tu := New(r, m)
+	r := &rig{conn: conn, model: m, obs: observer.Start(obsCtx, conn, m)}
+	runDevice(ctx, t, New(r, m), nil)
+}
+
+// runDevice runs TestDevice's steps with turns tu. hook, when not nil,
+// runs before each step, with its name: the virtual M8's test of the undo
+// steps in there.
+func runDevice(ctx context.Context, t testing.TB, tu *Turns, hook func(step string)) {
+	t.Helper()
+	// undo empties what the steps so far wrote, last first, when a step
+	// fails: a defer here runs before TestDevice's conn.Close, where a
+	// t.Cleanup would run after.
+	var undo []func(*editor.Editor) (any, error)
+	defer func() {
+		for i := len(undo) - 1; i >= 0; i-- {
+			emptyAgain(t, tu, undo[i])
+		}
+	}()
 	do := func(what string, action func(*editor.Editor) (any, error)) Result {
 		t.Helper()
+		if hook != nil {
+			hook(what)
+		}
 		start := time.Now()
 		res := tu.Do(ctx, Options{}, action)
 		t.Logf("%s (%.1f s): %s", what, time.Since(start).Seconds(), res.Text())
@@ -56,6 +89,9 @@ func TestDevice(t *testing.T) {
 	if row < 0 {
 		t.Skip("track 1 has no empty cell between empty cells at the end of the song")
 	}
+	// From here on the cell may hold a chain and a phrase of the test's,
+	// before their numbers are known.
+	undo = append(undo, func(ed *editor.Editor) (any, error) { return nil, emptySongCell(ed, row, 1) })
 	var chain, phrase int
 	do("write phrase", func(ed *editor.Editor) (any, error) {
 		v, err := ed.OpenPhrase(row, 1, 0)
@@ -89,6 +125,123 @@ func TestDevice(t *testing.T) {
 	if len(again.Receipts) != 0 {
 		t.Errorf("a repeated write wrote %v", again.Receipts)
 	}
+
+	// The views around the grids: each is read, a value written as it
+	// already is (which must write nothing), and the cursor put back where
+	// the step found it. The groove, scale, pool and instrument views open
+	// from a phrase: the test's own, while it is there.
+	fromPhrase := func(ed *editor.Editor) error { return nil2(ed.OpenPhraseNumber(phrase)) }
+	look := func(what string, action func(*editor.Editor) (any, error)) {
+		t.Helper()
+		var from view.Position
+		yes := true
+		if hook != nil {
+			hook(what)
+		}
+		start := time.Now()
+		res := tu.Do(ctx, Options{Restore: &yes}, func(ed *editor.Editor) (any, error) {
+			from = ed.Where()
+			return action(ed)
+		})
+		t.Logf("%s (%.1f s): %s", what, time.Since(start).Seconds(), res.Status)
+		if res.Status != OK {
+			t.Logf("%s", res.Text())
+			t.FailNow()
+		}
+		if len(res.Receipts) != 0 {
+			t.Errorf("%s: writing the values read wrote %v", what, res.Receipts)
+		}
+		if at := positionOf(tu.model.UI()); at != from {
+			t.Errorf("%s: the cursor was not put back: %+v, not %+v", what, at, from)
+		}
+	}
+	look("the mixer", func(ed *editor.Editor) (any, error) {
+		mix, err := ed.ReadMixer()
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetMixer(map[string]string{"OUTPUT VOL": mix["OUTPUT VOL"]}))
+	})
+	look("the effect settings", func(ed *editor.Editor) (any, error) {
+		fx, err := ed.ReadEffects()
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range slices.Sorted(maps.Keys(fx)) {
+			if hexByte(fx[k]) {
+				return nil, nil2(ed.SetEffects(map[string]string{k: fx[k]}))
+			}
+		}
+		return nil, fmt.Errorf("no effect setting with a hex value: %v", fx)
+	})
+	look("scale 00", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		sc, err := ed.ReadScale(0)
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetScale(0, map[string]string{"KEY": sc["KEY"]}))
+	})
+	for _, name := range eqNames(ctx, tu) {
+		look(name, func(ed *editor.Editor) (any, error) {
+			eq, err := ed.ReadEQ(name)
+			if err != nil {
+				return nil, err
+			}
+			return nil, nil2(ed.SetEQ(name, map[string]string{"LOW TYPE": eq["LOW TYPE"]}))
+		})
+	}
+	var inst string // an instrument of the song, when it has one
+	look("the instrument pool", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		pool, err := ed.ReadPool()
+		if err != nil || len(pool) == 0 {
+			return nil, err
+		}
+		inst = slices.Sorted(maps.Keys(pool))[0]
+		n, _ := strconv.ParseUint(inst, 16, 8)
+		return nil, nil2(ed.SetPool(map[int]map[string]string{int(n): {"DRY": pool[inst]["DRY"]}}))
+	})
+	if inst != "" {
+		look("instrument "+inst, func(ed *editor.Editor) (any, error) {
+			if err := fromPhrase(ed); err != nil {
+				return nil, err
+			}
+			n, _ := strconv.ParseUint(inst, 16, 8)
+			return ed.ReadInstrument(int(n))
+		})
+	}
+	look("the MIDI mappings", func(ed *editor.Editor) (any, error) { return ed.ReadMappings() })
+	look("the project", func(ed *editor.Editor) (any, error) {
+		p, err := ed.ReadProject()
+		if err != nil {
+			return nil, err
+		}
+		return nil, nil2(ed.SetProject(map[string]string{"TRANSPOSE": p["TRANSPOSE"]}))
+	})
+	look("groove 00", func(ed *editor.Editor) (any, error) {
+		if err := fromPhrase(ed); err != nil {
+			return nil, err
+		}
+		g, err := ed.ReadGrid("groove", 0)
+		if err != nil {
+			return nil, err
+		}
+		var ticks []int
+		for r := range 16 {
+			n, err := strconv.ParseUint(g.Rows[fmt.Sprintf("%X", r)]["ticks"], 16, 8)
+			if err != nil {
+				break // the groove ends at its first empty row
+			}
+			ticks = append(ticks, int(n))
+		}
+		return nil, nil2(ed.SetGroove(0, ticks))
+	})
+
 	do("empty it all", func(ed *editor.Editor) (any, error) {
 		if _, err := ed.SetPhrase(phrase, nil, true, false); err != nil {
 			return nil, err
@@ -98,6 +251,7 @@ func TestDevice(t *testing.T) {
 		}
 		return nil, nil2(ed.SetSong(map[editor.SongCell]*int{{Row: row, Track: 1}: nil}))
 	})
+	undo = undo[:0]
 
 	// A table above 7F, which belongs to no instrument: FF, when it is
 	// empty (a song may use it, through TBX).
@@ -107,6 +261,7 @@ func TestDevice(t *testing.T) {
 		t.Logf("table %02X is in use: not written", aux)
 		return
 	}
+	undo = append(undo, func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetTable(aux, nil, true)) })
 	do("write table FF", func(ed *editor.Editor) (any, error) {
 		return nil, nil2(ed.SetTable(aux, map[int]editor.TableRow{
 			1:   {FX: []*editor.FX{{Command: "HOP", Value: "00"}}},
@@ -118,10 +273,98 @@ func TestDevice(t *testing.T) {
 		t.Errorf("table %02X reads %v", aux, rows)
 	}
 	do("empty table FF", func(ed *editor.Editor) (any, error) { return nil, nil2(ed.SetTable(aux, nil, true)) })
+	undo = undo[:0]
 	if got = do("read table FF", func(ed *editor.Editor) (any, error) { return ed.ReadGrid("table", aux) }); len(got.Value.(editor.Grid).Rows) != 0 {
 		t.Errorf("table %02X not emptied: %v", aux, got.Value.(editor.Grid).Rows)
 	}
 }
 
+// emptyAgain runs an undo step of TestDevice after a failure, on a context
+// of its own (the test's may be what ran out). It waits while the player
+// is busy, and says what is left when it can't.
+func emptyAgain(t testing.TB, tu *Turns, action func(*editor.Editor) (any, error)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for {
+		res := tu.Do(ctx, Options{}, action)
+		t.Logf("empty what the test wrote: %s", res.Text())
+		if res.Status == OK {
+			return
+		}
+		if res.Status != Busy || ctx.Err() != nil {
+			t.Errorf("not emptied, empty it on the M8 by hand: %s", res.Reason)
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// emptySongCell empties the chain in a song cell, the phrases in it and
+// the cell itself: TestDevice found the cell free, so all of it is the
+// test's. An empty cell is left alone.
+func emptySongCell(ed *editor.Editor, row, track int) error {
+	v, err := ed.OpenSongCell(row, track, false)
+	if err != nil {
+		return err
+	}
+	if v.CursorText == nil {
+		return nil
+	}
+	chain, err := strconv.ParseUint(strings.TrimSpace(*v.CursorText), 16, 8)
+	if err != nil {
+		return nil
+	}
+	g, err := ed.ReadGrid("chain", int(chain))
+	if err != nil {
+		return err
+	}
+	for _, cells := range g.Rows {
+		if p, err := strconv.ParseUint(cells["phrase"], 16, 8); err == nil {
+			if _, err := ed.SetPhrase(int(p), nil, true, false); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := ed.SetChain(int(chain), nil, true, false); err != nil {
+		return err
+	}
+	return nil2(ed.SetSong(map[editor.SongCell]*int{{Row: row, Track: track}: nil}))
+}
+
 // nil2 keeps only the error of a two-valued call.
 func nil2[T any](_ T, err error) error { return err }
+
+// positionOf is the cursor's place in what the observer saw last.
+func positionOf(ui model.UI) view.Position {
+	p := view.Position{Kind: ui.Kind, Number: -1, Row: -1}
+	if ui.Number != nil {
+		p.Number = *ui.Number
+	}
+	if ui.CursorRow != nil {
+		p.Row = *ui.CursorRow
+	}
+	if ui.CursorColumn != nil {
+		p.Column = *ui.CursorColumn
+	}
+	return p
+}
+
+// hexByte tells a value written as two hex digits.
+func hexByte(s string) bool {
+	_, err := strconv.ParseUint(s, 16, 8)
+	return len(s) == 2 && err == nil
+}
+
+// eqNames lists the EQ editors of the M8 tu drives, as its profile knows
+// them.
+func eqNames(ctx context.Context, tu *Turns) []string {
+	conn, _, err := tu.dev.Conn(ctx)
+	if err != nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(conn.Profile().Firmware.Nav.EQ))
+}

@@ -16,6 +16,9 @@ services:
     # Avoids having to relabel the whole repository on SELinux hosts.
     security_opt: [label=disable]
     command: sleep infinity
+    # An init as PID 1 (catatonit, tini with Docker) reaps the processes left behind: `sleep infinity` reaps nothing,
+    # and the zombies count against the container's process limit, which they fill in about a day.
+    init: true
     environment:
       PULSE_SERVER: unix:/run/host/pulse/native
     volumes:

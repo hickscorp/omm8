@@ -179,7 +179,7 @@ func ParseWith(s *raster.Screen, lay *profile.Layout) View {
 	v.Blank = len(lines) <= lay.TitleRow || strings.TrimSpace(string(lines[lay.TitleRow])) == ""
 	v.MapLevel = mapLevel(s, lay)
 	v.Prompt = PromptText(text, lay.Prompt)
-	v.Message = messageText(lines, lay.Message)
+	v.Message = messageText(lines, lay.Message, lay.ViewMap)
 	cursor, blank := findCursor(s.Cursor())
 
 	// The pickers have no title: they are told by what they show.
@@ -425,10 +425,16 @@ func readParams(v *View, s *raster.Screen, cursor *raster.Highlight, lay *profil
 }
 
 // messageText joins the non-blank lines of the message area into one string.
-func messageText(lines []line, area profile.Area) string {
+// Where the view map reaches into the area, its columns are left out: its X
+// below the mixer and the effect settings is no message.
+func messageText(lines []line, area, viewMap profile.Area) string {
 	var parts []string
 	for r := area.FirstRow; r <= area.LastRow; r++ {
-		if t := strings.TrimSpace(string(lineAt(lines, r))); t != "" {
+		l := lineAt(lines, r)
+		if r >= viewMap.FirstRow && r <= viewMap.LastRow && len(l) > viewMap.FirstCol {
+			l = l[:viewMap.FirstCol]
+		}
+		if t := strings.TrimSpace(string(l)); t != "" {
 			parts = append(parts, t)
 		}
 	}
