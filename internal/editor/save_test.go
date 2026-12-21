@@ -45,8 +45,11 @@ func TestSave(t *testing.T) {
 			t.Errorf("songs %v, %d saved over", m.Songs, m.Saves)
 		}
 	})
-	if _, err := ed.Save("/DEMOS", false); err == nil || !strings.Contains(err.Error(), "offers to save to /SONGS") {
-		t.Fatalf("want a refusal of another directory, got %v", err)
+	if _, err := ed.Save("/DEMOS", false); err == nil || !strings.Contains(err.Error(), "no directory DEMOS in / (it has: SONGS)") {
+		t.Fatalf("want a refusal of a directory that isn't there, got %v", err)
+	}
+	if v := ed.View(); v.Kind != "project" || v.Prompt != nil {
+		t.Fatalf("left on %s", v.Summary())
 	}
 }
 
@@ -75,4 +78,35 @@ func TestSaveDroppedEdit(t *testing.T) {
 			t.Error("saved after three dropped EDITs")
 		}
 	})
+}
+
+// Saving goes to the directory asked for from wherever the browser opens:
+// up through "/.." and down through the directories there.
+func TestSaveDirectories(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		copy(m.Project.Name[:], "JAM")
+		m.Songs["/SONGS/OLD/A.m8s"] = true
+		m.Dirs["/BACKUP/2026"] = true
+	})
+	ed := r.editor()
+	for _, c := range []struct{ dir, path string }{
+		{"/SONGS/OLD", "/SONGS/OLD/JAM.m8s"},
+		{"/backup/2026", "/BACKUP/2026/JAM.m8s"}, // from /SONGS/OLD: up twice, down twice
+		{"/", "/JAM.m8s"},
+		{"/SONGS", "/SONGS/JAM.m8s"},
+	} {
+		saved, err := ed.Save(c.dir, false)
+		if err != nil || saved.Path != c.path {
+			t.Fatalf("save to %s: %+v, %v", c.dir, saved, err)
+		}
+		r.m8.Do(func(m *vm8.M8) {
+			if !m.Songs[c.path] {
+				t.Errorf("save to %s: no %s among %v", c.dir, c.path, m.Songs)
+			}
+		})
+	}
+	if _, err := ed.Save("/SONGS/NEW", false); err == nil || !strings.Contains(err.Error(), "no directory NEW in /SONGS (it has: OLD)") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
 }

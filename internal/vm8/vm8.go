@@ -143,11 +143,16 @@ type M8 struct {
 	// Project holds the project view's settings (project.go).
 	Project          Project
 	projRow, projCol int // the project view's cursor
-	// Songs are the songs on the SD card by path ("/SONGS/8.m8s"); Saves
-	// counts the songs saved over.
-	Songs  map[string]bool
-	Saves  int
-	saving int // a save screen shows (project.go)
+	// Songs are the songs on the SD card by path ("/SONGS/8.m8s"), Dirs
+	// its directories without songs ("/SONGS/OLD"); Saves counts the songs
+	// saved over, Loads lists the songs loaded (files.go).
+	Songs   map[string]bool
+	Dirs    map[string]bool
+	Saves   int
+	Loads   []string
+	saving  int // a save screen shows
+	loading int // a load screen shows
+	files
 
 	// Clip is the copy buffer of song selections, by row then track
 	// (select.go); it outlives a session, as on the M8.
@@ -163,7 +168,8 @@ type M8 struct {
 func New(p profile.Profile) *M8 {
 	m := &M8{prof: p, lay: &p.Firmware.Layout, out: make(chan []byte, 4096), close: make(chan struct{}),
 		kind: "song", last: map[string]int{"note": 48, "volume": 0x7F},
-		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}, Songs: map[string]bool{}}
+		Mixer: newMixer(), mixerAt: "MX", Project: Project{Tempo: 12000}, Songs: map[string]bool{}, Dirs: map[string]bool{},
+		files: files{saveDir: "/SONGS", loadDir: "/SONGS"}}
 	for r := range m.Song {
 		for t := range m.Song[r] {
 			m.Song[r][t] = empty
@@ -350,18 +356,12 @@ func (m *M8) setButtons(b wire.Buttons) {
 	} else if b&^wire.Edit != 0 {
 		m.editOnly = false
 	}
-	if m.saving != saveNone {
-		switch {
-		case was == wire.Edit && b == 0 && m.editOnly:
-			m.saveTap()
-		case down == wire.Option:
-			m.saving = saveNone
-		}
+	if m.fileKey(down, was == wire.Edit && b == 0 && m.editOnly) {
 		m.editOnly = b == wire.Edit && was == 0
 		return
 	}
 	if was == wire.Edit && b == 0 && m.editOnly {
-		if !m.saveTap() {
+		if !m.saveTap() && !m.loadTap() {
 			m.editTap()
 		}
 		return
@@ -776,9 +776,9 @@ func (m *M8) screen() [][]cell {
 		kind = "charpicker"
 		curRow, curCol, curW = m.drawCharPicker(put)
 	}
-	if m.saving != saveNone {
-		kind = "saving"
-		curRow, curCol, curW = m.drawSave(put)
+	if m.saving != saveNone || m.loading != saveNone {
+		kind = "files"
+		curRow, curCol, curW = m.drawFiles(put)
 	}
 	switch kind {
 	case "song":
@@ -904,10 +904,10 @@ func (m *M8) drawCharPicker(put putFunc) (curRow, curCol, curW int) {
 }
 
 // drawTrackDisplay draws the note of each playing track (its chain's first
-// step), or a preview. A save prompt hides it.
+// step), or a preview. The file screens hide it.
 func (m *M8) drawTrackDisplay(put putFunc) {
 	td := m.lay.TrackDisplay
-	if m.saving == saveAsking {
+	if m.saving != saveNone || m.loading != saveNone {
 		return
 	}
 	for t := 1; t <= td.LastRow-td.FirstRow+1; t++ {

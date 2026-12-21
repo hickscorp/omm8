@@ -44,3 +44,29 @@ func TestSaveTool(t *testing.T) {
 		t.Fatalf("save: %s", out)
 	}
 }
+
+// m8_load needs allow_dangerous, loads the song from wherever the browser
+// opens, and loads nothing when the song isn't there.
+func TestLoadTool(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Songs["/SONGS/JAM.m8s"] = true
+		m.Songs["/DEMOS/DEMO1.m8s"] = true
+	})
+	if out := call(t, cs, "m8_load", map[string]any{"path": "/DEMOS/DEMO1.m8s", "force": true}); !strings.Contains(out, "allow_dangerous=true") {
+		t.Fatalf("without allow_dangerous: %s", out)
+	}
+	out := call(t, cs, "m8_load", map[string]any{"path": "/DEMOS/DEMO1", "allow_dangerous": true, "force": true})
+	if !strings.HasPrefix(out, "ok\n") || !strings.Contains(out, `"path": "/DEMOS/DEMO1.M8S"`) || !strings.Contains(out, `"name": "DEMO1"`) {
+		t.Fatalf("load: %s", out)
+	}
+	if out := call(t, cs, "m8_load", map[string]any{"path": "/SONGS/NOPE.m8s", "allow_dangerous": true, "force": true}); !strings.Contains(out, "no song NOPE.m8s in /SONGS (it has: JAM.M8S)") {
+		t.Fatalf("missing song: %s", out)
+	}
+	m8.Do(func(m *vm8.M8) {
+		if len(m.Loads) != 1 {
+			t.Errorf("loads %v", m.Loads)
+		}
+	})
+}

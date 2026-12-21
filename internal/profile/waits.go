@@ -89,6 +89,8 @@ type Waits struct {
 	// SaveOpen: the save view shows within SaveOpen; Saved: saving, and
 	// the prompts it opens, end within Saved.
 	SaveOpen, Saved time.Duration
+	// Loaded: loading a song ends within Loaded.
+	Loaded time.Duration
 	// NewPrompt: PROJECT > NEW opens its prompt within NewPrompt;
 	// NewDone: the new project is ready within NewDone.
 	NewPrompt, NewDone time.Duration
@@ -184,6 +186,7 @@ var frameWaits = Waits{
 	Copied:     500 * time.Millisecond,
 	SaveOpen:   2 * time.Second,
 	Saved:      10 * time.Second,
+	Loaded:     20 * time.Second,
 	NewPrompt:  time.Second,
 	NewDone:    3 * time.Second,
 	MapMessage: time.Second,

@@ -249,9 +249,11 @@ unless told to.
   (chorus, delay, reverb) have none: use `m8_press` (shift+down twice
   from the song view).
 - **Saving**: `m8_save` saves under the project's `NAME`, or a new `name`
-  it types first, into `/SONGS`. A new name saves a new file; a song of
-  that name is replaced only with `overwrite: true`. `m8_project` sets
-  `NAME` (up to 12 capitals, digits, spaces and some symbols).
+  it types first, into `/SONGS` or another `directory` that exists. A new
+  name saves a new file; a song of that name is replaced only with
+  `overwrite: true`. `m8_project` sets `NAME` (up to 12 capitals, digits,
+  spaces and some symbols). `m8_load` loads a song by its path, and only
+  when the user asks: it replaces the song on the M8.
 - `m8_docs` has the M8 reference: effects, instruments, modulation, tables,
   shortcuts and live performance.
 ```

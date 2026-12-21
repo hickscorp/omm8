@@ -34,16 +34,6 @@ var projectCells = [][]string{
 // projectRows are the screen rows of projectCells.
 var projectRows = []int{5, 6, 7, 8, 9, 13, 14}
 
-// The save screens: SAVE opens a directory browser on the songs'
-// directory, whose first item saves there under the project's name; a
-// song of that name already there is overwritten only after OK on a
-// prompt. OPTION leaves either (Model:02, firmware 6.6.5).
-const (
-	saveNone = iota
-	saveBrowsing
-	saveAsking
-)
-
 // songName is the project's name as a file name.
 func (m *M8) songName() string {
 	var b []byte
@@ -55,27 +45,14 @@ func (m *M8) songName() string {
 	return string(b)
 }
 
-// saveTap is a lone EDIT on the project view or its save screens. It
-// tells whether it took it.
+// saveTap opens the save browser: a lone EDIT on PROJECT > SAVE. It
+// tells whether it did.
 func (m *M8) saveTap() bool {
-	switch {
-	case m.saving == saveBrowsing:
-		path := "/SONGS/" + m.songName() + m.lay.Save.Ext
-		if m.Songs[path] {
-			m.saving = saveAsking
-			return true
-		}
-		m.Songs[path], m.saving = true, saveNone
-		return true
-	case m.saving == saveAsking:
-		m.Saves++
-		m.saving = saveNone
-		return true
-	case m.kind == "project" && projectCells[m.projRow][m.projCol] == "save":
-		m.saving = saveBrowsing
-		return true
+	if m.kind != "project" || projectCells[m.projRow][m.projCol] != "save" {
+		return false
 	}
-	return false
+	m.saving, m.saveAt = saveBrowsing, 0
+	return true
 }
 
 // nameRow is the NAME row in projectCells.
@@ -262,22 +239,4 @@ func (m *M8) drawProject(put putFunc) (curRow, curCol, curW int) {
 		}
 	}
 	return curRow, curCol, curW
-}
-
-// drawSave draws the save screens from the layout's words, and returns
-// the cursor: the directory browser on /SONGS, or the overwrite prompt
-// with the cursor on OK.
-func (m *M8) drawSave(put putFunc) (curRow, curCol, curW int) {
-	save, prompt := m.lay.Save, m.lay.Prompt
-	if m.saving == saveAsking {
-		put(10, 2, save.Overwrite, accent, black)
-		put(12, 2, prompt.OK+" "+prompt.Cancel, white, black)
-		return 12, 2, len(prompt.OK)
-	}
-	here := save.Here + "/SONGS"
-	put(3, 1, save.Title, accent, black)
-	for i, l := range []string{here, "/..", "/DEMOS", "(CREATE DIRECTORY)"} {
-		put(5+i, 1, l, white, black)
-	}
-	return 5, 1, len(here)
 }

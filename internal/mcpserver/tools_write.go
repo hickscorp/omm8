@@ -95,7 +95,7 @@ func steps(in []PhraseStep) map[int]editor.Step {
 }
 
 // addWriteTools adds m8_write_phrase, m8_goto, m8_instrument, m8_mixer,
-// m8_project, m8_save, m8_set_song, m8_song_rows, m8_set_chain,
+// m8_project, m8_save, m8_load, m8_set_song, m8_song_rows, m8_set_chain,
 // m8_set_phrase and m8_set_table.
 func (s *Server) addWriteTools(ts toolset) {
 	type writePhraseIn struct {
@@ -285,7 +285,8 @@ Names and values are checked before the first press.`,
 to save.
 - Saves under the project's NAME, or under name, typed into NAME first
   (see m8_project).
-- directory (default /SONGS) must be the one the M8's save browser offers.
+- directory (default /SONGS) must exist on the SD card: omm8 walks the
+  save browser there, and creates no directory.
 - A song of that name there is replaced only with overwrite=true (only
   when the user asked to replace it); otherwise nothing is saved and the
   call fails.
@@ -299,6 +300,32 @@ to save.
 					}
 				}
 				return ed.Save(or(in.Directory, "/SONGS"), in.Overwrite)
+			})
+		})
+
+	type loadIn struct {
+		Path           string `json:"path" jsonschema:"The song's path on the SD card, such as /SONGS/JAM.m8s"`
+		AllowDangerous bool   `json:"allow_dangerous,omitempty" jsonschema:"Must be true: loading replaces the song on the M8, saved or not. Only when the user asked to load this song"`
+		Force          bool   `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_load", `Load a song from the SD card (PROJECT > LOAD). Only when the user asked
+to load it: the song on the M8 is replaced, and what wasn't saved is
+lost.
+- allow_dangerous=true is required.
+- path is the song's full path; m8s may be left out. omm8 walks the load
+  browser there and fails, loading nothing, when a directory or the song
+  isn't there (the error lists what is).
+- Everything omm8 had read of the old song is forgotten: read again.
+- Answers ok and {"path": "/SONGS/JAM.M8S", "name": "JAM"}: the path as
+  the M8 spells it, and the project's NAME.`,
+		func(ctx context.Context, in loadIn) (*mcp.CallToolResult, error) {
+			if !in.AllowDangerous {
+				return text("FAILED: loading replaces the song on the M8, saved or not: pass allow_dangerous=true " +
+					"only when the user asked to load this song"), nil
+			}
+			restore := false // the user's place was in the song replaced
+			return s.edit(ctx, turns.Options{Force: in.Force, Restore: &restore}, func(ed *editor.Editor) (any, error) {
+				return ed.Load(in.Path)
 			})
 		})
 

@@ -91,6 +91,10 @@ type Layout struct {
 	Prompt Prompt
 	// Save is how PROJECT > SAVE shows.
 	Save Save
+	// Load is how PROJECT > LOAD shows.
+	Load Load
+	// Browser is what the file browsers share.
+	Browser Browser
 	// Picker is the effect command picker, shown while EDIT is held on an
 	// effect command.
 	Picker Picker
@@ -161,11 +165,25 @@ type Prompt struct {
 }
 
 // Save is PROJECT > SAVE: a directory browser titled Title, whose first
-// item is Here followed by the directory, and the question Overwrite when
-// a song of the project's name is there already. Songs are saved as the
-// name plus Ext.
+// item is Here followed by the directory it is in, and the question
+// Overwrite when a song of the project's name is there already. Songs are
+// saved as the name plus Ext.
 type Save struct {
 	Title, Here, Overwrite, Ext string
+}
+
+// Load is PROJECT > LOAD: the question Ask first, then a browser titled
+// Title that doesn't show which directory it is in, listing its
+// subdirectories and then its songs.
+type Load struct {
+	Title, Ask string
+}
+
+// Browser is what the file browsers (Save, Load) share: Up goes to the
+// parent directory (missing at the root), and subdirectories are listed as
+// DirPrefix and their name.
+type Browser struct {
+	Up, DirPrefix string
 }
 
 // Picker is a list of sections, each a title line starting with
@@ -352,10 +370,12 @@ var firmware6 = Firmware{
 			{"USB MX", 19, 19, 2}, {"USB DE", 20, 19, 2}, {"USB RE", 21, 19, 2},
 			{"MIX", 17, 28, 2}, {"LIM", 18, 28, 2}, {"DJF", 19, 28, 2}, {"OTT", 20, 28, 2},
 		},
-		Blocks: []string{"inst. mods"},
-		Prompt: Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
-		Save:   Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
-		Picker: Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
+		Blocks:  []string{"inst. mods"},
+		Prompt:  Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
+		Save:    Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
+		Load:    Load{Title: "LOAD PROJECT", Ask: "LOSE CHANGES TO CURRENT SONG?"},
+		Browser: Browser{Up: "/..", DirPrefix: "/"},
+		Picker:  Picker{HeaderMark: ">", FirstCol: 1, Stride: 4, Width: 3},
 		// Model:02, firmware 6.6.5 (md/protocol-notes.md).
 		// Seen on 6.6.5: a full grid (the third row ends with a space).
 		CharPicker: CharPicker{Random: "RANDOM", Layouts: []string{"ABC>", "QWERTY>"},

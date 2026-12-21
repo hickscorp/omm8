@@ -14,10 +14,11 @@ type Saved struct {
 	Overwrote bool   `json:"overwrote"`
 }
 
-// Save is PROJECT > SAVE under the project's NAME, into dir ("/SONGS"),
-// the directory the M8's save browser offers first. A song of that name
-// there already is saved over only with overwrite: otherwise the M8's
-// question is cancelled and nothing is saved.
+// Save is PROJECT > SAVE under the project's NAME, into dir ("/SONGS"):
+// the browser goes there from wherever it opens, through directories that
+// exist. A song of that name there already is saved over only with
+// overwrite: otherwise the M8's question is cancelled and nothing is
+// saved.
 func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	sv := e.layout().Save
 	if sv.Title == "" {
@@ -59,16 +60,19 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	if !shows(sv.Title)(v) {
 		return Saved{}, errorf("PROJECT > SAVE did not show %s (%s)", quote(sv.Title), v.Summary())
 	}
+	if v, err = e.saveBrowseTo(dir); err != nil {
+		cancel()
+		return Saved{}, annotate(err, ": nothing saved")
+	}
 	here := cursorValue(v)
 	offered, ok := strings.CutPrefix(here, sv.Here)
 	if !ok {
 		cancel()
 		return Saved{}, errorf("the save browser's cursor is on %s, not on %s: nothing saved", quote(here), quote(sv.Here+dir))
 	}
-	if !strings.EqualFold(strings.TrimRight(offered, "/"), strings.TrimRight(dir, "/")) {
+	if !samePath(offered, dir) {
 		cancel()
-		return Saved{}, errorf("the M8 offers to save to %s, not %s: nothing saved (choose the directory on the M8 once, "+
-			"or save to %s)", offered, dir, offered)
+		return Saved{}, errorf("the save browser is on %s, not %s: nothing saved", offered, dir)
 	}
 	saved := Saved{Path: strings.TrimRight(offered, "/") + "/" + name + sv.Ext}
 	if err := edit(); err != nil {
