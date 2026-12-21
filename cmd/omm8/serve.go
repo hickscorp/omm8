@@ -12,6 +12,12 @@ import (
 	"omm8/internal/mcpserver"
 )
 
+// The background flags of serve and bridge.
+const (
+	audioHelp = "record the M8's audio in the background, for m8_state, m8_listen recent=true and the web UI's levels"
+	clockHelp = "read the M8's MIDI clock in the background (SYNC OUT on), for m8_state and the web UI's tempo and position; no other program can read the M8's MIDI meanwhile"
+)
+
 // logf logs to stderr: stdout belongs to MCP in serve.
 func logf(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 
@@ -22,14 +28,15 @@ func serve(ctx context.Context, args []string) error {
 	record := fs.String("record", "", "record the session to this file")
 	ui := fs.String("ui", "", "also serve the web UI on this address, such as 127.0.0.1:8008")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
-	audio := fs.Bool("audio", false, "record the M8's audio in the background, for m8_state and m8_listen recent=true")
+	audio := fs.Bool("audio", false, audioHelp)
+	clock := fs.Bool("clock", false, clockHelp)
 	manualPath := fs.String("manual", "", manualHelp)
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	files, err := parseWithSettings(fs, "serve", args)
 	if err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}}, *ui, *pty, logf)
+	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}}, *ui, *pty, logf)
 }
 
 // bridge serves the web UI only: the player's screen and buttons, and
@@ -41,12 +48,15 @@ func bridge(ctx context.Context, args []string) error {
 	listen := fs.String("listen", "127.0.0.1:8008", "address of the web UI; empty for none")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
+	audio := fs.Bool("audio", false, audioHelp)
+	clock := fs.Bool("clock", false, clockHelp)
 	files, err := parseWithSettings(fs, "bridge", args)
 	if err != nil {
 		return err
 	}
-	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Recipes: settings.Recipes(files)})
+	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Clock: *clock, Recipes: settings.Recipes(files)})
 	defer s.Close()
+	s.StartBackground(ctx)
 	if _, err := s.Connect(ctx); err != nil {
 		return err
 	}

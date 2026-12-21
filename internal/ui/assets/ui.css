@@ -197,6 +197,25 @@ li .vals .arrow { color: var(--ink-4); margin: 0 4px; }
 li .ago { color: var(--ink-4); width: 42px; text-align: right; }
 li.empty { color: var(--ink-4); }
 
+/* -- the live strip: tempo, position, beats and the meters --------------------------- */
+.live-clock { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+.live-clock .bpm { color: var(--ink-3); font-size: 12.5px; }
+.live-clock .bpm b { color: var(--ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.live-clock .pos { color: var(--ink); font-size: 15px; }
+.beats { display: flex; gap: 5px; margin-left: auto; align-self: center; }
+.beats i { width: 9px; height: 9px; border-radius: 50%; background: var(--raised); border: 1px solid var(--line-3); }
+.beats i.on { background: var(--accent); border-color: var(--accent); }
+.beats i:first-child.on { background: var(--ok); border-color: var(--ok); }
+.meters { display: grid; gap: 5px; }
+.meter { display: grid; grid-template-columns: 12px 1fr 42px; align-items: center; gap: 8px; }
+.meter .ch { color: var(--ink-3); font-size: 11.5px; }
+.meter .track { position: relative; height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; }
+.meter .rms { height: 100%; width: 0; background: var(--gradient); transition: width 60ms linear; }
+.meter .hold { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; margin-left: -2px; background: var(--ink); }
+.meter .db { color: var(--ink-2); font-size: 11.5px; text-align: right; }
+.meter.clip .hold { background: var(--bad); }
+.meter.clip .db { color: var(--bad); }
+
 /* -- the tools card: omm8's MCP tools, run as an agent would ------------------------ */
 
 .tools { align-self: stretch; margin-top: 14px; }

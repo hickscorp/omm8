@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ type backend struct {
 	conn      *device.Conn
 	model     *model.Model
 	conductor *Conductor
+	live      atomic.Pointer[Live]
 }
 
 func (b *backend) Current() *device.Conn                         { return b.conn }
@@ -29,6 +31,13 @@ func (b *backend) Connect(context.Context) (*device.Conn, error) { return b.conn
 func (b *backend) Model() *model.Model                           { return b.model }
 func (b *backend) LastAction() (turns.Result, time.Time)         { return turns.Result{}, time.Time{} }
 func (b *backend) Conductor() *Conductor                         { return b.conductor }
+
+func (b *backend) Live() Live {
+	if l := b.live.Load(); l != nil {
+		return *l
+	}
+	return Live{}
+}
 
 // Tools and Call echo, to test the tools card's endpoints.
 func (b *backend) Tools(context.Context) ([]Tool, error) {
@@ -100,6 +109,40 @@ func TestScreenStream(t *testing.T) {
 		return
 	}
 	t.Fatal("no frame")
+}
+
+// TestLiveStream: the live strip is sent at once, and again when it changes.
+func TestLiveStream(t *testing.T) {
+	srv, _, b := setup(t)
+	b.live.Store(&Live{ClockStatus: "no clock"})
+	res, err := http.Get(srv.URL + "/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	sc := bufio.NewScanner(res.Body)
+	next := func() Live {
+		t.Helper()
+		for sc.Scan() {
+			if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				var l Live
+				if err := json.Unmarshal([]byte(data), &l); err != nil {
+					t.Fatal(err)
+				}
+				return l
+			}
+		}
+		t.Fatal("the stream ended")
+		return Live{}
+	}
+	if l := next(); l.ClockStatus != "no clock" || l.Clock != nil {
+		t.Fatalf("first: %+v", l)
+	}
+	b.live.Store(&Live{Clock: &LiveClock{BPM: 120, Ticking: true, Running: true, Bar: 2, Beat: 1, Step: 3},
+		Levels: &Levels{Peak: [2]float64{-3, -4}, RMS: [2]float64{-12, -13}}})
+	if l := next(); l.Clock == nil || l.Clock.BPM != 120 || l.Clock.Step != 3 || l.Levels == nil || l.Levels.Peak[1] != -4 {
+		t.Fatalf("changed: %+v", l)
+	}
 }
 
 func TestPlayerButtons(t *testing.T) {

@@ -177,6 +177,9 @@ func (s *Server) state(reader string) string {
 	if a := s.hearingState(); a != nil { // only with --audio
 		state["audio"] = a
 	}
+	if c := s.clockState(); c != nil { // only with --clock
+		state["clock"] = c
+	}
 	return compactJSON(state)
 }
 

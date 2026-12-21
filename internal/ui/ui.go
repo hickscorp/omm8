@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -46,6 +47,8 @@ type Backend interface {
 	Call(ctx context.Context, name string, args json.RawMessage) (CallResult, error)
 	// Conductor is the last conductor track m8_conductor wrote, or nil.
 	Conductor() *Conductor
+	// Live is the live strip now: the MIDI clock and the levels.
+	Live() Live
 }
 
 // Handler serves the UI. listen is the address it listens on: on a
@@ -66,6 +69,7 @@ func Handler(b Backend, listen string) http.Handler {
 		json.NewEncoder(w).Encode(frame(c))
 	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) { state(w, r, b) })
+	mux.HandleFunc("GET /live", func(w http.ResponseWriter, r *http.Request) { live(w, r, b) })
 	held := &lease{}
 	mux.HandleFunc("POST /buttons", func(w http.ResponseWriter, r *http.Request) { buttons(w, r, b, held) })
 	mux.HandleFunc("GET /tools", func(w http.ResponseWriter, r *http.Request) { tools(w, r, b) })
@@ -227,6 +231,69 @@ func stream(w http.ResponseWriter, r *http.Request, b Backend) {
 		case <-changed:
 			time.Sleep(33 * time.Millisecond) // gather a burst of draws
 		case <-time.After(time.Second): // notice a lost connection
+		}
+	}
+}
+
+// -- the live strip ----------------------------------------------------------------
+
+// Live is the live strip: the M8's MIDI clock (serve --clock) and its
+// levels (serve --audio). A part that is off has neither its value nor its
+// status; one that is on but has nothing has its status, which says why.
+type Live struct {
+	Clock        *LiveClock `json:"clock,omitempty"`
+	ClockStatus  string     `json:"clock_status,omitempty"`
+	Levels       *Levels    `json:"levels,omitempty"`
+	LevelsStatus string     `json:"levels_status,omitempty"`
+}
+
+// LiveClock is what the M8's MIDI clock says.
+type LiveClock struct {
+	BPM     float64 `json:"bpm"`     // 0 when unknown
+	Ticking bool    `json:"ticking"` // ticks arrive
+	Running bool    `json:"running"` // the song plays
+	// Bar, Beat and Step are the position from the start, each from 1.
+	Bar  int `json:"bar"`
+	Beat int `json:"beat"`
+	Step int `json:"step"`
+}
+
+// Levels are the M8's audio levels over the last window measured, in
+// dBFS, left and right.
+type Levels struct {
+	Peak [2]float64 `json:"peak"`
+	RMS  [2]float64 `json:"rms"`
+	Clip bool       `json:"clip"`
+}
+
+// LiveEvery is how often the live strip is sent while it changes.
+var LiveEvery = 50 * time.Millisecond
+
+// live streams the live strip as server-sent events, when it changes.
+func live(w http.ResponseWriter, r *http.Request, b Backend) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "no streaming", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	tick := time.NewTicker(LiveEvery)
+	defer tick.Stop()
+	var last []byte
+	for {
+		data, _ := json.Marshal(b.Live())
+		if !bytes.Equal(data, last) {
+			last = data
+			if _, err := fmt.Fprintf(w, "event: live\ndata: %s\n\n", data); err != nil {
+				return
+			}
+			fl.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

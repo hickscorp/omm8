@@ -66,7 +66,7 @@ Only one program can hold the M8's port at a time: quit m8c first, or share the 
 omm8 bridge
 ```
 
-Then open http://127.0.0.1:8008. It shows the M8's screen and takes its buttons from the keyboard, the on-screen buttons or a gamepad ([md/cli.md](md/cli.md#the-web-ui)). Its **Tools** card runs omm8's tools by hand, the way an agent calls them.
+Then open http://127.0.0.1:8008. It shows the M8's screen and takes its buttons from the keyboard, the on-screen buttons or a gamepad ([md/cli.md](md/cli.md#the-web-ui)). Its **Tools** card runs omm8's tools by hand, the way an agent calls them. With `--audio` and `--clock`, its **Live** card shows the M8's levels, and its tempo and position from its MIDI clock (SYNC OUT on, [md/cli.md](md/cli.md)).
 
 With an agent, the agent's own omm8 holds the M8, so don't run `omm8 bridge` next to it: add `--ui 127.0.0.1:8008` to the server's arguments instead (below), and the same page shows what the agent does.
 

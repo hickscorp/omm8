@@ -212,6 +212,10 @@ func TestHearing(t *testing.T) {
 	if state := call(t, cs, "m8_state", nil); !strings.Contains(state, `"audio": {"clipping":null,"last_s":`) || !strings.Contains(state, `"peak_dbfs":[-6,-120]`) {
 		t.Errorf("m8_state: %s", state)
 	}
+	// The web UI's live strip has the last window's levels.
+	if l := s.Live(); l.Levels == nil || l.Levels.Peak != [2]float64{-6, -120} || l.LevelsStatus != "" {
+		t.Errorf("live levels: %+v", l)
+	}
 	start := time.Now()
 	v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"recent": true, "seconds": 1}))
 	if time.Since(start) > 500*time.Millisecond {

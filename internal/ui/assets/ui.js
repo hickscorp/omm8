@@ -727,6 +727,61 @@ document.querySelector(".tools").addEventListener("keydown", (e) => {
 });
 
 // #shot: load the screen and state before the page's load event, for
+// -- the live strip: tempo and position from the M8's MIDI clock, levels ----------------
+
+// METER_FLOOR is the meters' bottom, in dBFS; HOLD_FALL how fast a peak
+// hold falls, in dB a second.
+const METER_FLOOR = -60;
+const HOLD_FALL = 20;
+
+const holds = [METER_FLOOR, METER_FLOOR]; // the peak holds, left and right
+let holdAt = 0; // when the holds were last moved, in ms
+
+// meterPct is a level as a share of a meter's width.
+function meterPct(db) {
+  return Math.max(0, Math.min(100, ((db - METER_FLOOR) / -METER_FLOOR) * 100));
+}
+
+// showLive shows the live strip; the card hides when neither part is on.
+function showLive(l) {
+  const clockOn = l.clock || l.clock_status;
+  const levelsOn = l.levels || l.levels_status;
+  $("live").hidden = !clockOn && !levelsOn;
+  const c = l.clock;
+  $("live-clock").hidden = !c;
+  $("live-clock-why").textContent = l.clock_status || "";
+  const chip = $("live-transport");
+  if (c) {
+    chip.textContent = c.running ? "▶ playing" : c.ticking ? "■ stopped" : "no clock";
+    chip.className = c.running ? "chip ok" : "chip";
+    $("live-bpm").textContent = c.bpm ? c.bpm.toFixed(1) : "–";
+    $("live-pos").textContent = c.running ? `${c.bar}.${c.beat}.${c.step}` : "–";
+    $("live-beats").querySelectorAll("i").forEach((el, i) => el.classList.toggle("on", c.running && i === c.beat - 1));
+  } else {
+    chip.textContent = clockOn ? "no clock" : "levels";
+    chip.className = "chip";
+  }
+  const v = l.levels;
+  $("live-meters").hidden = !v;
+  $("live-levels-why").textContent = l.levels_status || "";
+  const now = performance.now();
+  const fall = holdAt ? ((now - holdAt) / 1000) * HOLD_FALL : 0;
+  holdAt = now;
+  document.querySelectorAll("#live-meters .meter").forEach((m, i) => {
+    const peak = v ? v.peak[i] : METER_FLOOR;
+    holds[i] = Math.max(peak, holds[i] - fall);
+    m.querySelector(".rms").style.width = `${meterPct(v ? v.rms[i] : METER_FLOOR)}%`;
+    m.querySelector(".hold").style.left = `${meterPct(holds[i])}%`;
+    m.classList.toggle("clip", !!(v && v.clip) || holds[i] >= -0.1);
+    m.querySelector(".db").textContent = v ? peak.toFixed(1) : "–";
+  });
+}
+
+function connectLive() {
+  const es = new EventSource("live");
+  es.addEventListener("live", (e) => showLive(JSON.parse(e.data)));
+}
+
 // headless screenshots (firefox --screenshot), which don't wait.
 function shot() {
   for (const [url, use] of [["frame", draw], ["state", show], ["tools", setTools]]) {
@@ -745,5 +800,6 @@ if (HASH.has("shot")) {
   loadTools();
 }
 connect();
+connectLive();
 refresh();
 requestAnimationFrame(pollPads);

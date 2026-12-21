@@ -51,6 +51,23 @@
   </section>
 
   <section class="side">
+    <!-- The live strip: the M8's tempo and position from its MIDI clock
+         (serve --clock), its levels from its audio (serve --audio). -->
+    <div class="card list live" id="live" hidden>
+      <div class="head"><span class="label">Live</span><span class="chip" id="live-transport">–</span></div>
+      <div class="live-clock" id="live-clock" hidden>
+        <span class="bpm"><b id="live-bpm">–</b> BPM</span>
+        <span class="pos mono" id="live-pos" title="bar.beat.step from where playback started">–</span>
+        <span class="beats" id="live-beats" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="reason" id="live-clock-why"></div>
+      <div class="meters" id="live-meters" hidden>
+        <div class="meter"><span class="ch">L</span><div class="track"><div class="rms"></div><div class="hold"></div></div><span class="db mono">–</span></div>
+        <div class="meter"><span class="ch">R</span><div class="track"><div class="rms"></div><div class="hold"></div></div><span class="db mono">–</span></div>
+      </div>
+      <div class="reason" id="live-levels-why"></div>
+    </div>
+
     <div class="tiles">
       <div class="tile"><div class="label">Turn</div><div class="value" id="turn">–</div></div>
       <div class="tile"><div class="label">Player</div><div class="value" id="player">–</div></div>

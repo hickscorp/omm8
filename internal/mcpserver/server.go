@@ -147,6 +147,9 @@ type Options struct {
 	// Audio records the M8's audio in the background (serve --audio), for
 	// m8_state and m8_listen recent=true.
 	Audio bool
+	// Clock reads the M8's MIDI clock in the background (serve --clock),
+	// for m8_state and the web UI's live strip.
+	Clock bool
 	// Recipes are the table recipes of m8_table_recipe; nil is omm8's own.
 	Recipes map[string]recipe.Recipe
 	// Manual says where m8_manual reads the manual from (serve --manual);
@@ -171,21 +174,23 @@ type Server struct {
 	prof    atomic.Pointer[profile.Profile] // the M8's, once connected
 	cur     atomic.Pointer[device.Conn]     // s.conn, for readers without the lock
 
-	mu        sync.Mutex // MIDI
-	midi      midi.Out
-	midiMaps  map[int]model.Key          // CC -> what omm8 mapped it to
-	ramps     map[int]context.CancelFunc // CC -> its running sweep
-	noteOffs  map[int]func()             // pending note-offs of m8_midi_note, by id
-	noteID    int
-	openMIDI  func(card string) (midi.Out, error)                   // openMIDIDevice; a variable for tests
-	openAudio func(profile.Audio, func([]float32)) (audioIn, error) // openAudioDevice; a variable for tests
-	closed    atomic.Bool                                           // Close has run: never open the M8 or MIDI again
+	mu         sync.Mutex // MIDI
+	midi       midi.Out
+	midiMaps   map[int]model.Key          // CC -> what omm8 mapped it to
+	ramps      map[int]context.CancelFunc // CC -> its running sweep
+	noteOffs   map[int]func()             // pending note-offs of m8_midi_note, by id
+	noteID     int
+	openMIDI   func(card string) (midi.Out, error)                   // openMIDIDevice; a variable for tests
+	openAudio  func(profile.Audio, func([]float32)) (audioIn, error) // openAudioDevice; a variable for tests
+	listenMIDI func(context.Context, string, *midi.Clock) error      // listenMIDIDevice; a variable for tests
+	closed     atomic.Bool                                           // Close has run: never open the M8 or MIDI again
 
 	ui        uiClient                     // the web UI's MCP session (uiclient.go)
 	uiStatus  atomic.Pointer[string]       // m8_state's "ui": nil without --ui
 	conductor atomic.Pointer[ui.Conductor] // the last conductor m8_conductor wrote, for the web UI
 	bat       batches                      // m8_batch's background batches (batch.go)
 	hear      hearing                      // the background recording (hearing.go)
+	clk       clocking                     // the background MIDI clock (clock.go)
 	listening listeners                    // the m8_listen calls recording (listen.go)
 	manual    manualDoc                    // m8_manual's manual, loaded on first use (manual.go)
 }
@@ -194,7 +199,7 @@ type Server struct {
 func New(ctx context.Context, opts Options) *Server {
 	p := profile.Fallback()
 	s := &Server{ctx: ctx, opts: opts, model: model.New(&p.Firmware.Layout),
-		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice, openAudio: openAudioDevice}
+		midiMaps: map[int]model.Key{}, ramps: map[int]context.CancelFunc{}, noteOffs: map[int]func(){}, openMIDI: openMIDIDevice, openAudio: openAudioDevice, listenMIDI: listenMIDIDevice}
 	s.turns = turns.New(s, s.model)
 	return s
 }
@@ -251,6 +256,7 @@ func (s *Server) dropConn() {
 func (s *Server) Close() {
 	s.closed.Store(true)
 	s.hear.stopHearing()
+	s.clk.stopClock()
 	// Background batches first: none sends a note after the note-offs below.
 	s.bat.close()
 	s.mu.Lock()
@@ -428,9 +434,7 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 		cancel()
 		s.Close()
 	}()
-	if opts.Audio {
-		s.startHearing(ctx)
-	}
+	s.StartBackground(ctx)
 	if uiListen != "" {
 		go s.serveUIRetrying(ctx, uiListen, logf)
 	}
