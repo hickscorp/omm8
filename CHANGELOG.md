@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Every `force`, `exact` and `allow_shared` argument of the tools is described in their schemas.
 - `m8_play` answers with warnings about how the song will play from its row, from the song rows omm8 has seen: a track that loops at an empty row before its chains below, one empty on the start row that plays the chains above instead, or one with nothing on or above it. Its error when nothing plays says why, when omm8 knows. The instructions agents get when they connect explain how tracks loop at empty song cells.
 - Song reads (`m8_read` of the song, and the reads `m8_song_rows` relies on) read a page again when a row or a cell on it is half drawn, instead of taking it for empty: an insert could then push a chain past row FF, or lose one when putting the rows back.
 - `m8_midi_cc` sweeps last 5 minutes at most, and a negative `duration_ms` is refused: while a sweep runs, the user's edits of its parameter are taken for omm8's.
