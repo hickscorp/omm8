@@ -26,11 +26,25 @@ func (s *Server) addPlayTools(ts toolset) {
 		Force   bool    `json:"force,omitempty"`
 	}
 	tool(ts, "m8_play", "Play the song from `song_row` (hex). Restarts if already playing, at once, out of time with the beat: "+
-		"to restart in time, cue the row with m8_midi_cue in live mode, which starts it at the next quantize point.",
+		"to restart in time, cue the row with m8_midi_cue in live mode, which starts it at the next quantize point. "+
+		"Each track plays from that row down to its first empty cell, then loops: the answer's warnings name tracks "+
+		"that loop before their chains below, or that play other rows than you may expect, from the song rows omm8 has seen.",
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				_, err := ed.Play(must(hexArg(or(in.SongRow, "00"), "song_row")))
-				return nil, err
+				row := must(hexArg(or(in.SongRow, "00"), "song_row"))
+				_, err := ed.Play(row)
+				if editor.IsInterference(err) {
+					return nil, err
+				}
+				ed.Observe() // the song rows around row, for the warnings
+				warnings := playWarnings(s.model, s.profile().Firmware.Layout.Song.Tracks, row)
+				switch {
+				case len(warnings) == 0:
+					return nil, err
+				case err != nil:
+					return nil, fmt.Errorf("%w; %s", err, strings.Join(warnings, "; "))
+				}
+				return map[string]any{"warnings": warnings}, nil
 			}))
 		})
 

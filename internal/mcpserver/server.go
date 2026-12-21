@@ -41,6 +41,15 @@ its notes). Hex everywhere. m8_docs(topic) has the M8 reference (effects,
 instruments, modulation, tables, shortcuts, live-performance): read it before
 using commands you are unsure about.
 
+How the song plays: m8_play starts every track on one song row; each
+track goes down its own column, and an empty cell (--) is its loop point:
+it jumps back to the first row after the empty cell above. So a chain
+below a gap is never reached from above it, and a track empty on the
+start row plays the chains above instead. Keep a section's rows filled on
+every track that plays (rest a track with a chain of empty phrases, not an
+empty cell), keep chains in a row the same length, and read m8_play's
+warnings.
+
 Know before acting:
 - m8_state: the M8's view, cursor, playback, and what the user changed
   since the last call (omm8's own changes are only counted). omm8 watches

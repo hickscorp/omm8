@@ -113,7 +113,8 @@ track never plays it empty; if the write fails, it is taken back out of the
 song (when the user stepped in, the answer says where it was left). A
 chain shorter than the others of its song row still makes its track run
 ahead: write its other rows before the song reaches it, or restart
-playback. Only the given fields of the given steps change. A phrase used elsewhere (title mark) is refused unless
+playback. An empty song cell above song_row on the track is a loop point:
+playback from above it never reaches this chain. Only the given fields of the given steps change. A phrase used elsewhere (title mark) is refused unless
 allow_shared, since the change would apply to every use. Every value is
 checked on screen. Returns 'ok' and the receipts of the cells written
 ('FAILED: why' or 'STOPPED: ...' with the screen otherwise).`,
