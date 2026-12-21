@@ -21,6 +21,7 @@ import (
 
 	"omm8/internal/bridge"
 	"omm8/internal/device"
+	"omm8/internal/manual"
 	"omm8/internal/midi"
 	"omm8/internal/model"
 	"omm8/internal/observer"
@@ -53,7 +54,8 @@ The M8
 - Instruments 00-7F; each has its table (rows 0-F run alongside its notes).
   Tables 80-FF belong to no instrument: TBX runs one beside a track.
 - Numbers are hex everywhere. m8_docs(topic) is the M8 reference: read it
-  before using an effect command or feature you are unsure of.
+  before using an effect command or feature you are unsure of. m8_manual
+  looks up what it doesn't cover in Dirtywave's manual.
 
 How the song plays
 - m8_play starts every track on one song row; each track then goes down
@@ -147,6 +149,9 @@ type Options struct {
 	Audio bool
 	// Recipes are the table recipes of m8_table_recipe; nil is omm8's own.
 	Recipes map[string]recipe.Recipe
+	// Manual says where m8_manual reads the manual from (serve --manual);
+	// its zero value downloads the pinned edition on first use.
+	Manual manual.Options
 	// Open connects to the M8 instead of the serial port (tests).
 	Open func(context.Context) (*device.Conn, error)
 }
@@ -182,6 +187,7 @@ type Server struct {
 	bat       batches                      // m8_batch's background batches (batch.go)
 	hear      hearing                      // the background recording (hearing.go)
 	listening listeners                    // the m8_listen calls recording (listen.go)
+	manual    manualDoc                    // m8_manual's manual, loaded on first use (manual.go)
 }
 
 // New returns a server; it ends with ctx.

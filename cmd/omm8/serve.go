@@ -8,6 +8,7 @@ import (
 	"omm8/internal/settings"
 	"os"
 
+	"omm8/internal/manual"
 	"omm8/internal/mcpserver"
 )
 
@@ -22,12 +23,13 @@ func serve(ctx context.Context, args []string) error {
 	ui := fs.String("ui", "", "also serve the web UI on this address, such as 127.0.0.1:8008")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	audio := fs.Bool("audio", false, "record the M8's audio in the background, for m8_state and m8_listen recent=true")
+	manualPath := fs.String("manual", "", manualHelp)
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	files, err := parseWithSettings(fs, "serve", args)
 	if err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Recipes: settings.Recipes(files)}, *ui, *pty, logf)
+	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Recipes: settings.Recipes(files), Manual: manual.Options{Path: *manualPath}}, *ui, *pty, logf)
 }
 
 // bridge serves the web UI only: the player's screen and buttons, and

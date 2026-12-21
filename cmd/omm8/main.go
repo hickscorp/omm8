@@ -27,7 +27,7 @@ commands:
   press [--each] [--force] [--unverified] [--record F] [--port P] CHORDS...
                 press chords ('shift+right down*4 edit+up~'), with the safety
                 guard, then print the screen (after each chord with --each)
-  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--unverified]
+  serve [--port P] [--record F] [--ui ADDR] [--pty LINK] [--manual F] [--unverified]
                 the MCP server on stdin and stdout (tools: md/mcp-tools.md);
                 it connects to the M8 on the first tool call. --ui also
                 serves the web UI (such as 127.0.0.1:8008), --pty gives m8c
@@ -42,10 +42,14 @@ commands:
   replay [--steps] [-v] FILE
                 what a recording shows: the M8, its profile, the screen at
                 the end (or before each press with --steps), and its packets
+  manual [--manual F] [--page N] [WORDS...]
+                look in the M8 manual, as m8_manual does: the sections with
+                WORDS, page N whole, or the contents. The first use
+                downloads it to the user's cache; --manual F reads a copy
   config        the settings files and what they set
   version       the version, as "omm8 X.Y.Z"
 
-Settings files give the flags of screen, press, serve and bridge their
+Settings files give the flags of screen, press, serve, bridge and manual their
 defaults: ~/.config/omm8/config.json, then .omm8/config.json in the
 current directory; a flag given on the command line wins (md/cli.md).
 
@@ -80,6 +84,8 @@ func main() {
 		err = call(ctx, args, out)
 	case "replay":
 		err = replay(args, out)
+	case "manual":
+		err = readManual(ctx, args, out)
 	case "config":
 		err = config(args, out)
 	case "version", "--version":

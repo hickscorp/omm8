@@ -1,6 +1,6 @@
 # Command line
 
-The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `config` and `version`.
+The command is `omm8` ([install it](../README.md#install)). It has `detect`, `screen`, `press`, `replay`, `serve`, `bridge`, `call`, `manual`, `config` and `version`.
 
 ```sh
 omm8 detect                        # find the M8
@@ -10,6 +10,7 @@ omm8 replay [--steps] [-v] F       # rebuild screens from a recording, with stat
 omm8 serve [--ui ADDR] [--pty LINK] [--audio] [--record F] [--unverified]   # MCP server on stdio; web UI; m8c's device; the M8's audio
 omm8 bridge [--listen ADDR] [--pty LINK]          # the same without an agent (UI on 127.0.0.1:8008)
 omm8 call TOOL JSON [TOOL JSON]...  # MCP tool calls through a real client (also `-`, `--fifo F`)
+omm8 manual [--page N] [WORDS...]  # look in the M8 manual, as m8_manual does (below)
 omm8 config                        # the settings files and what they set (below)
 omm8 version                       # the version, such as "omm8 0.3.0"
 ```
@@ -17,6 +18,8 @@ omm8 version                       # the version, such as "omm8 0.3.0"
 omm8 was measured on one M8: a Model:02 with firmware 6.2 to 6.6.5 and the large font. On another model, firmware or font it reads the screen with guesses, which every screen it returns lists, and refuses EDIT, so that a misread layout can't write in the wrong place. `--unverified` (on `serve`, `bridge` and `press`) allows EDIT there anyway.
 
 `serve --audio` records the M8's USB audio in the background, through PipeWire or PulseAudio, and keeps the last minute measured: `m8_state` then sums up the last 10 s under `audio` (levels, clipping, silences), and `m8_listen` with `recent` answers from it at once ([mcp-tools.md](mcp-tools.md)). Without it, `m8_listen` records only while it is called.
+
+`manual` looks something up in Dirtywave's M8 manual, as the `m8_manual` tool does: `omm8 manual live quantize` prints the sections with those words, `--page 22` a page whole, and no words the contents. The first use downloads the edition omm8 pins (about 4 MB) and keeps its text in your cache directory (`~/.cache/omm8` on Linux); later uses read that. Without internet, download the manual from dirtywave.com and give its path with `--manual F` (on `manual` and `serve`, or `"manual"` in a settings file): a PDF, or its text with a form feed between pages.
 
 Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `bridge`):
 
@@ -27,7 +30,7 @@ Options shared by the commands that open the M8 (`screen`, `press`, `serve`, `br
 
 ## Settings file
 
-A settings file gives the options of `screen`, `press`, `serve` and `bridge` their defaults, so the same ones needn't be typed, or given to every agent, each time. omm8 reads two, and a later one wins:
+A settings file gives the options of `screen`, `press`, `serve`, `bridge` and `manual` their defaults, so the same ones needn't be typed, or given to every agent, each time. omm8 reads two, and a later one wins:
 
 1. Yours: `~/.config/omm8/config.json` (on macOS `~/Library/Application Support/omm8/config.json`).
 2. The project's: `.omm8/config.json` in the directory omm8 runs in. For `serve` that is the folder the agent was started in.
@@ -49,6 +52,7 @@ An option given on the command line wins over both. A key at the top sets an opt
 | `ui`     | `--ui`     | `serve`                              |
 | `audio`  | `--audio`  | `serve` (`true` or `false`)          |
 | `listen` | `--listen` | `bridge`                             |
+| `manual` | `--manual` | `serve`, `manual`                    |
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.
 

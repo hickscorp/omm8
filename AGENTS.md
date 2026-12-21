@@ -38,6 +38,7 @@ bin/omm8 screen             # the M8's screen as text
 bin/omm8 serve              # MCP server (register it only when needed: DEVELOPMENT.md)
 bin/omm8 bridge             # web UI on http://127.0.0.1:8008
 bin/omm8 call m8_state '{}' # MCP tool calls through a real client
+bin/omm8 manual WORDS...    # look in the M8 manual (or --page N), instead of grepping it
 ```
 
 Before saying a change works: `make build lint test`, and `make race` when it

@@ -73,7 +73,7 @@ func TestRefused(t *testing.T) {
 		{`{"unverified": true}`, `no setting "unverified"`},
 		{`{"force": true}`, `no setting "force"`},
 		{`{"record": "x.bin"}`, `no setting "record"`},
-		{`{"serve": {"listen": "x"}}`, `serve: no setting "listen" (serve takes audio, port, pty, ui)`},
+		{`{"serve": {"listen": "x"}}`, `serve: no setting "listen" (serve takes audio, manual, port, pty, ui)`},
 		{`{"port": 3}`, `port: must be a string`},
 		{`{"serve": {"audio": "yes"}}`, `serve.audio: must be true or false`},
 		{`{"port": `, `unexpected end`},

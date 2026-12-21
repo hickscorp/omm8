@@ -256,7 +256,8 @@ unless told to.
   spaces and some symbols). `m8_load` loads a song by its path, and only
   when the user asks: it replaces the song on the M8.
 - `m8_docs` has the M8 reference: effects, instruments, modulation, tables,
-  shortcuts and live performance.
+  shortcuts and live performance. `m8_manual` looks up the rest in the
+  manual itself.
 ```
 
 </details>

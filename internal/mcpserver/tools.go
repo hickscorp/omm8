@@ -46,6 +46,7 @@ func (s *Server) addTools(srv *mcp.Server) {
 	s.addReadTools(ts)
 	s.addPlayTools(ts)
 	s.addListenTools(ts)
+	s.addManualTool(ts)
 	s.addBatch(ts)
 }
 
