@@ -24,6 +24,12 @@ const clockRetry = 5 * time.Second
 // clockOff says how the M8 sends its clock, when none came.
 const clockOff = "no clock from the M8: it sends one with PROJECT > MIDI SETTINGS > SYNC OUT on CLOCK or CLK+TRANSP+SPP (a setting of the song)"
 
+// clockQuiet is how long without a tick before the clock is taken as off,
+// with clockOff, rather than stopped for a moment: SYNC OUT on, the M8
+// sends its clock stopped or playing (md/protocol-notes.md), so silence
+// that long is SYNC OUT off, whatever came before.
+const clockQuiet = 3 * time.Second
+
 // clocking is the background reading of the M8's MIDI clock.
 type clocking struct {
 	mu     sync.Mutex
@@ -120,7 +126,7 @@ func (s *Server) liveClock(now time.Time) (*ui.LiveClock, string) {
 		return nil, status
 	}
 	st := k.clock.State(now)
-	if st.Seen.IsZero() {
+	if st.Seen.IsZero() || !st.Ticking && now.Sub(st.Seen) > clockQuiet {
 		return nil, clockOff
 	}
 	bar, beat, step := st.Position()
