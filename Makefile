@@ -57,14 +57,15 @@ notices:
 	} > $$out; \
 	echo "$$out: Go and $$(wc -l < build/modules.txt) modules"
 
-# Offline: the virtual M8, the recordings and their golden files. No M8 needed.
+# Offline: the virtual M8, the recordings and their golden files. No M8 needed: OMM8_DEVICE is
+# emptied, so an exported one doesn't turn TestDevice on (only make device runs it).
 test:
-	$(GO) test $(PKGS)
+	OMM8_DEVICE= $(GO) test $(PKGS)
 
 # The race detector needs cgo (and so a C compiler): only the test binaries are built with it,
 # never bin/omm8.
 race:
-	CGO_ENABLED=1 $(GO) test -race $(PKGS)
+	OMM8_DEVICE= CGO_ENABLED=1 $(GO) test -race $(PKGS)
 
 lint:
 	$(GO) vet $(PKGS)
@@ -83,9 +84,12 @@ lint/node_modules/.package-lock.json: lint/package.json lint/package-lock.json
 # The editor on a real M8: writes a phrase in a free song row at the end of track 1, reads it, then empties it all,
 # also when a step fails. It skips when that cell is in use. The song is as before, but not the M8's insert defaults
 # (the last note and volume entered, the next new chain) nor its cursors in the chain, phrase and table views.
-# OMM8_DEVICE=/dev/ttyACM0 picks a port.
+# OMM8_DEVICE=/dev/ttyACM0 picks a port. OMM8_RECORD=F records the session into F, a path from here
+# (go test runs in internal/turns, so it is made absolute).
 device:
-	OMM8_DEVICE=$${OMM8_DEVICE:-auto} $(GO) test -count=1 -run '^TestDevice$$' -v ./internal/turns/
+	$(if $(OMM8_RECORD),mkdir -p $(dir $(abspath $(OMM8_RECORD))))
+	OMM8_DEVICE=$${OMM8_DEVICE:-auto} $(if $(OMM8_RECORD),OMM8_RECORD=$(abspath $(OMM8_RECORD))) \
+		$(GO) test -count=1 -run '^TestDevice$$' -v ./internal/turns/
 
 # Rewrites testdata/recordings/*/*.golden.json from the recordings, after a deliberate change to
 # how the screen is read: check `make test`'s failures first.
