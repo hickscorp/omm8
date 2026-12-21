@@ -13,3 +13,5 @@ Before you open one:
 - Write plain commit messages that say what the change does.
 
 Testing on a real M8 is welcome but not required: say in the pull request whether you did, and on which firmware.
+
+omm8 is under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for any noncommercial use. By opening a pull request, you agree that your contribution is under the same license.
