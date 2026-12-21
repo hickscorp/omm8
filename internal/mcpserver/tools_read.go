@@ -29,7 +29,7 @@ type readIn struct {
 	ChainRow *string `json:"chain_row,omitempty" jsonschema:"With song_row, for a phrase: the chain row 0-F (hex), default 0"`
 	Lengths  bool    `json:"lengths,omitempty" jsonschema:"For the song: also the length in rows of each chain, and the song rows whose chains differ in length"`
 	Refresh  bool    `json:"refresh,omitempty" jsonschema:"Always visit the screen"`
-	Force    bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+	Force    bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 }
 
 // addReadTools adds m8_read, m8_state and m8_docs.

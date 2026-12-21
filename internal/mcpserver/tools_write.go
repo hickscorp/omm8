@@ -103,7 +103,7 @@ func (s *Server) addWriteTools(ts toolset) {
 		ChainRow    string       `json:"chain_row" jsonschema:"Chain row 0-F (hex)"`
 		Steps       []PhraseStep `json:"steps"`
 		AllowShared bool         `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
-		Force       bool         `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force       bool         `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_write_phrase", `Write steps into the phrase played on track (1-8) at song_row (00-FF),
 chain_row (0-F). An empty song cell or chain row gets a new chain or
@@ -132,7 +132,7 @@ phrase (unused numbers).
 		SongRow  *string `json:"song_row,omitempty" jsonschema:"Song row 00-FF (hex)"`
 		Track    *int    `json:"track,omitempty" jsonschema:"Track 1-8"`
 		ChainRow *string `json:"chain_row,omitempty" jsonschema:"Chain row 0-F (hex), for a phrase"`
-		Force    bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force    bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_goto", `Show a view: song, chain, phrase, instrument or table, and leave the M8
 there (the user's cursor isn't put back). With song_row + track (+
@@ -167,7 +167,7 @@ an error (m8_write_phrase creates).`,
 		Type   *string           `json:"type,omitempty" jsonschema:"WAVSYNTH, MACROSYN, SAMPLER, FMSYNTH, HYPERSYN, MIDIOUT, EXTERNAL"`
 		Params map[string]string `json:"params,omitempty" jsonschema:"Parameters by on-screen label, such as {\"CUTOFF\": \"60\"}"`
 		Mods   map[string]string `json:"mods,omitempty" jsonschema:"Modulator parameters, such as {\"MOD1\": \"AHD ENV\", \"MOD1 DEST\": \"VOLUME\", \"MOD1 DEC\": \"C0\"}"`
-		Force  bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_instrument", `Set up instrument number (00-7F): its type, parameters and modulators.
 Answers ok, the receipts, and every parameter as it now is (modulators
@@ -204,7 +204,7 @@ under "mods").
 
 	type mixerIn struct {
 		Params map[string]string `json:"params,omitempty" jsonschema:"Levels by name, hex 00-FF, such as {\"MIX\": \"E0\", \"TRACK 3\": \"A0\"}; none only reads"`
-		Force  bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_mixer", `Set mixer levels by name (hex 00-FF), then answer every level as it now
 is; without params, only read them.
@@ -240,7 +240,7 @@ tool: m8_press on the view below the mixer.`,
 
 	type projectIn struct {
 		Settings map[string]string `json:"settings,omitempty" jsonschema:"Settings by name, such as {\"TEMPO\": \"92.5\", \"SCALE\": \"01\"}; none only reads"`
-		Force    bool              `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force    bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_project", `Set project settings by name, then answer them as the M8 shows them;
 without settings, only read them.
@@ -278,7 +278,7 @@ Names and values are checked before the first press.`,
 		Name      *string `json:"name,omitempty" jsonschema:"The NAME to save under (typed first, see m8_project); default the project's NAME"`
 		Directory *string `json:"directory,omitempty" jsonschema:"Default /SONGS"`
 		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it"`
-		Force     bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force     bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_save", `Save the song to the SD card (PROJECT > SAVE). Only when the user asked
 to save.
@@ -303,7 +303,7 @@ to save.
 
 	type setSongIn struct {
 		Cells []SongCell `json:"cells"`
-		Force bool       `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force bool       `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_set_song", `Put chains into song cells, or empty them (chain ""). Idempotent.
 - An existing chain number reuses that chain and its phrases;
@@ -337,7 +337,7 @@ to save.
 		Count  int     `json:"count" jsonschema:"How many rows to insert, 1 or more"`
 		From   *string `json:"from,omitempty" jsonschema:"First song row (hex) to copy, count rows from it; omit to insert empty rows"`
 		Tracks string  `json:"tracks,omitempty" jsonschema:"Tracks the insert covers, like '1-8' (default), '3' or '2-4'"`
-		Force  bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force  bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_song_rows", `Insert song rows at row at, in tracks (default 1-8): count copies of the
 rows from row from on, or count empty rows without from. The rows from at
@@ -375,7 +375,7 @@ down move down by count in those tracks.
 		Rows        []ChainStep `json:"rows"`
 		Exact       bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
 		AllowShared bool        `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
-		Force       bool        `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force       bool        `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_set_chain", `Set rows of chain (hex): each a phrase number and a transpose.
 Idempotent; exact=true empties the rows not given. A row can be a range
@@ -407,7 +407,7 @@ Idempotent; exact=true empties the rows not given. A row can be a range
 		ChainRow    *string `json:"chain_row,omitempty" jsonschema:"Chain row 0-F (hex): clone the phrase on it instead of the chain"`
 		Deep        bool    `json:"deep,omitempty" jsonschema:"Clone the chain's phrases too, each into a new number"`
 		AllowShared bool    `json:"allow_shared,omitempty" jsonschema:"Clone a phrase in a chain used in several song cells (the new number shows in every use)"`
-		Force       bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force       bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_clone", `Copy the chain in a song cell (or with chain_row, the phrase on that row
 of it) into a new unused number with the M8's clone, and put the copy in
@@ -461,7 +461,7 @@ its place. Answers the new number.
 	type grooveIn struct {
 		Number string   `json:"number" jsonschema:"Groove 00-FF (hex)"`
 		Ticks  []string `json:"ticks" jsonschema:"Ticks per step (hex), 1 to 16 steps, such as [\"08\",\"04\"] for a swing; 00 skips a step"`
-		Force  bool     `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force  bool     `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_groove", `Make groove number exactly ticks: ticks per step, one per row; the rows
 after them are emptied (the groove loops there). Idempotent.
@@ -487,7 +487,7 @@ after them are emptied (the groove loops there). Idempotent.
 		Steps       []PhraseStep `json:"steps"`
 		Exact       bool         `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
 		AllowShared bool         `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
-		Force       bool         `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force       bool         `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_set_phrase", `Set steps of phrase (hex), by number. Idempotent: only cells that differ
 are pressed; exact=true clears the steps and fields not given.
@@ -509,7 +509,7 @@ are pressed; exact=true clears the steps and fields not given.
 		Rows       []TableStep `json:"rows"`
 		Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex)"`
 		Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
-		Force      bool        `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force      bool        `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_set_table", `Set the table of instrument (hex): per row a transpose, a volume and up
 to 3 effects. Idempotent; exact=true empties the rows not given.

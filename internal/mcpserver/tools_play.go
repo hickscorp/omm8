@@ -23,7 +23,7 @@ import (
 func (s *Server) addPlayTools(ts toolset) {
 	type playIn struct {
 		SongRow *string `json:"song_row,omitempty" jsonschema:"Song row (hex), default 00"`
-		Force   bool    `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force   bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_play", `Play the song from song_row (hex, default 00).
 - Already playing: restarts at once, out of time with the beat. To restart
@@ -53,7 +53,7 @@ func (s *Server) addPlayTools(ts toolset) {
 		})
 
 	type stopIn struct {
-		Force bool `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force bool `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_stop", `Stop playback. Does nothing when stopped.`,
 		func(ctx context.Context, in stopIn) (*mcp.CallToolResult, error) {
@@ -69,7 +69,7 @@ func (s *Server) addPlayTools(ts toolset) {
 		CC         int    `json:"cc" jsonschema:"CC 0-119"`
 		Instrument string `json:"instrument" jsonschema:"Instrument number (hex)"`
 		Parameter  string `json:"parameter" jsonschema:"On-screen label, such as CUTOFF"`
-		Force      bool   `json:"force,omitempty" jsonschema:"Skip waiting for the user to leave the M8 alone: only when they asked for this now"`
+		Force      bool   `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_midi_map", `Map MIDI CC cc (0-119) to an instrument parameter by its on-screen label
 (instrument "00", parameter "CUTOFF"), so that m8_midi_cc can then move it
