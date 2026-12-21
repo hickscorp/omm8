@@ -81,7 +81,7 @@ func TestPlayWarnings(t *testing.T) {
 // flow effects in the loop's phrases omm8 has seen.
 func TestPlayAnswersWarnings(t *testing.T) {
 	t.Parallel()
-	cs, m8, _ := client(t)
+	cs, m8, s := client(t)
 	sng := slices.IndexFunc(profile.Fallback().Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "SNG" })
 	m8.Do(func(m *vm8.M8) {
 		m.Song[0][0], m.Song[1][0], m.Song[4][0] = 1, 1, 2 // a gap at 02-03
@@ -89,8 +89,20 @@ func TestPlayAnswersWarnings(t *testing.T) {
 		m.Chains[1][0].Phrase, m.Chains[2][0].Phrase, m.Chains[3][0].Phrase = 1, 2, 3
 		m.Phrases[1][7].FX[1] = vm8.FX{Command: sng, Value: 4}
 	})
-	call(t, cs, "m8_read", map[string]any{"what": "chain", "number": "01"})
-	call(t, cs, "m8_read", map[string]any{"what": "phrase", "number": "01"})
+	// A read under load can catch a grid half drawn, and the model then
+	// lacks rows (the warning says "not checked"): read again until it
+	// has them all.
+	for _, what := range []string{"chain", "phrase"} {
+		for try := 0; ; try++ {
+			call(t, cs, "m8_read", map[string]any{"what": what, "number": "01", "refresh": try > 0})
+			if g, ok := s.model.Grid(what, 1); ok && !g.Stale && len(g.Rows) == 16 {
+				break
+			}
+			if try == 4 {
+				t.Fatalf("the model doesn't have %s 01 whole after 5 reads", what)
+			}
+		}
+	}
 	out := call(t, cs, "m8_play", nil)
 	if want := "track 1: loops at empty row 02 back to row 00, chains from row 04 not played (song rows); flow FX: SNG 04: phrase 01 step 7"; !strings.Contains(out, want) {
 		t.Errorf("m8_play: %s", out)

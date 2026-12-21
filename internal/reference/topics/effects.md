@@ -113,7 +113,7 @@ Other instrument commands named only in the changelog (semantics: confirm in the
 ### Phrase shaping and flow
 
 - `HOP` in a phrase on step k with value `0Y` (X unspecified): ends the phrase after step k and jumps to row Y of the NEXT phrase in the song. Use `HOP00` on step 11 (hex `0B`) for a 12-step (3/4) phrase; use `HOPFF` to stop the track [p. 70].
-- `SNG XX`: relative song-row jump for this track [p. 71]; a relative number: exact encoding of negative (backwards) jumps not stated (UNVERIFIED, likely 80-FF = backwards).
+- `SNG XX`: relative song-row jump for this track [p. 71]. Seen on fw 6.6.5: `SNG 04` on a phrase's last step hops 4 rows forward, and a hop to an empty row is ignored. Backwards jumps: encoding not stated (UNVERIFIED, likely 80-FF).
 - `RMX XY`: remix other tracks' phrase positions (X = track selector, Y = target step); see help text [p. 71].
 - `NTH XY`: play something only every n-th loop; read the on-screen help while editing [p. 71].
 - `CHA XY`: example `CHA1F` = note almost never (~10%), all other FX always [p. 69]. Put `CHA` in column 2 or 3 to gate what is to its left or right.
