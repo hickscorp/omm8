@@ -39,7 +39,9 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 	cancel := func() { _ = e.pressUnchecked(wire.Option) }
 	// During playback the M8 drops presses, the EDIT on SAVE among them:
 	// press again while the cursor is still on SAVE, twice at most. Not
-	// once the screen has changed, where a late EDIT would save unchecked.
+	// once the screen has changed, where a late EDIT would save unchecked;
+	// and only after waiting for the browser twice as long as it takes to
+	// show, so that a slow one (a full SD card) isn't taken for a drop.
 	stillOnSave := func(v view.View) bool {
 		return v.Kind == "project" && v.Prompt == nil && v.CursorRow != nil && onSave.CursorRow != nil &&
 			*v.CursorRow == *onSave.CursorRow && cursorValue(v) == cursorValue(onSave)
@@ -49,7 +51,8 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 		if err := edit(); err != nil {
 			return Saved{}, err
 		}
-		if v = e.waitFor(shows(sv.Title), e.waits().SaveOpen); shows(sv.Title)(v) || !stillOnSave(v) {
+		opened := func(w view.View) bool { return shows(sv.Title)(w) || !stillOnSave(w) }
+		if v = e.waitFor(opened, 2*e.waits().SaveOpen); opened(v) {
 			break
 		}
 	}
