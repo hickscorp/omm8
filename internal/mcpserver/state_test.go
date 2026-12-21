@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"omm8/internal/model"
+	"omm8/internal/vm8"
 )
 
 func TestChangeReport(t *testing.T) {
@@ -69,4 +70,35 @@ func TestCompactJSON(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// The EQ editors and the MIDI mappings have no track display: there
+// m8_state can't tell whether the song plays (null), rather than false.
+func TestStatePlayingWithoutTrackDisplay(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0] = 0x00
+		m.Chains[0][0].Phrase = 0x00
+		m.Phrases[0][0].Note = 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"playing": true`) {
+		t.Fatalf("on the song view: %s", out)
+	}
+	call(t, cs, "m8_press", map[string]any{"chords": "shift+down"})
+	call(t, cs, "m8_press", map[string]any{"chords": "edit"}) // the mixer ignores its first press
+	call(t, cs, "m8_press", map[string]any{"chords": "right*6"})
+	call(t, cs, "m8_press", map[string]any{"chords": "up"})
+	if out := call(t, cs, "m8_press", map[string]any{"chords": "edit"}); !strings.Contains(out, "MIX EQ") {
+		t.Fatalf("not on the mix EQ: %s", out)
+	}
+	if out := call(t, cs, "m8_state", nil); !strings.Contains(out, `"view": "mix eq"`) || !strings.Contains(out, `"playing": null`) ||
+		!strings.Contains(out, `"track_notes": null`) {
+		t.Fatalf("on the mix EQ: %s", out)
+	}
+	blind := s.profile().Firmware.Layout.NoTrackDisplay
+	if got, _ := playback(model.UI{Kind: "midi mapping"}, blind); got != nil {
+		t.Errorf("on the MIDI mappings: playing %v", got)
+	}
 }

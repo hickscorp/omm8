@@ -238,7 +238,7 @@ func TestPlaybackUnderAPrompt(t *testing.T) {
 		{model.UI{Prompt: &q}, nil},
 		{model.UI{Prompt: &q, Playing: []int{1}}, nil},
 	} {
-		if got, tracks := playback(c.ui); got != c.playing || (c.playing == nil && tracks != nil) {
+		if got, tracks := playback(c.ui, nil); got != c.playing || (c.playing == nil && tracks != nil) {
 			t.Errorf("%+v: playing %v, tracks %v", c.ui, got, tracks)
 		}
 	}

@@ -140,7 +140,11 @@ func (s *Server) state(reader string) string {
 	if ui.Message != "" {
 		message = ui.Message
 	}
-	isPlaying, playing := playback(ui)
+	isPlaying, playing := playback(ui, s.profile().Firmware.Layout.NoTrackDisplay)
+	var notes any = ui.NowPlaying
+	if isPlaying == nil { // the track display doesn't show
+		notes = nil
+	}
 	// The CCs omm8 mapped, or null when there are none.
 	s.mu.Lock()
 	var maps map[string]string
@@ -158,7 +162,7 @@ func (s *Server) state(reader string) string {
 		"playing_tracks":    playing,
 		"play_row":          ui.PlayRow,
 		"song_play_rows":    songPlayRows(ui.SongPlayRows),
-		"track_notes":       ui.NowPlaying,
+		"track_notes":       notes,
 		"prompt":            ui.Prompt,
 		"message":           message,
 		"user_active_s_ago": ago,
@@ -183,11 +187,11 @@ func (s *Server) state(reader string) string {
 	return compactJSON(state)
 }
 
-// playback is m8_state's playing and playing_tracks. A prompt covers the
-// track display, which is how playback shows: then whether the song plays is
-// unknown (null), not false.
-func playback(ui model.UI) (playing, tracks any) {
-	if ui.Prompt != nil {
+// playback is m8_state's playing and playing_tracks. Playback shows in the
+// track display, which a prompt covers and some views (blind) leave blank:
+// there whether the song plays is unknown (null), not false.
+func playback(ui model.UI, blind []string) (playing, tracks any) {
+	if ui.Prompt != nil || slices.Contains(blind, ui.Kind) {
 		return nil, nil
 	}
 	if len(ui.Playing) > 0 {

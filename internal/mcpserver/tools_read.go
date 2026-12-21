@@ -60,7 +60,9 @@ acting, and often while the user plays.
 - playing, playing_tracks; song_play_rows (song view: the row each
   playing track is on); play_row (chain, phrase or table view);
   track_notes (the track display: a keyjazz note stays shown after it
-  ends, and a note the user auditions reads as playing).
+  ends, and a note the user auditions reads as playing). playing and
+  track_notes are null (unknown) under a prompt and on the views without
+  a track display (the EQ editors, the MIDI mappings).
 - live: the M8 is in live mode (null until omm8 sees the song view).
   claimed: see m8_claim.
 - user_active_s_ago, user_last_action: whether the user is using the M8.
