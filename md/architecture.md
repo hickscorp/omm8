@@ -143,7 +143,7 @@ The editor:
 
 Turns, the model and the observer:
 
-- **The observer can starve.** It records a screen after 80 ms without drawing, and the playback marker redraws every step: at a fast tempo it may record nothing, so user edits go unseen while their cells still look fresh (plausible). A maximum age, after which it records anyway, would fix it.
+- **The observer can starve.** It records a screen after 80 ms without new text in the view's area. The M8 redraws the play marker every 16 ms, but only changes count, and the track display is outside that area: at 120 BPM it recorded each step within about 130 ms (measured in the song and phrase views). A step shorter than 80 ms (above about 187 BPM with the default groove) would leave no quiet moment, and user edits would go unseen while their cells still look fresh (plausible, not measured). A maximum age, after which it records anyway, would fix it; a forced reading should then take only the playback, since a screen read mid-draw can truncate a value.
 - **Instrument parameters have no completeness check.** A truncated value is recorded as a user change.
 - **A partial grid counts as complete** in `FindChainRow` (`m8_read` checks for 16 rows, that does not), so omm8 may create a phrase that exists.
 - **The stale mark after an unknown view** relies on its title not parsing; a file browser with a title in capitals would read as a view of its own name and not mark stale.

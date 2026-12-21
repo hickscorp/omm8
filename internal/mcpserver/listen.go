@@ -74,9 +74,8 @@ nothing, so it can run while the user plays.
 - timeline: one entry a second: at (the song position: "song row 04",
   "phrase 1A step 8"; "(seen 2.1 s before)" when the screen showed no
   position then), rms, peak, bands (in the bands order), centroid_hz,
-  loudest_hz. Positions come from the screen: during playback they can
-  lag the audio by a second or so.
-- recent=true answers at once from the last seconds omm8 recorded in
+  loudest_hz. Positions come from the screen, a tenth of a second or so
+  behind the audio.- recent=true answers at once from the last seconds omm8 recorded in
   the background (only with omm8 serve --audio): what just happened.
 - Needs PipeWire or PulseAudio on the computer omm8 runs on.`,
 		func(ctx context.Context, in listenIn) (*mcp.CallToolResult, error) {

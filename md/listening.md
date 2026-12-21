@@ -111,9 +111,12 @@ stamps and `start_playback`.
     in the track display. A single "song row" is given only when every
     sounding track shows it; otherwise the rows are listed, with the tracks
     off screen.
-  - The positions lag the audio by a second or so during playback (the
-    observer waits for a quiet screen: _The observer can starve_ in
-    [architecture.md](architecture.md#known-gaps)), and the tool says so.
+  - The first timelines read "stopped" for a second of playback: the
+    recording counted the editor's way to the song row. It now counts from
+    the PLAY press. Measured with a probe, the observer recorded playback 55
+    to 70 ms after PLAY, and each move of the song view's and the phrase
+    view's markers within about 130 ms: a position is a tenth of a second
+    behind the audio.
   - Clipping could not be provoked without raising the mixer: an instrument
     at AMP FF stays at -7.9 dBFS through its LIM (CLIP) and MIX E0. The
     synthetic tests cover it.
