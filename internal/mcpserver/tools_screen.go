@@ -17,7 +17,7 @@ import (
 
 // addScreenTools adds m8_screen, m8_press, m8_keyjazz and m8_redraw.
 func (s *Server) addScreenTools(ts toolset) {
-	tool(ts, "m8_screen", "Return the current M8 screen as text, with the highlighted (cursor) cells.",
+	tool(ts, "m8_screen", "The M8's screen as text: numbered rows under a column ruler, then the cursor (the cells EDIT acts on) and accent (highlighted text). For views no other tool reads: m8_state already gives the view and cursor as JSON.",
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			var out string
 			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {
@@ -150,7 +150,7 @@ the cursor on its note column: the M8 writes keyjazz notes there.`,
 			return text("ok"), err
 		})
 
-	tool(ts, "m8_redraw", "Ask the M8 to redraw the whole screen (use if the text looks stale).",
+	tool(ts, "m8_redraw", "Ask the M8 to redraw its whole screen: when m8_screen looks stale or garbled.",
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			var out string
 			err := s.turns.Raw(ctx, func(c *device.Conn, _ *observer.Observer) error {

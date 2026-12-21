@@ -34,38 +34,39 @@ type readIn struct {
 
 // addReadTools adds m8_read, m8_state and m8_docs.
 func (s *Server) addReadTools(ts toolset) {
-	tool(ts, "m8_read", `Read part of the project as JSON: what = 'song' (rows first_row..
-+rows: {row: {track: chain}}), 'chain', 'phrase', 'table', 'groove' (non-empty rows)
-or 'instrument' (parameters, its modulators under "mods"), with `+"`number`"+` (hex). A chain or phrase
-can be named by its place instead: song_row + track (+ chain_row for a
-phrase) reads the one played there, and its number comes back in the
-answer. lengths=true with 'song' adds chain_rows, each chain's length in
-rows, and uneven_rows, the song rows whose chains differ in length
-(their tracks drift apart). Answers from what omm8
-has already seen when it is up to date, otherwise visits the screen (and
-puts the user's cursor back). refresh=true always visits.`,
+	tool(ts, "m8_read", `Read part of the project as JSON.
+- what=song: rows first_row on (default 00, 16 rows) as {row: {track:
+  chain}}. lengths=true adds chain_rows (each chain's length in rows) and
+  uneven_rows (song rows whose chains differ in length: their tracks drift
+  apart).
+- what=chain, phrase, table or groove: its non-empty rows. what=instrument:
+  its parameters, its modulators under "mods".
+- Name it by number (hex), or a chain or phrase by its place: song_row +
+  track (+ chain_row for a phrase); the answer then gives its number.
+- Answers from what omm8 has seen when that is current, otherwise visits
+  the screen (taking turns with the user, then putting their cursor
+  back). refresh=true always visits.`,
 		func(ctx context.Context, in readIn) (*mcp.CallToolResult, error) { return s.read(ctx, in) })
 
-	tool(ts, "m8_state", `What omm8 knows right now, without pressing anything: the M8's view and
-cursor, what plays (playing_tracks; on the song view song_play_rows, the
-song row each playing track is on, when on screen; on a chain, phrase or
-table view play_row, its playing row; track_notes, the track display:
-a keyjazz note stays shown there after it ends, until playback starts or
-stops; playing leaves out such a note m8_keyjazz played, but a note the
-user auditioned, with no playing_tracks or play_row, reads as playing),
-an open prompt, claimed (m8_claim), live (whether the M8 is in live mode, as the song view
-last showed it: null until omm8 sees the song view), whether the user is
-using the M8,
-the cells the user changed since the last m8_state call (one change per
-cell, from its first value to its last; the latest 40, older_changes
-counts the others), how many cells omm8 changed (omm8_changes: its
-answers listed them), what omm8 has seen (known: numbers by kind),
-m8_batch's background batches (running, and the last to end, with the
-answer of a batch that did not succeed: its status and the steps that
-failed), and with serve --ui, the web
-UI's address (ui), or why it isn't served (its port held elsewhere: omm8
-tries it again every 5 s), as JSON. Call it to follow what
-the user does.`,
+	tool(ts, "m8_state", `What omm8 knows now, as JSON, without pressing anything. Call it before
+acting, and often while the user plays.
+- view, number, cursor {row, column, text}; prompt (an open question)
+  and message (the M8's message line).
+- playing, playing_tracks; song_play_rows (song view: the row each
+  playing track is on); play_row (chain, phrase or table view);
+  track_notes (the track display: a keyjazz note stays shown after it
+  ends, and a note the user auditions reads as playing).
+- live: the M8 is in live mode (null until omm8 sees the song view).
+  claimed: see m8_claim.
+- user_active_s_ago, user_last_action: whether the user is using the M8.
+- changes: the cells the user changed since your last m8_state, one per
+  cell from its first value to its last (the latest 40; older_changes
+  counts the rest). omm8_changes: how many cells omm8 changed (its
+  answers listed them).
+- known: the numbers omm8 has seen, by kind. midi_maps: the CCs omm8 mapped.
+- batches: m8_batch's background batches, running or recently ended (one
+  that failed, with why).
+- ui: the web UI's address (serve --ui), or why it isn't served.`,
 		func(ctx context.Context, _ none) (*mcp.CallToolResult, error) {
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {
 				c.WaitContentQuiet(ctx, 50*time.Millisecond, 500*time.Millisecond)
@@ -81,12 +82,12 @@ the user does.`,
 	type claimIn struct {
 		Claimed bool `json:"claimed" jsonschema:"true when the user hands you the M8, false when they take it back"`
 	}
-	tool(ts, "m8_claim", `Only when the user says they are not using the M8 (claimed=true), or
-that they want it back (claimed=false). While it is claimed, writes don't
-wait for the user to leave the M8 alone and don't put their cursor back:
-a run of writes is faster. The first thing the user does on the M8 ends
-the claim (the next answer says so), and writes take turns with them
-again. m8_state says whether it is claimed.`,
+	tool(ts, "m8_claim", `Take the M8 (claimed=true) or give it back (false), on the user's word
+only: when they say they aren't using it, or that they want it back.
+- While claimed, writes neither wait for the user nor put their cursor
+  back: a run of writes goes faster.
+- The user's first press ends the claim; the next answer says so.
+  m8_state shows claimed.`,
 		func(_ context.Context, in claimIn) (*mcp.CallToolResult, error) {
 			s.turns.Claim(in.Claimed)
 			if in.Claimed {
@@ -98,9 +99,10 @@ again. m8_state says whether it is claimed.`,
 	type docsIn struct {
 		Topic string `json:"topic,omitempty" jsonschema:"Topic; none lists them"`
 	}
-	tool(ts, "m8_docs", `M8 reference, from the official manual. Without a topic: the list of
-topics. Topics include overview, effects, instruments, modulation,
-tables, shortcuts, live-performance. Read 'tables' before using tables.`,
+	tool(ts, "m8_docs", `The M8 reference, from its manual. Without a topic, lists the topics
+(overview, effects, instruments, modulation, tables, shortcuts,
+live-performance). Read effects before an effect command you are unsure
+of, and tables before writing a table.`,
 		func(ctx context.Context, in docsIn) (*mcp.CallToolResult, error) {
 			topics := strings.Join(reference.Topics(), ", ")
 			if in.Topic == "" {
