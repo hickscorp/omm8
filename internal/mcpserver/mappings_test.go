@@ -79,11 +79,7 @@ func TestMappingsByChannel(t *testing.T) {
 	one, two := 1, 2
 	cc := func(channel *int) string {
 		t.Helper()
-		res, err := s.midiCC(20, 64, nil, 0, channel)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return contentText(res)
+		return contentText(s.midiCC(20, 64, nil, 0, channel))
 	}
 	s.mappings(map[string]map[string]string{
 		"00": {"CH": "01", "CTL": "20", "V": "--", "MIN": "00", "MAX": "FF", "DEST": "I00:CUTOFF"},
@@ -99,12 +95,12 @@ func TestMappingsByChannel(t *testing.T) {
 	if got := cc(nil); !strings.HasPrefix(got, "FAILED: CC 20 is mapped on channels 1 and 2") {
 		t.Errorf("no channel: %s", got)
 	}
-	res, _ := s.midiCC(21, 10, nil, 0, nil)
+	res := s.midiCC(21, 10, nil, 0, nil)
 	if got := contentText(res); got != "ok: CC 21 = 10 on channel 16 (instrument 01 VOLUME)" {
 		t.Errorf("mapped on 16: %s", got)
 	}
 	three := 3
-	res, _ = s.midiCC(21, 10, nil, 0, &three)
+	res = s.midiCC(21, 10, nil, 0, &three)
 	if got := contentText(res); !strings.Contains(got, "mapped on channel 16, not 3") {
 		t.Errorf("another channel: %s", got)
 	}
@@ -147,7 +143,7 @@ func TestMapLearnsTheChannel(t *testing.T) {
 	s.midi = out
 	cutoff := model.InstrumentKey(0, "CUTOFF")
 	s.learnMap(ccOn{16, 20}, cutoff)
-	res, _ := s.midiCC(20, 64, nil, 0, nil)
+	res := s.midiCC(20, 64, nil, 0, nil)
 	if got := contentText(res); got != "ok: CC 20 = 64 on channel 16 (instrument 00 CUTOFF)" {
 		t.Errorf("%s", got)
 	}

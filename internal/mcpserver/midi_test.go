@@ -36,14 +36,14 @@ func TestSweepsOnOneCCReplaceEachOther(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
-			if _, err := s.midiCC(1, 127, &from, 5000, nil); err != nil {
-				t.Error(err)
+			if got := contentText(s.midiCC(1, 127, &from, 5000, nil)); !strings.HasPrefix(got, "ok") {
+				t.Error(got)
 			}
 		})
 	}
 	wg.Wait()
-	if _, err := s.midiCC(1, 64, nil, 0, nil); err != nil {
-		t.Fatal(err)
+	if got := contentText(s.midiCC(1, 64, nil, 0, nil)); !strings.HasPrefix(got, "ok") {
+		t.Fatal(got)
 	}
 	time.Sleep(50 * time.Millisecond) // a cancelled sweep stops at its next step
 	before := out.sent.Load()
@@ -72,8 +72,8 @@ func TestMIDIReopensAfterAFailedSend(t *testing.T) {
 	gone, fresh := &failingMIDI{}, &fakeMIDI{}
 	s.midi = gone
 	s.openMIDI = func(string) (midi.Out, error) { return fresh, nil }
-	if _, err := s.midiCC(1, 64, nil, 0, nil); err != nil {
-		t.Fatal(err)
+	if got := contentText(s.midiCC(1, 64, nil, 0, nil)); !strings.HasPrefix(got, "ok") {
+		t.Fatal(got)
 	}
 	if !gone.closed.Load() || fresh.sent.Load() != 1 {
 		t.Fatalf("closed %v, sent on the new port %d", gone.closed.Load(), fresh.sent.Load())
@@ -224,5 +224,30 @@ func TestBatchStopEndsSweeps(t *testing.T) {
 	}
 	if st := call(t, cs, "m8_state", nil); !strings.Contains(st, `"sweeps": null`) {
 		t.Errorf("state after stop: %s", st)
+	}
+}
+
+// The MIDI tools answer FAILED text, as the others do, when the port
+// can't be opened, and m8_midi_cc refuses half a sweep.
+func TestMIDIFailuresAnswerFailed(t *testing.T) {
+	t.Parallel()
+	cs, _, s := client(t)
+	s.openMIDI = func(string) (midi.Out, error) {
+		return nil, errors.New("another program has the M8's MIDI open")
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"m8_midi_note", map[string]any{"note": 60}, "FAILED: no note: another program"},
+		{"m8_midi_cc", map[string]any{"cc": 1, "value": 64}, "FAILED: nothing sent: another program"},
+		{"m8_midi_cue", map[string]any{"song_row": "01", "enter_live": false}, "FAILED: not cued: another program"},
+		{"m8_midi_cc", map[string]any{"cc": 1, "value": 64, "duration_ms": 1000}, "FAILED: a sweep needs both from_value and duration_ms"},
+		{"m8_midi_cc", map[string]any{"cc": 1, "value": 64, "from_value": 0}, "FAILED: a sweep needs both from_value and duration_ms"},
+	} {
+		if got := call(t, cs, c.tool, c.args); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s %v: %s", c.tool, c.args, got)
+		}
 	}
 }

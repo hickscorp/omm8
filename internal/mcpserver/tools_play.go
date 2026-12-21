@@ -152,7 +152,7 @@ Empty rows are left out. It changes nothing.
 whatever the M8 shows: safe while the user edits.
 - from_value with duration_ms (up to 5 minutes): a sweep from from_value
   to value, in the background. A new sweep on the same CC and channel
-  replaces it.
+  replaces it. One without the other is refused.
 - channel defaults to the one the CC was mapped on (m8_midi_map,
   m8_midi_mappings); a CC omm8 knows on several channels needs one.
 - What a CC omm8 doesn't know as mapped on that channel changes counts as
@@ -171,10 +171,16 @@ whatever the M8 shows: safe while the user edits.
 			if bad == nil && in.FromValue != nil {
 				bad = outOfRange("from_value", *in.FromValue, 0, 127)
 			}
+			// One without the other would send value at once, and a
+			// duration_ms alone would still hide the player's edits of the
+			// parameter for that long.
+			if bad == nil && (in.FromValue != nil) != (in.DurationMS > 0) {
+				bad = failed("a sweep needs both from_value and duration_ms; without either, value is sent at once. Nothing was sent.")
+			}
 			if bad != nil {
 				return bad, nil
 			}
-			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, in.Channel)
+			return s.midiCC(in.CC, in.Value, in.FromValue, in.DurationMS, in.Channel), nil
 		})
 
 	type midiCueIn struct {
@@ -203,7 +209,7 @@ whatever the M8 shows: safe while the user edits.
 			if bad := outOfRange("channel", ch, 1, 16); bad != nil {
 				return bad, nil
 			}
-			entered := false
+			entered := ""
 			if live := s.model.UI().Live; (live == nil || !*live) && (in.EnterLive == nil || *in.EnterLive) {
 				no := false
 				res := s.turns.Do(ctx, turns.Options{Force: in.Force, Restore: &no}, func(ed *editor.Editor) (any, error) {
@@ -215,26 +221,23 @@ whatever the M8 shows: safe while the user edits.
 					why := strings.TrimPrefix(strings.TrimPrefix(res.Text(), res.Status), ": ")
 					return text(res.Status + ": not cued (live mode is needed for a cue to wait for the quantize point): " + why), nil
 				}
-				entered = true
+				entered = "entered live mode, then "
 			}
 			out, err := s.midiOut()
 			if err != nil {
-				return nil, err
+				return failed("%snot cued: %v", entered, err), nil
 			}
 			if err := out.NoteOn(ch, row, 100); err != nil {
-				return nil, err
+				return failed("%snot cued: %v", entered, err), nil
 			}
 			select { // a short note is enough to cue
 			case <-time.After(30 * time.Millisecond):
 			case <-ctx.Done():
 			}
 			if err := out.NoteOff(ch, row); err != nil {
-				return nil, err
+				return failed("%scued song row %02X, but its note off was not sent: %v", entered, row, err), nil
 			}
-			if entered {
-				return text(fmt.Sprintf("ok: entered live mode, then cued song row %02X", row)), nil
-			}
-			return text(fmt.Sprintf("ok: cued song row %02X", row)), nil
+			return text(fmt.Sprintf("ok: %scued song row %02X", entered, row)), nil
 		})
 
 	type midiNoteIn struct {
@@ -258,10 +261,10 @@ channel N and plays its INST# (MIDI settings). Nothing is written.`,
 			}
 			out, err := s.midiOut()
 			if err != nil {
-				return nil, err
+				return failed("no note: %v", err), nil
 			}
 			if err := out.NoteOn(ch, in.Note, velocity); err != nil {
-				return nil, err
+				return failed("no note: %v", err), nil
 			}
 			s.noteOff(time.Duration(duration)*time.Millisecond, ch, in.Note)
 			return text("ok"), nil
@@ -350,10 +353,10 @@ func (s *Server) midiMapsReport() map[string]string {
 // midiCC sends a CC, or sweeps it in the background, stopping the sweep
 // already running on that CC and channel either way. Without a channel,
 // it sends on the one the CC is mapped on.
-func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) (*mcp.CallToolResult, error) {
+func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) *mcp.CallToolResult {
 	out, err := s.midiOut()
 	if err != nil {
-		return nil, err
+		return failed("nothing sent: %v", err)
 	}
 	sweeping := from != nil && durationMS > 0
 	since := s.model.StaleSince()
@@ -373,7 +376,7 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 		ch = on[0]
 	case len(on) > 1:
 		s.mu.Unlock()
-		return failed("CC %d is mapped on channels %s: give channel", cc, ints(on)), nil
+		return failed("CC %d is mapped on channels %s: give channel. Nothing was sent.", cc, ints(on))
 	}
 	key := ccOn{ch, cc}
 	if old, ok := s.ramps[key]; ok {
@@ -410,12 +413,12 @@ func (s *Server) midiCC(cc, value int, from *int, durationMS int, channel *int) 
 	}
 	if !sweeping {
 		if err := out.CC(ch, cc, value); err != nil {
-			return nil, err
+			return failed("nothing sent: %v", err)
 		}
-		return text(fmt.Sprintf("ok: CC %d = %d on channel %d%s", cc, value, ch, target) + note), nil
+		return text(fmt.Sprintf("ok: CC %d = %d on channel %d%s", cc, value, ch, target) + note)
 	}
 	go s.sweep(ctx, stop, out, key, *from, value, durationMS)
-	return text(fmt.Sprintf("ok: sweeping CC %d on channel %d%s from %d to %d over %d ms", cc, ch, target, *from, value, durationMS) + note), nil
+	return text(fmt.Sprintf("ok: sweeping CC %d on channel %d%s from %d to %d over %d ms", cc, ch, target, *from, value, durationMS) + note)
 }
 
 // sweepRun is a CC sweep running in the background.
