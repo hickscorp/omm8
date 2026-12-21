@@ -50,7 +50,7 @@ Legend: P = phrase, T = table. `XX` = one byte; `X`,`Y` = nibbles. The P/T colum
 | `TIC XX` | Table tick         | see table                                                                                                                   | set table tick rate for the current instrument; in a table each FX column can get its own rate                           | P,T                                   |
 | `TBX XX` | Aux table          | table number, 00 = stop                                                                                                     | play table XX in parallel with the instrument's table; a `TIC` on the same row sets its tick rate                        | P                                     |
 | `TPO XX` | Tempo              | BPM (hex)                                                                                                                   | set song tempo                                                                                                           | P,T                                   |
-| `TSP XX` | Global transpose   | semitones                                                                                                                   | same as Project TRANSPOSE                                                                                                | P,T                                   |
+| `TSP XX` | Global transpose   | semitones                                                                                                                   | absolute: TSP00 resets it; the project TRANSPOSE doesn't show it (fw 6.6.5)                                              | P,T                                   |
 | `NXT XX` | Next-track trigger | instrument number                                                                                                           | play instrument XX with the current note and velocity on the track to the right; not on track 8                          | P,T                                   |
 | `MTT XX` | Micro-time         | signed sub-ticks (1/8 tick)                                                                                                 | shift the row's timing; negative does not work on phrase row 0; no action in tables                                      | P                                     |
 
@@ -114,7 +114,7 @@ Other instrument commands named only in the changelog (semantics: confirm in the
 
 - `HOP` in a phrase on step k with value `0Y` (X unspecified): ends the phrase after step k and jumps to row Y of the NEXT phrase in the song. Use `HOP00` on step 11 (hex `0B`) for a 12-step (3/4) phrase; use `HOPFF` to stop the track [p. 70].
 - `SNG XX`: relative song-row jump for this track [p. 71]. Seen on fw 6.6.5: `SNG 04` on a phrase's last step hops 4 rows forward, and a hop to an empty row is ignored. Backwards jumps: encoding not stated (UNVERIFIED, likely 80-FF).
-- `RMX XY`: remix other tracks' phrase positions (X = track selector, Y = target step); see help text [p. 71].
+- `RMX XY`: remix other tracks' phrase positions (X = track selector, Y = target step); see help text [p. 71]. Seen on fw 6.6.5: `RMX00` sends the tracks to its left back to step 0.
 - `NTH XY`: play something only every n-th loop; read the on-screen help while editing [p. 71].
 - `CHA XY`: example `CHA1F` = note almost never (~10%), all other FX always [p. 69]. Put `CHA` in column 2 or 3 to gate what is to its left or right.
 - `RND` randomizes the PREVIOUS command; `RNL` the command to its LEFT; digits: 0 = none, F = full range [p. 70]. Combine with `SED XX` to make the randomness repeat identically each loop.
@@ -141,4 +141,4 @@ The command set follows the instrument type: Wavsynth, Macrosynth, Sampler, FM S
 - A command that is relative keeps accumulating if put on every row; use `REP00`, a note with `I`, or `RET` to reset.
 - Do not assume a command's two digits are one number: `ARP`, `CHA`, `HOP`(table), `RET`, `RND`, `RNL`, `NTH`, `RMX`, `SCA`, `SCG`, `XDT`, `PVB`, `PVX`, `ARC` take two nibbles.
 - `SNG` does not work in tables; `MTT` has no action in tables [p. 72, changelog].
-- `TBX` runs a second table alongside; `TIC` on the same row retimes the aux table [p. 72].
+- `TBX` runs a second table alongside; `TIC` on the same row retimes the aux table [p. 72]. Seen on fw 6.6.5: it runs on a track that plays no note too, and a `TIC` anywhere in the aux table, even on a row its loop never reaches, sets its speed.

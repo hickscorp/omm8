@@ -43,12 +43,19 @@ Seen on the device on 2026-12-21, by hand with `omm8 press`, recorded in
 - A table above 7F gets its speed from a `TIC` in it: tables 80 and 81 of
   `GEN_FLUTEALCHEMY` have `TIC60` in every column of row F.
 
+Checked by ear (`m8_listen`, a WAVSYNTH sine, firmware 6.6.5):
+
+- `TBX` runs a table on a track that plays no note, and it moves on row by
+  row: a `TSP07` on its row 1 raised the other track a fifth.
+- A `TIC` on a row the loop never reaches sets the table's speed: with
+  `TIC60` only on row F, a loop on rows 0-2 stayed on row 0.
+- `TSP` is an absolute song transpose (`TSPF4` an octave down, `TSP00`
+  back); the project's TRANSPOSE doesn't show it.
+- Why 20 s of `GEN_FLUTEALCHEMY`'s audio showed no move of the chord is
+  not known.
+
 Not checked yet:
 
-- Whether `TBX` runs a table on a track that plays no note. In
-  `GEN_FLUTEALCHEMY`, track 8 plays none and starts table 81 (a random `TSP`,
-  global transpose), yet 20 s of its audio showed no move of the chord. It
-  needs a longer recording with `m8_listen`.
 - Whether the "current instrument" the table view moves is also the one a
   new note takes: shift+right from a phrase opens the instrument of the step
   under the cursor, whatever the table view did.
