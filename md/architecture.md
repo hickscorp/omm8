@@ -39,6 +39,7 @@ Packages depend downwards: `wire` ← `profile` ← `raster` ← `view` ← `mod
 | `internal/model`       | Snapshots, who changed what, changes, staleness.                                                                                              |
 | `internal/songflow`    | How the song plays from the cells seen: loops at empty cells, the SNG and HOPFF that change them.                                             |
 | `internal/explain`     | What a table does, from its rows and the tempo: loops, speed, chance, randomness, commands on the whole song.                                 |
+| `internal/recipe`      | Table recipes: their JSON, their settings' types, expanding them to rows; omm8's own in `builtin.json`.                                       |
 | `internal/observer`    | Settled screens to the model.                                                                                                                 |
 | `internal/safety`      | Refuses EDIT on prompts and dangerous project items; the checked press sequence.                                                              |
 | `internal/editor`      | Checked navigation and edits, receipts, the declarative writes and reads.                                                                     |

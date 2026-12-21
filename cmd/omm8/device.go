@@ -67,7 +67,7 @@ func header(c *device.Conn) string {
 func screen(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("screen", flag.ContinueOnError)
 	port := fs.String("port", "", "serial device (default: find the M8)")
-	if err := parseWithSettings(fs, "screen", args); err != nil {
+	if _, err := parseWithSettings(fs, "screen", args); err != nil {
 		return err
 	}
 	c, err := connect(ctx, *port, "")
@@ -87,7 +87,7 @@ func press(ctx context.Context, args []string, out io.Writer) error {
 	force := fs.Bool("force", false, "allow EDIT on dangerous items and prompts")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
 	record := fs.String("record", "", "record the session to this file")
-	if err := parseWithSettings(fs, "press", args); err != nil {
+	if _, err := parseWithSettings(fs, "press", args); err != nil {
 		return err
 	}
 	tokens, err := device.ParseSequence(strings.Join(fs.Args(), " "))

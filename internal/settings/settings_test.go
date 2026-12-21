@@ -77,6 +77,8 @@ func TestRefused(t *testing.T) {
 		{`{"port": 3}`, `port: must be a string`},
 		{`{"serve": {"audio": "yes"}}`, `serve.audio: must be true or false`},
 		{`{"port": `, `unexpected end`},
+		{`{"recipes": {"Shimmer": {}}}`, `recipes: "Shimmer" is not a name`},
+		{`{"recipes": {"shimmer": {"rows": [{"row": "0"}]}}}`, `recipes.shimmer: a recipe needs a description`},
 	} {
 		p := write(t, "config.json", c.content)
 		_, err := Load(p, "")
@@ -94,5 +96,23 @@ func TestMissing(t *testing.T) {
 	}
 	if !strings.HasSuffix(ProjectPath("/x"), "/x/.omm8/config.json") {
 		t.Error(ProjectPath("/x"))
+	}
+}
+
+// Recipes: omm8's, then the user's, then the project's, each replacing an
+// earlier one of the same name.
+func TestRecipes(t *testing.T) {
+	user := write(t, "user.json", `{"recipes": {"shimmer": {"description": "user's", "rows": [{"row": "0", "fx1": "PVB11"}]}}}`)
+	project := write(t, "project.json", `{"port": "/dev/x", "recipes": {"vibrato": {"description": "project's", "rows": [{"row": "0", "fx1": "PVB22"}]}}}`)
+	files, err := Load(user, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Recipes(files)
+	if r["shimmer"].Source != "user" || r["vibrato"].Source != "project" || r["vibrato"].Description != "project's" || r["gate"].Source != "built-in" {
+		t.Errorf("%+v", r)
+	}
+	if got := Effective("serve", files); len(got) != 1 || got[0].Value != "/dev/x" {
+		t.Errorf("recipes beside flags: %+v", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"omm8/internal/settings"
 	"os"
 
 	"omm8/internal/mcpserver"
@@ -22,10 +23,11 @@ func serve(ctx context.Context, args []string) error {
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	audio := fs.Bool("audio", false, "record the M8's audio in the background, for m8_state and m8_listen recent=true")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
-	if err := parseWithSettings(fs, "serve", args); err != nil {
+	files, err := parseWithSettings(fs, "serve", args)
+	if err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio}, *ui, *pty, logf)
+	return mcpserver.Run(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Audio: *audio, Recipes: settings.Recipes(files)}, *ui, *pty, logf)
 }
 
 // bridge serves the web UI only: the player's screen and buttons, and
@@ -37,10 +39,11 @@ func bridge(ctx context.Context, args []string) error {
 	listen := fs.String("listen", "127.0.0.1:8008", "address of the web UI; empty for none")
 	pty := fs.String("pty", "", "also give m8c a pseudo-terminal, linked from this path")
 	unverified := fs.Bool("unverified", false, unverifiedHelp)
-	if err := parseWithSettings(fs, "bridge", args); err != nil {
+	files, err := parseWithSettings(fs, "bridge", args)
+	if err != nil {
 		return err
 	}
-	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified})
+	s := mcpserver.New(ctx, mcpserver.Options{Port: *port, Record: *record, Version: appVersion(), Unverified: *unverified, Recipes: settings.Recipes(files)})
 	defer s.Close()
 	if _, err := s.Connect(ctx); err != nil {
 		return err

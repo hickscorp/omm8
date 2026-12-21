@@ -28,7 +28,7 @@ func TestSettingsFiles(t *testing.T) {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port, ui := fs.String("port", "", ""), fs.String("ui", "", "")
 	audio, unverified := fs.Bool("audio", false, ""), fs.Bool("unverified", false, "")
-	if err := parseWithSettings(fs, "serve", []string{"--ui", "127.0.0.1:7000"}); err != nil {
+	if _, err := parseWithSettings(fs, "serve", []string{"--ui", "127.0.0.1:7000"}); err != nil {
 		t.Fatal(err)
 	}
 	if *port != "/dev/user" || *ui != "127.0.0.1:7000" || !*audio || *unverified {

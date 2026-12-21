@@ -12,6 +12,8 @@ Songs that come out different every time they play: few notes, and tables that r
 
 ## 2. Patterns
 
+`m8_table_recipe` writes several of them with a few settings: `vibrato` (2.2), `drift` (2.3), `transpose` (2.5), and the `gate` and `octave` of m8_docs tables. Its answer has the rows, to change with `m8_set_table`.
+
 ### 2.1 A voice that changes on its own
 
 A phrase that strikes once, then loops on two steps for ever (`HOP` jumps to row 1 of the next phrase; with the track's chain one row long and an empty song row below, the next phrase is this one again):

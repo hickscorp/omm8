@@ -52,6 +52,50 @@ An option given on the command line wins over both. A key at the top sets an opt
 
 The options that lift the safety guard (`--force`, `--unverified`) and those of one run (`--record`, `--each`) can't be set there: give them on the command line. A key omm8 doesn't know, or a value of the wrong type, stops the command with the file's name, rather than being ignored. `omm8 config` prints both files and the options they set, command by command, with where each comes from.
 
+### Table recipes
+
+`m8_table_recipe` writes named table patterns. omm8 has `vibrato`, `transpose`, `drift`, `gate` and `octave`; a settings file adds more under `recipes`, or replaces one of omm8's by its name (the project's file wins over yours). A recipe has a description, settings with a type and a default (none makes it required), and rows whose cells name settings in braces:
+
+```json
+{
+  "recipes": {
+    "shimmer": {
+      "description": "A fast, shallow vibrato, new half the time",
+      "settings": {
+        "depth": {
+          "type": "digit",
+          "default": "3",
+          "help": "how far the depth may go, 0-F"
+        },
+        "chance": { "type": "percent", "default": "50" }
+      },
+      "rows": [
+        {
+          "row": "0",
+          "fx1": "PVB80",
+          "fx2": "RNL0{depth}",
+          "fx3": "CHA{chance}"
+        },
+        { "row": "1", "fx1": "HOP00", "fx2": "HOP00", "fx3": "HOP00" },
+        { "row": "F", "fx1": "TIC18", "fx2": "TIC18", "fx3": "TIC18" }
+      ]
+    }
+  }
+}
+```
+
+| Type        | Takes                        | Writes                    |
+| ----------- | ---------------------------- | ------------------------- |
+| `digit`     | one hex digit, `0`-`F`       | itself                    |
+| `hex`       | two hex digits, `00`-`FF`    | itself                    |
+| `volume`    | a hex volume, `00`-`7F`      | itself                    |
+| `percent`   | a chance, `0`-`100`          | a `CHA` value (`100`: FF) |
+| `semitones` | `-128` to `127`              | a transpose (`-12`: F4)   |
+| `ticks`     | `0`-`255`, in decimal        | a `TIC` value (`96`: 60)  |
+| `fx`        | a command and value, `LF302` | itself                    |
+
+A recipe is checked when the file is read: a setting that isn't one, a default of the wrong type, or a row that doesn't come out as a table row stops the command with the file's name. `omm8 config` lists the recipes and where each comes from, and `m8_table_recipe` without a recipe lists them with their settings.
+
 ## The web UI
 
 `omm8 bridge` (or `omm8 serve --ui 127.0.0.1:8008` next to an agent) shows the M8's screen in the browser, takes the player's buttons, and shows omm8's side: whose turn it is, the last action with its receipts, and the changes seen, with who made them.

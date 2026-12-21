@@ -1,0 +1,71 @@
+{
+  "vibrato": {
+    "description": "A vibrato that wavers: each row, by chance, a new random vibrato (m8_docs generative 2.2). For an aux table (TBX) beside a voice: each track that starts it rolls its own.",
+    "settings": {
+      "speed": { "type": "digit", "default": "2", "help": "how far the vibrato's speed may go, 0-F" },
+      "depth": { "type": "digit", "default": "5", "help": "how far its depth may go, 0-F" },
+      "chance": { "type": "percent", "default": "50", "help": "the chance of a new vibrato each row" },
+      "ticks": { "type": "ticks", "default": "96", "help": "ticks a row: 96 is a bar at the default groove" }
+    },
+    "rows": [
+      { "row": "0", "fx1": "PVB00", "fx2": "RNL{speed}{depth}", "fx3": "CHA{chance}" },
+      { "row": "1", "fx1": "HOP00", "fx2": "HOP00", "fx3": "HOP00" },
+      { "row": "F", "fx1": "TIC{ticks}", "fx2": "TIC{ticks}", "fx3": "TIC{ticks}" }
+    ]
+  },
+  "transpose": {
+    "description": "Moves the key of the WHOLE song, the player's too, by a random interval, by chance (m8_docs generative 2.5). For an aux table (TBX) on a conductor track that plays no note. TSP00 in a phrase puts the key back.",
+    "settings": {
+      "from": { "type": "semitones", "default": "-6", "help": "the transpose RNL starts from" },
+      "range": { "type": "digit", "default": "6", "help": "how far RNL may move its second digit, 0-F" },
+      "chance": { "type": "percent", "default": "75", "help": "the chance of a move each time row 0 plays" },
+      "ticks": { "type": "ticks", "default": "96", "help": "ticks a row: 96 is a bar at the default groove" }
+    },
+    "rows": [
+      { "row": "0", "fx1": "TSP{from}", "fx2": "RNL0{range}", "fx3": "CHA{chance}" },
+      { "row": "1", "fx1": "HOP00", "fx2": "HOP00", "fx3": "HOP00" },
+      { "row": "F", "fx1": "TIC{ticks}", "fx2": "TIC{ticks}", "fx3": "TIC{ticks}" }
+    ]
+  },
+  "drift": {
+    "description": "Sets a command once, then re-rolls it with RND again and again (m8_docs generative 2.3): such as a modulator's LFO speed (LF302 on an instrument whose MOD3 is an LFO), in that instrument's own table.",
+    "settings": {
+      "fx": { "type": "fx", "help": "the command to drift and its first value, such as LF302" },
+      "range": { "type": "hex", "default": "07", "help": "RND's ranges: first digit, second digit (0 none, F full)" },
+      "ticks": { "type": "ticks", "default": "24", "help": "ticks a row: 24 is a beat" }
+    },
+    "rows": [
+      { "row": "0", "fx1": "{fx}" },
+      { "row": "1", "fx1": "RND{range}" },
+      { "row": "2", "fx1": "HOP01" },
+      { "row": "F", "fx1": "TIC{ticks}" }
+    ]
+  },
+  "gate": {
+    "description": "A volume gate that cuts by chance: one row at the on volume, one at the off volume, which CHA plays only some of the time (m8_docs tables). Table volumes multiply the phrase's.",
+    "settings": {
+      "on": { "type": "volume", "default": "7F", "help": "the open volume" },
+      "off": { "type": "volume", "default": "00", "help": "the closed volume" },
+      "chance": { "type": "percent", "default": "100", "help": "the chance the gate closes each time" },
+      "ticks": { "type": "ticks", "default": "6", "help": "ticks a row: 6 is a 16th at the default groove" }
+    },
+    "rows": [
+      { "row": "0", "volume": "{on}" },
+      { "row": "1", "volume": "{off}", "fx1": "CHA{chance}", "fx2": "THO00" },
+      { "row": "F", "fx1": "TIC{ticks}" }
+    ]
+  },
+  "octave": {
+    "description": "A probabilistic octave: one row at the note, the next up by an interval, by chance (m8_docs tables). At ticks 0 the table moves a row each time the instrument is triggered, so every other note may jump.",
+    "settings": {
+      "interval": { "type": "semitones", "default": "12", "help": "the jump" },
+      "chance": { "type": "percent", "default": "50", "help": "the chance of the jump" },
+      "ticks": { "type": "ticks", "default": "0", "help": "ticks a row: 0 is a row each note" }
+    },
+    "rows": [
+      { "row": "0", "transpose": "00" },
+      { "row": "1", "transpose": "{interval}", "fx1": "CHA{chance}", "fx2": "THO00" },
+      { "row": "F", "fx1": "TIC{ticks}" }
+    ]
+  }
+}

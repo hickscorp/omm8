@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -525,14 +526,6 @@ are pressed; exact=true clears the steps and fields not given.
 			}))
 		})
 
-	type setTableIn struct {
-		Instrument string      `json:"instrument,omitempty" jsonschema:"Instrument number 00-7F (hex): its table. Give this or table"`
-		Table      string      `json:"table,omitempty" jsonschema:"Table number 00-FF (hex): 00-7F are the instruments' tables, 80-FF belong to no instrument (TBX plays them). \"auto\" picks an empty one of 80-FF that no TBX or TBL omm8 has seen plays. Give this or instrument"`
-		Rows       []TableStep `json:"rows"`
-		Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex); tables 80-FF have none"`
-		Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
-		Force      bool        `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
-	}
 	tool(ts, "m8_set_table", `Set a table, by its instrument or by its number (hex): per row a
 transpose, a volume and up to 3 effects. Idempotent; exact=true empties
 the rows not given.
@@ -551,78 +544,94 @@ the rows not given.
   whole song (the player's too).
 - Read m8_docs tables first.`,
 		func(ctx context.Context, in setTableIn) (*mcp.CallToolResult, error) {
-			if (in.Instrument == "") == (in.Table == "") {
-				return failed("give either instrument or table"), nil
-			}
-			name := "table " + in.Table
-			if in.Instrument != "" {
-				name = "the table of instrument " + in.Instrument
-			}
-			if in.Table == "auto" && len(in.Rows) == 0 {
-				return failed("table \"auto\" needs rows: it picks an empty table to write them in"), nil
-			}
-			if in.Exact && in.Rows == nil {
-				return failed("exact=true without rows would empty %s: pass rows: [] to empty it on purpose", name), nil
-			}
-			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				// Every row is checked before TIC changes, so a typo writes nothing.
-				rows := map[int]editor.TableRow{}
-				for _, r := range in.Rows {
-					f, err := fx(r.FX1, r.FX2, r.FX3)
-					if err != nil {
-						return nil, err
-					}
-					row := must(rowArg(r.Row, "row"))
-					if _, dup := rows[row]; dup {
-						return nil, fmt.Errorf("row %X is given twice", row)
-					}
-					rows[row] = editor.TableRow{Transpose: r.Transpose, Volume: r.Volume, FX: f}
-				}
-				if err := editor.CheckTableRows(rows); err != nil {
-					return nil, err
-				}
-				var n int
-				var picked string
-				switch {
-				case in.Instrument != "":
-					n = must(instrumentArg(in.Instrument, "instrument"))
-				case in.Table == "auto":
-					if in.Tic != nil {
-						return nil, fmt.Errorf("tables 80-FF have no TBL.TIC: put a TIC command in a row to set the speed")
-					}
-					var err error
-					if n, picked, err = ed.FreeTable(); err != nil {
-						return nil, err
-					}
-				default:
-					n = must(hexArg(in.Table, "table"))
-				}
-				if in.Tic != nil && !ed.HasInstrument(n) {
-					return nil, fmt.Errorf("table %02X belongs to no instrument, so it has no TBL.TIC: put a TIC command in a row to set its speed", n)
-				}
-				if in.Tic != nil {
-					if _, err := hexArg(*in.Tic, "tic"); err != nil {
-						return nil, err
-					}
-					if _, err := ed.SetInstrument(n, "", map[string]string{"TBL.TIC": *in.Tic}, nil); err != nil {
-						return nil, err
-					}
-				}
-				v, err := ed.SetTable(n, rows, in.Exact)
-				if err != nil {
-					return nil, err
-				}
-				out := map[string]any{"table": fmt.Sprintf("%02X", n)}
-				if picked != "" {
-					out["picked"] = picked
-				}
-				// What the table does now, worked out from its rows: no presses.
-				if does, ok := ed.ExplainTable(n, v); ok {
-					out["does"] = does
-				} else if picked == "" {
-					return nil, nil
-				}
-				return out, nil
-			}))
+			return s.setTable(ctx, in, nil)
 		})
+}
+
+// setTableIn is m8_set_table's arguments.
+type setTableIn struct {
+	Instrument string      `json:"instrument,omitempty" jsonschema:"Instrument number 00-7F (hex): its table. Give this or table"`
+	Table      string      `json:"table,omitempty" jsonschema:"Table number 00-FF (hex): 00-7F are the instruments' tables, 80-FF belong to no instrument (TBX plays them). \"auto\" picks an empty one of 80-FF that no TBX or TBL omm8 has seen plays. Give this or instrument"`
+	Rows       []TableStep `json:"rows"`
+	Tic        *string     `json:"tic,omitempty" jsonschema:"The instrument's TBL.TIC (hex); tables 80-FF have none"`
+	Exact      bool        `json:"exact,omitempty" jsonschema:"Make it exactly what is given: rows and fields not given are emptied"`
+	Force      bool        `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+}
+
+// setTable is m8_set_table; extra goes into its answer.
+func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]any) (*mcp.CallToolResult, error) {
+	if (in.Instrument == "") == (in.Table == "") {
+		return failed("give either instrument or table"), nil
+	}
+	name := "table " + in.Table
+	if in.Instrument != "" {
+		name = "the table of instrument " + in.Instrument
+	}
+	if in.Table == "auto" && len(in.Rows) == 0 {
+		return failed("table \"auto\" needs rows: it picks an empty table to write them in"), nil
+	}
+	if in.Exact && in.Rows == nil {
+		return failed("exact=true without rows would empty %s: pass rows: [] to empty it on purpose", name), nil
+	}
+	return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+		// Every row is checked before TIC changes, so a typo writes nothing.
+		rows := map[int]editor.TableRow{}
+		for _, r := range in.Rows {
+			f, err := fx(r.FX1, r.FX2, r.FX3)
+			if err != nil {
+				return nil, err
+			}
+			row := must(rowArg(r.Row, "row"))
+			if _, dup := rows[row]; dup {
+				return nil, fmt.Errorf("row %X is given twice", row)
+			}
+			rows[row] = editor.TableRow{Transpose: r.Transpose, Volume: r.Volume, FX: f}
+		}
+		if err := editor.CheckTableRows(rows); err != nil {
+			return nil, err
+		}
+		var n int
+		var picked string
+		switch {
+		case in.Instrument != "":
+			n = must(instrumentArg(in.Instrument, "instrument"))
+		case in.Table == "auto":
+			if in.Tic != nil {
+				return nil, fmt.Errorf("tables 80-FF have no TBL.TIC: put a TIC command in a row to set the speed")
+			}
+			var err error
+			if n, picked, err = ed.FreeTable(); err != nil {
+				return nil, err
+			}
+		default:
+			n = must(hexArg(in.Table, "table"))
+		}
+		if in.Tic != nil && !ed.HasInstrument(n) {
+			return nil, fmt.Errorf("table %02X belongs to no instrument, so it has no TBL.TIC: put a TIC command in a row to set its speed", n)
+		}
+		if in.Tic != nil {
+			if _, err := hexArg(*in.Tic, "tic"); err != nil {
+				return nil, err
+			}
+			if _, err := ed.SetInstrument(n, "", map[string]string{"TBL.TIC": *in.Tic}, nil); err != nil {
+				return nil, err
+			}
+		}
+		v, err := ed.SetTable(n, rows, in.Exact)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"table": fmt.Sprintf("%02X", n)}
+		maps.Copy(out, extra)
+		if picked != "" {
+			out["picked"] = picked
+		}
+		// What the table does now, worked out from its rows: no presses.
+		if does, ok := ed.ExplainTable(n, v); ok {
+			out["does"] = does
+		} else if picked == "" && len(extra) == 0 {
+			return nil, nil
+		}
+		return out, nil
+	}))
 }

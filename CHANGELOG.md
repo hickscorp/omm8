@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_table_recipe` writes named table patterns with a few settings: `vibrato`, `transpose`, `drift`, `gate` and `octave`, to an instrument's table or a table by number (or `"auto"`), and answers the rows written and what the table does. The settings files add recipes, or replace omm8's, under `recipes`; `omm8 config` lists them.
 - `m8_set_table` takes `table: "auto"`: it picks an empty table of 80-FF that no `TBX` or `TBL` omm8 has seen plays, writes it, and answers its number and why it was picked. `TBX` with that number in a phrase then plays it.
 - `m8_set_table` answers what the table does now, under `does`: its speed, the rows each column loops and for how long at the tempo omm8 last saw, the rows never played, the chance of each `CHA`, what each `RNL` and `RND` randomizes and how far, and the commands that change the whole song, the player's too (`TSP`, `VMV`, `DJC`...), with how often they play. It is worked out from the rows, without pressing anything.
 - `m8_play` no longer answers a bare `ok` when it could not read the song rows after PLAY (the screen still drawing): it reads them again, and otherwise warns that how the tracks loop was not checked, instead of looking as if nothing was wrong.

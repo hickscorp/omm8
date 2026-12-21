@@ -41,6 +41,7 @@ func (s *Server) addTools(srv *mcp.Server) {
 	ts := toolset{srv: srv, handlers: map[string]stepHandler{}}
 	s.addScreenTools(ts)
 	s.addWriteTools(ts)
+	s.addRecipeTools(ts)
 	s.addReadTools(ts)
 	s.addPlayTools(ts)
 	s.addListenTools(ts)

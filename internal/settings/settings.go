@@ -12,6 +12,8 @@
 // Only settings that stay the same from run to run can be set. The flags
 // that lift the safety guard (--force, --unverified) and those of a single
 // run (--record, --each...) stay on the command line.
+//
+// "recipes" at the top adds table recipes (internal/recipe), by name.
 package settings
 
 import (
@@ -22,8 +24,10 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"omm8/internal/recipe"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,6 +58,8 @@ type File struct {
 	// Values are the flags' values as on a command line, by command ("" for
 	// the top), then flag.
 	Values map[string]map[string]string
+	// Recipes are the table recipes it adds, by name (m8_table_recipe).
+	Recipes map[string]recipe.Recipe
 }
 
 // UserPath is the user's settings file: config.json in omm8's directory of
@@ -85,37 +91,49 @@ func Load(userPath, projectPath string) ([]File, error) {
 		if err != nil {
 			return nil, err
 		}
-		values, err := parse(b)
+		values, recipes, err := parse(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.path, err)
 		}
-		files = append(files, File{Path: f.path, Source: f.source, Values: values})
+		for name, r := range recipes {
+			r.Source = f.source
+			recipes[name] = r
+		}
+		files = append(files, File{Path: f.path, Source: f.source, Values: values, Recipes: recipes})
 	}
 	return files, nil
 }
 
 // parse reads a settings file's JSON, refusing what no command can take.
-func parse(b []byte) (map[string]map[string]string, error) {
+func parse(b []byte) (map[string]map[string]string, map[string]recipe.Recipe, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(b, &top); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[string]map[string]string{}
+	var recipes map[string]recipe.Recipe
 	for _, key := range slices.Sorted(maps.Keys(top)) {
 		raw := top[key]
+		if key == "recipes" {
+			var err error
+			if recipes, err = parseRecipes(raw); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		if flags, ok := Settable[key]; ok {
 			var section map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &section); err != nil {
-				return nil, fmt.Errorf("%s: %w", key, err)
+				return nil, nil, fmt.Errorf("%s: %w", key, err)
 			}
 			for _, name := range slices.Sorted(maps.Keys(section)) {
 				k, ok := flags[name]
 				if !ok {
-					return nil, fmt.Errorf("%s: no setting %q (%s takes %s)", key, name, key, strings.Join(slices.Sorted(maps.Keys(flags)), ", "))
+					return nil, nil, fmt.Errorf("%s: no setting %q (%s takes %s)", key, name, key, strings.Join(slices.Sorted(maps.Keys(flags)), ", "))
 				}
 				v, err := value(section[name], k)
 				if err != nil {
-					return nil, fmt.Errorf("%s.%s: %w", key, name, err)
+					return nil, nil, fmt.Errorf("%s.%s: %w", key, name, err)
 				}
 				set(out, key, name, v)
 			}
@@ -123,15 +141,15 @@ func parse(b []byte) (map[string]map[string]string, error) {
 		}
 		k, ok := topKind(key)
 		if !ok {
-			return nil, fmt.Errorf("no setting %q (settings: %s)", key, strings.Join(names(), ", "))
+			return nil, nil, fmt.Errorf("no setting %q (settings: %s)", key, strings.Join(names(), ", "))
 		}
 		v, err := value(raw, k)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", key, err)
+			return nil, nil, fmt.Errorf("%s: %w", key, err)
 		}
 		set(out, "", key, v)
 	}
-	return out, nil
+	return out, recipes, nil
 }
 
 // set records value v of flag name for command.
@@ -154,7 +172,7 @@ func topKind(name string) (kind, bool) {
 
 // names lists what a file may hold at its top: the flags and the commands.
 func names() []string {
-	set := map[string]bool{}
+	set := map[string]bool{"recipes": true}
 	for c, flags := range Settable {
 		set[c+".*"] = true
 		for f := range flags {
@@ -230,6 +248,39 @@ func Effective(command string, files []File) []Applied {
 	out := make([]Applied, 0, len(got))
 	for _, name := range slices.Sorted(maps.Keys(got)) {
 		out = append(out, got[name])
+	}
+	return out
+}
+
+// recipeName is a recipe's name: lower case, digits, - and _.
+var recipeName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// parseRecipes reads a file's "recipes": name -> recipe.
+func parseRecipes(raw json.RawMessage) (map[string]recipe.Recipe, error) {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, fmt.Errorf("recipes: %w", err)
+	}
+	out := map[string]recipe.Recipe{}
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		if !recipeName.MatchString(name) {
+			return nil, fmt.Errorf("recipes: %q is not a name: lower case letters, digits, - and _", name)
+		}
+		r, err := recipe.Parse(all[name])
+		if err != nil {
+			return nil, fmt.Errorf("recipes.%s: %w", name, err)
+		}
+		out[name] = r
+	}
+	return out, nil
+}
+
+// Recipes are the table recipes: omm8's own, then the user's, then the
+// project's; a later one replaces an earlier one of the same name.
+func Recipes(files []File) map[string]recipe.Recipe {
+	out := recipe.BuiltIn()
+	for _, f := range files {
+		maps.Copy(out, f.Recipes)
 	}
 	return out
 }

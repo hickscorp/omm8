@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"omm8/internal/recipe"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -144,6 +145,8 @@ type Options struct {
 	// Audio records the M8's audio in the background (serve --audio), for
 	// m8_state and m8_listen recent=true.
 	Audio bool
+	// Recipes are the table recipes of m8_table_recipe; nil is omm8's own.
+	Recipes map[string]recipe.Recipe
 	// Open connects to the M8 instead of the serial port (tests).
 	Open func(context.Context) (*device.Conn, error)
 }

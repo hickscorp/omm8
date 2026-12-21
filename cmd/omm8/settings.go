@@ -21,17 +21,18 @@ func settingsFiles() (user, project string) {
 }
 
 // parseWithSettings parses command's flags from args, then gives those the
-// command line left out their values from the settings files.
-func parseWithSettings(fs *flag.FlagSet, command string, args []string) error {
+// command line left out their values from the settings files, which it
+// returns.
+func parseWithSettings(fs *flag.FlagSet, command string, args []string) ([]settings.File, error) {
 	if err := fs.Parse(args); err != nil {
-		return err
+		return nil, err
 	}
 	files, err := settings.Load(settingsFiles())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = settings.Apply(fs, command, files)
-	return err
+	return files, err
 }
 
 // config prints the settings files and what they set, command by command.
@@ -63,6 +64,10 @@ func config(args []string, out io.Writer) error {
 		for _, a := range settings.Effective(c, files) {
 			fmt.Fprintf(out, "omm8 %s --%s %s\t(%s)\n", c, a.Flag, a.Value, a.Source)
 		}
+	}
+	recipes := settings.Recipes(files)
+	for _, name := range slices.Sorted(maps.Keys(recipes)) {
+		fmt.Fprintf(out, "recipe %s\t(%s)\n", name, recipes[name].Source)
 	}
 	return nil
 }
