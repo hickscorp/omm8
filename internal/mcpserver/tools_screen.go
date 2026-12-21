@@ -32,46 +32,42 @@ func (s *Server) addScreenTools(ts toolset) {
 		Chords         string `json:"chords" jsonschema:"Space-separated chords, such as 'down*4', 'shift+right', 'edit+up*2'"`
 		AllowDangerous bool   `json:"allow_dangerous,omitempty" jsonschema:"Only when the user explicitly asked for that action"`
 	}
-	tool(ts, "m8_press", `Press buttons, then return the screen.
-
-`+"`chords`"+` is a space-separated sequence; each item is a button or a
-'+'-combination, optionally repeated with '*N' (modifiers stay held, so
-'edit+up*3' raises a value 3 steps and 'edit*2' is a double tap).
-Buttons: up, down, left, right, edit, option, shift, play.
-Examples: 'down*4', 'shift+right', 'edit+up*2', 'edit+option' (deletes
-the value under the cursor).
-A trailing '~' keeps that item's modifiers held, and the screen is
-returned mid-gesture: 'edit+up~' on an effect command shows the picker,
-which only exists while EDIT is held. Following items are pressed with
-EDIT still down ('right~', ...), even in a later call: the first item
-without '~' is pressed with it down too, then everything is released
-(a plain 'edit' only lets go). Letting go in a picker writes its choice.
-Names are typed this way: 'edit~' on a character shows the character
-picker, the arrows with '~' move in it, 'edit' writes the character.
-
-Jumps save presses: option+up/down moves 16 rows in the song view, 16
-numbers in the instrument and table views; in the chain view it opens
-the chain above or below in the song, in the phrase view the phrase
-above or below in the chain, and option+left/right changes the track.
-Selections (song, chain, phrase, table): shift+option starts one, the
-arrows extend it, option copies it and leaves, edit+option cuts it (the
-cells empty, nothing moves up), shift+edit pastes at the cursor. In the
-song view the paste inserts: the rows below move down. To copy or insert
-song rows, m8_song_rows does it in one call, checked. More keys:
-m8_docs topic 'shortcuts'.
-
-Unlike the writes, m8_press doesn't wait for the user to leave the
-buttons alone: read the screen (m8_state) right before.
-
-Any chord with EDIT (counting EDIT held from an earlier call) is refused
-on PROJECT > NEW/LOAD/SAVE/USB-DRIVE/SETTINGS/CLEAR UNUSED/RENDER/BUNDLE,
-on a confirmation prompt (except a lone EDIT on its cancel button), and
-on views omm8 doesn't know, such as file browsers and system settings.
-edit+option, and a lone EDIT repeated ('edit*2'), are allowed on the song
-(and live), chain, phrase, table and groove views only (and edit+option on a name, where it
-deletes a character: shorten a name from its end). A chord refused in a picker keeps
-EDIT held, so the picker stays open. Set allow_dangerous only when the
-user explicitly asked for that action.`,
+	tool(ts, "m8_press", `Press buttons, then answer the screen. For what no other tool does:
+unlike the writes, m8_press doesn't wait for the user, so read the screen
+(m8_state) right before.
+- chords: space-separated items. An item is a button or a combination
+  with +, repeated with *N while its modifiers stay held: 'down*4',
+  'shift+right', 'edit+up*2' (2 steps up), 'edit*2' (a double tap),
+  'edit+option' (deletes the value under the cursor). Buttons: up down
+  left right edit option shift play.
+- A trailing ~ keeps the item's modifiers held into the next items, even
+  in a later call, and the screen is answered mid-gesture: 'edit+up~' on
+  an effect command shows its picker, which exists only while EDIT is
+  held; arrows with ~ move in it. The first item without ~ is pressed
+  with them still held, then everything is let go (a plain 'edit' only
+  lets go); letting go of a picker writes its choice. Names are typed
+  this way: 'edit~' on a character opens the character picker, 'edit'
+  writes the character.
+- Jumps: option+up/down moves 16 rows in the song view and 16 numbers in
+  the instrument and table views; in the chain view it opens the chain
+  above or below in the song, in the phrase view the phrase above or
+  below in the chain. option+left/right changes the track. More:
+  m8_docs shortcuts.
+- Selections (song, chain, phrase, table): shift+option starts one, the
+  arrows extend it, option copies it, edit+option cuts it (the cells
+  empty, nothing moves up), shift+edit pastes at the cursor; in the song
+  view the paste inserts rows. m8_song_rows does song rows in one
+  checked call.
+- REFUSED (why, then the screen), counting EDIT held from an earlier
+  call: any chord with EDIT on PROJECT > NEW, LOAD, SAVE, USB-DRIVE,
+  SETTINGS, CLEAR UNUSED, RENDER, BUNDLE; on a prompt (except a lone EDIT
+  on its cancel button); on views omm8 doesn't know (file browsers,
+  system settings). edit+option and a repeated lone EDIT outside the song
+  (and live), chain, phrase, table and groove views (edit+option on a
+  name deletes a character: shorten a name from its end). A chord refused
+  in a picker keeps EDIT held, so the picker stays open.
+- allow_dangerous lifts these refusals: only when the user explicitly
+  asked for that action.`,
 		func(ctx context.Context, in pressIn) (*mcp.CallToolResult, error) {
 			var out string
 			err := s.turns.Raw(ctx, func(c *device.Conn, obs *observer.Observer) error {

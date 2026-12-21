@@ -438,34 +438,27 @@ func earliestLast(steps []batchStep) int {
 
 // addBatch adds m8_batch, which calls the tools in ts.
 func (s *Server) addBatch(ts toolset) {
-	tool(ts, "m8_batch", `Run several tool calls in one call: `+"`steps`"+` is a list of
-{tool, args}, each args as in a call of its own (m8_press, m8_midi_note,
-m8_midi_cc, m8_set_phrase, ...). Use it instead of a call per press, note
-or write: you don't wait between steps. Every step's tool and arguments
-are checked against the tool's schema before the first one runs; values
-(hex, ranges) are checked by each tool as it runs.
-
-Timing: a step starts when the one before has ended, but no earlier than
-at_ms after the batch started, nor than wait_ms after the step before
-ended. at_ms gives a melody or a series of CC moves its rhythm (an
-m8_midi_note step answers at once and ends its note by itself).
-
-The batch stops at the first step that doesn't succeed (FAILED, BUSY,
-STOPPED, REFUSED, or an answer without the step's `+"`expect`"+` text), and
-answers with that status. Use expect to check the screen between presses,
-such as {"tool": "m8_press", "args": {"chords": "down"}, "expect":
-"cursor: row 8"} before an EDIT. keep_going runs every step anyway.
-
-Each step takes turns with the user as its own call would: writes still
-wait for them, and they can step in between two steps.
-
-background=true answers at once and runs the steps on their own;
-m8_state lists the batches running and the last ones to end. stop=true
-stops the background batches before their next step, letting a step under
-way finish (up to 3 s), then runs `+"`steps`"+`, if any. m8_state can't
-run in the background. wait_s=N, alone, waits up to N seconds (1-300) for
-the background batches to end and answers how each did, the reason of one
-that failed in full: instead of calling m8_state again and again.`,
+	tool(ts, "m8_batch", `Run a list of tool calls in one call, with no round trip between them.
+steps is a list of {tool, args}, args as in a call of its own (m8_press,
+m8_midi_note, m8_midi_cc, m8_set_phrase...). Tools and arguments are
+checked against their schemas before the first step; values (hex,
+ranges) as each step runs.
+- Timing: a step starts when the one before has ended, but no earlier
+  than at_ms after the batch started, nor than wait_ms after the step
+  before ended. at_ms gives notes or CC moves their rhythm (an
+  m8_midi_note step answers at once and ends its note by itself).
+- The batch stops at the first step that doesn't succeed (FAILED, BUSY,
+  STOPPED, REFUSED, or an answer without the step's expect text) and
+  answers with that status; keep_going runs every step anyway. expect
+  checks the screen between presses, such as {"tool": "m8_press",
+  "args": {"chords": "down"}, "expect": "cursor: row 8"} before an EDIT.
+- Each step takes turns with the user as its own call would.
+- background=true answers at once and runs the steps on their own;
+  m8_state shows the batches running and the last ones to end. wait_s=N,
+  alone, waits up to N seconds (1-300) for them to end and answers how
+  each did, with why one failed. stop=true stops them before their next
+  step (a step under way gets 3 s to finish), then runs steps, if any.
+  m8_state can't run in the background.`,
 		func(ctx context.Context, in batchIn) (*mcp.CallToolResult, error) {
 			steps, err := checkBatch(ts.handlers, in)
 			if err != nil {
