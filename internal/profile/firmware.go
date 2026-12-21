@@ -108,6 +108,9 @@ type Layout struct {
 	// EQTypes and EQModes are the names an EQ band's TYPE and MODE take,
 	// in the order the M8 steps through them.
 	EQTypes, EQModes []string
+	// EQGain is the lowest and the highest GAIN of an EQ band, in dB: a
+	// gain past them is refused before any press.
+	EQGain [2]float64
 
 	// Blocks are the views laid out in blocks of labels under a head, such
 	// as the modulators (MOD1 over DEST, AMT...): there every label is named
@@ -556,6 +559,9 @@ var firmware6 = Firmware{
 		// From the manual [p. 32-33], in its order.
 		EQTypes: []string{"LOWCUT", "LOWSHELF", "BELL", "BANDPASS", "HI.SHELF", "HI.CUT", "ALLPASS"},
 		EQModes: []string{"STEREO", "MID", "SIDE", "LEFT", "RIGHT"},
+		// GAIN went from -40.00 to 40.00 on the mix's EQ (6.6.5): -41 and
+		// 99 stuck there.
+		EQGain:  [2]float64{-40, 40},
 		Blocks:  []string{"inst. mods"},
 		Prompt:  Prompt{OK: "OK", Cancel: "CANCEL", LoseInstrument: "LOSE CHANGES TO INSTRUMENT?"},
 		Save:    Save{Title: "SELECT SAVE DIRECTORY", Here: "SAVE TO ", Overwrite: "OVERWRITE EXISTING SONG?", Ext: ".m8s"},
@@ -697,11 +703,17 @@ var (
 	}{{"GAIN", 17}, {"FREQ", 18}, {"Q", 19}, {"TYPE", 20}, {"MODE", 21}}
 )
 
-// eqCells are the values of an EQ editor: "LOW GAIN", "MID TYPE"...
+// eqCells are the values of an EQ editor: "LOW GAIN", "MID TYPE"... A
+// GAIN below zero has its sign drawn left of the cursor (-02.25, the
+// cursor on 02.25; 6.6.5), so its cell starts a column before.
 func eqCells() []Cell {
 	var cells []Cell
 	for _, p := range eqParams {
 		for _, b := range eqBands {
+			if p.name == "GAIN" {
+				cells = append(cells, Cell{b.name + " " + p.name, p.row, b.col - 1, 10})
+				continue
+			}
 			cells = append(cells, Cell{b.name + " " + p.name, p.row, b.col, 9})
 		}
 	}

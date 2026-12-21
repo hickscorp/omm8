@@ -749,12 +749,17 @@ func (e *Editor) ownPrompt(w view.View) (question string, cancelled bool) {
 }
 
 // cursorValue is the text of the cell under the cursor, trimmed; "" when
-// there is no cursor.
+// there is no cursor. A value whose minus sign is drawn left of the
+// cursor (an EQ GAIN, a scale OFFSET) keeps it: its parameter has it.
 func cursorValue(v view.View) string {
 	if v.CursorText == nil {
 		return ""
 	}
-	return strings.TrimSpace(*v.CursorText)
+	t := strings.TrimSpace(*v.CursorText)
+	if v.CursorColumn != nil && t != "" && strings.TrimSpace(v.Params[*v.CursorColumn]) == "-"+t {
+		return "-" + t
+	}
+	return t
 }
 
 // silentNote returns r with a note when it put a chain in an empty song

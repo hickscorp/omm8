@@ -12,9 +12,10 @@ import (
 // mixer's EQ button opens the mix's, EDIT on an effect's INPUT EQ that
 // effect's; OPTION goes back. A table of three bands (LOW, MID, HIGH) by
 // GAIN, FREQ, Q, TYPE and MODE, and no view map. edit+left/right is a
-// small step, edit+up/down a large one: GAIN 0.25 and 3 dB, up to 40 dB,
-// and FREQ by ratios (about ×1.012 and ×1.12), as seen on the device;
-// Q's steps and GAIN's lowest value weren't seen.
+// small step, edit+up/down a large one: GAIN 0.25 and 1 dB, from -40 to
+// 40 dB (the profile's EQGain), its sign drawn left of the cursor, and
+// FREQ by ratios (about ×1.012 and ×1.12), as seen on the device; Q's
+// steps weren't seen.
 
 // EQBand is one band of an EQ.
 type EQBand struct {
@@ -90,7 +91,8 @@ func (m *M8) eqAdjust(dr, dc int) {
 	b := &m.EQs[m.kind][m.eqCol]
 	switch eqRows[m.eqRow] {
 	case "GAIN":
-		b.Gain = clamp(b.Gain+25*dc-300*dr, -4000, 4000) // 40.00 seen; -40.00 a guess
+		lo, hi := int(math.Round(m.lay.EQGain[0]*100)), int(math.Round(m.lay.EQGain[1]*100))
+		b.Gain = clamp(b.Gain+25*dc-100*dr, lo, hi)
 	case "FREQ":
 		// By ratios: what FREQ can reach depends on where it starts.
 		next := float64(b.Freq) * math.Pow(1.0122, float64(dc)) * math.Pow(1.12, float64(-dr))
@@ -119,9 +121,11 @@ func (m *M8) drawEQ(put putFunc) (curRow, curCol, curW int) {
 		put(17+r, 1, name, white, black)
 	}
 	for i, b := range m.EQs[m.kind] {
+		// A gain below zero has its sign left of the value, out of the
+		// cursor (-02.25, the cursor on 02.25), as on 6.6.5.
 		gain := fmt.Sprintf("%02d.%02d", abs(b.Gain)/100, abs(b.Gain)%100)
 		if b.Gain < 0 {
-			gain = "-" + gain
+			put(17, cols[i]-1, "-", white, black)
 		}
 		texts := []string{gain, fmt.Sprint(b.Freq), fmt.Sprint(b.Q), m.lay.EQTypes[b.Type], m.lay.EQModes[b.Mode]}
 		for r, t := range texts {
