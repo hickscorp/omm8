@@ -79,8 +79,18 @@ func (e *Editor) SetEffects(params map[string]string) (view.View, error) {
 		return e.View(), err
 	}
 	for _, l := range labels {
-		if strings.TrimSpace(params[l]) == "" {
+		target := strings.ToUpper(strings.TrimSpace(params[l]))
+		if target == "" {
 			return e.View(), errorf("%s needs a value", l)
+		}
+		// A name the value doesn't take would be stepped through every
+		// one of the song's settings and back (dev-write-14).
+		if names := e.layout().PlacedChoices[l]; len(names) > 0 && !hex2.MatchString(target) &&
+			!slices.ContainsFunc(names, func(n string) bool {
+				return nameMatches(n, target) || numberedName.MatchString(target) && nameMatches(n, target[2:])
+			}) {
+			return e.View(), errorf("%s is one of %s (or its number, 00-%02X), got %s", l,
+				strings.Join(names, ", "), len(names)-1, quote(params[l]))
 		}
 	}
 	v, err := e.GotoEffects()
@@ -188,10 +198,11 @@ func (e *Editor) OpenScale(number int) (view.View, error) {
 // them.
 var scaleKeys = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
 
-// SetScale sets a scale's KEY ("F#") and which notes are on ("C EN":
-// "ON" or "--"), each checked on screen. A scale is the project's (manual
-// p. 28): every part of the song that uses it changes. Offsets, TUNE and
-// NAME are read only for now.
+// SetScale sets which notes of a scale are on ("C EN": "ON" or "--") and
+// the KEY ("F#"), each checked on screen. A scale is the project's (manual
+// p. 28): every part of the song that uses it changes. KEY is the
+// project's key, which every scale shows: its receipt is the project's
+// (model.ScaleKey). Offsets, TUNE and NAME are read only for now.
 func (e *Editor) SetScale(number int, params map[string]string) (view.View, error) {
 	labels, err := e.checkNames("scale", "a scale", params)
 	if err != nil {

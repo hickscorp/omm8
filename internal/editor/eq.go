@@ -146,6 +146,14 @@ func (e *Editor) setEQ(name string, params map[string]string) (view.View, error)
 	if err != nil {
 		return v, err
 	}
+	// The EQ's first frames can still lack its cursor (seen 1 in 20 on a
+	// busy machine, dev-write-13): read it once more before moving.
+	if _, ok := e.cursorPlace(); !ok {
+		v = e.waitFor(func(view.View) bool { _, ok := e.cursorPlace(); return ok }, e.waits().EQOpen)
+		if _, ok := e.cursorPlace(); !ok {
+			return v, errorf("the %s EQ showed no cursor yet (%s); nothing was changed: the same call again works", name, v.Summary())
+		}
+	}
 	for _, l := range labels {
 		if v, err = e.MoveToParam(l); err != nil {
 			return v, err

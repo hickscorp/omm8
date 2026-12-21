@@ -37,7 +37,7 @@ var effectLines = []struct {
 }
 
 // modTypes are MODFX MOD TYPE's names, by value.
-var modTypes = []string{"CHORUS", "PHASER", "FLANGER"}
+var modTypes = []string{"CHORUS", "PHASER", "FLANGER", "COMB"}
 
 // effectsValueCol is the column of the settings' values; a pair's second
 // value is 3 further.

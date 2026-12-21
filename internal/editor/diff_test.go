@@ -91,3 +91,22 @@ func TestFxDiffEmptyValueIsZero(t *testing.T) {
 		t.Error("ARP with no value differs from ARP00")
 	}
 }
+
+// A note cleared takes its step's volume and instrument with it: an exact
+// write that keeps them writes them again after the note (dev-write-8).
+func TestStepDiffKeepsWhatAClearTakes(t *testing.T) {
+	row := phraseRow("note", "D#4", "volume", "60", "instrument", "7E", "fx1", "ARP", "fx1_value", "37")
+	d := stepDiff(row, Step{Volume: ptr("60")}, true)
+	if d == nil || d.Note == nil || *d.Note != "" || d.Volume == nil || *d.Volume != "60" ||
+		d.Instrument == nil || *d.Instrument != "" {
+		t.Fatalf("%+v", d)
+	}
+	d = stepDiff(row, Step{Note: ptr(""), Volume: ptr("60"), Instrument: ptr("7E")}, false)
+	if d == nil || d.Volume == nil || *d.Volume != "60" || d.Instrument == nil || *d.Instrument != "7E" {
+		t.Fatalf("%+v", d)
+	}
+	// Left alone when the note stays.
+	if d = stepDiff(row, Step{Note: ptr("D#4"), Volume: ptr("60")}, false); d != nil {
+		t.Fatalf("%+v", d)
+	}
+}

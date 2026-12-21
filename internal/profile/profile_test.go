@@ -168,3 +168,35 @@ func TestPlacedDrawn(t *testing.T) {
 		}
 	}
 }
+
+// Every grid column has a format, so the model leaves out a row caught
+// half drawn. The model takes a column without one as drawn (a new
+// model's profile still records): this test is where a missing one shows.
+func TestGridColumnsHaveFormats(t *testing.T) {
+	lay := Fallback().Firmware.Layout
+	if lay.CellFormats["song"] == "" {
+		t.Error("no format for song cells")
+	}
+	for kind, g := range map[string]Grid{"chain": lay.Chain, "phrase": lay.Phrase, "table": lay.Table, "groove": lay.Groove} {
+		for _, c := range g.Columns {
+			family := c.Name
+			switch {
+			case strings.HasSuffix(family, "_value"):
+				family = "fx_value"
+			case strings.HasPrefix(family, "fx"):
+				family = "fx"
+			}
+			if lay.CellFormats[family] == "" {
+				t.Errorf("%s column %s has no format", kind, c.Name)
+			}
+		}
+	}
+	for kind := range lay.Placed {
+		for _, c := range lay.Placed[kind] {
+			w := strings.Fields(c.Name)
+			if lay.CellFormats[kind] == "" && lay.CellFormats[kind+" "+w[len(w)-1]] == "" {
+				t.Errorf("%s %s has no format", kind, c.Name)
+			}
+		}
+	}
+}

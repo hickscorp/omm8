@@ -267,7 +267,7 @@ m8_effects.`,
 	}
 	tool(ts, "m8_effects", `Set the effect settings (the view below the mixer) by block and label,
 then answer every setting as it now is; without params, only read them.
-- MODFX: MOD TYPE (CHORUS, PHASER, FLANGER, or 00-02), MOD DEPTH, MOD
+- MODFX: MOD TYPE (CHORUS, PHASER, FLANGER, COMB, or 00-03), MOD DEPTH, MOD
   FREQ, STEREO WIDTH, REVERB SEND.
 - DELAY: TIME L, TIME R (in beats and fractions), FEEDBACK, STEREO
   WIDTH, REVERB SEND.
@@ -303,12 +303,15 @@ sets the INPUT EQs.`,
 		Params map[string]string `json:"params,omitempty" jsonschema:"Values by label, such as {\"KEY\": \"D\", \"F# EN\": \"ON\", \"F EN\": \"OFF\"}; none only reads"`
 		Force  bool              `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
-	tool(ts, "m8_scale", `Set a scale's KEY and which notes are on, then answer the scale as it
-now is; without params, only read it.
+	tool(ts, "m8_scale", `Set which notes of a scale are on, and the project's KEY, then answer
+the scale as it now is; without params, only read it.
 - A scale is the project's (16 per project, manual p. 28): changing one
   changes every part of this song that uses it. To try one out, set a
   scale the song doesn't use and pick it with m8_project SCALE.
-- KEY: C C# D D# E F F# G G# A A# B.
+- KEY: C C# D D# E F F# G G# A A# B. It is the project's key, not this
+  scale's (manual p. 28): every scale shows it, and setting it on any
+  scale moves the key of the whole song (m8_project SCALE shows it too);
+  its receipt says "project KEY".
 - "<NOTE> EN": ON or OFF (shown "--"), for C to B, counted from C.
 - Read only: "<NOTE> OFFSET" and "<NOTE> CENTS" (the note's tuning, in
   semitones and hundredths), TUNE and TUNE CENTS (440.00), NAME.

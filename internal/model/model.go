@@ -27,6 +27,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,8 +77,23 @@ func MixerKey(label string) Key { return Key{Kind: Mixer, Column: label} }
 // EffectsKey is a value of the effect settings ("DELAY FEEDBACK").
 func EffectsKey(label string) Key { return Key{Kind: Effects, Column: label} }
 
-// ScaleKey is a value of a scale ("C EN", "KEY").
-func ScaleKey(number int, label string) Key { return Key{Kind: Scale, Number: number, Column: label} }
+// ScaleKey is a value of a scale ("C EN"). The scale editor's KEY is no
+// scale's own: it is the project's key, which every scale shows (manual
+// p. 28), so it is ProjectKey(ProjectKeyLabel).
+func ScaleKey(number int, label string) Key {
+	if label == ProjectKeyLabel {
+		return ProjectKey(label)
+	}
+	return Key{Kind: Scale, Number: number, Column: label}
+}
+
+// ProjectKeyLabel is the label of the project's key on the scale editor.
+// The project view shows the key in its SCALE too (ProjectScaleLabel):
+// SCALE 02 became 12 when KEY went from C to C# (6.6.5).
+const (
+	ProjectKeyLabel   = "KEY"
+	ProjectScaleLabel = "SCALE"
+)
 
 // IsEQ tells whether a view kind is an EQ editor ("mix eq", "delay
 // eq"), whose values are kept like the mixer's.
@@ -162,22 +178,32 @@ func (k Key) value(text string) string {
 }
 
 // twin is the other key of a value two views show: a column of the
-// instrument pool and the instrument's own parameter (DRY, MFX...). The
-// caller holds the lock.
-func (m *Model) twin(k Key) (Key, bool) {
+// instrument pool and the instrument's own parameter (DRY, MFX...), or the
+// project's key and its SCALE, which shows the key in its own way (same is
+// false: a write of one tells no value of the other). The caller holds the
+// lock.
+func (m *Model) twin(k Key) (t Key, same, ok bool) {
+	if k.Kind == Project {
+		switch k.Column {
+		case ProjectKeyLabel:
+			return ProjectKey(ProjectScaleLabel), false, true
+		case ProjectScaleLabel:
+			return ProjectKey(ProjectKeyLabel), false, true
+		}
+	}
 	switch k.Kind {
 	case Pool:
 		if l, ok := m.poolInst[k.Column]; ok {
-			return InstrumentKey(k.Number, l), true
+			return InstrumentKey(k.Number, l), true, true
 		}
 	case Instrument:
 		for c, l := range m.poolInst {
 			if l == k.Column {
-				return PoolKey(k.Number, c), true
+				return PoolKey(k.Number, c), true, true
 			}
 		}
 	}
-	return Key{}, false
+	return Key{}, false, false
 }
 
 // Change is a cell seen with a new value.
@@ -279,6 +305,10 @@ type unplayed struct {
 	seen   bool  // a song view showed since
 }
 
+// anyValue is a value omm8 wrote whose text it can't tell (Wrote): the
+// next change seen of the cell is omm8's.
+const anyValue = "\x00any"
+
 // maxChanges bounds the changes kept.
 const maxChanges = 500
 
@@ -371,7 +401,9 @@ func (m *Model) EndAction(grace time.Duration) {
 // Wrote records that omm8 wrote value into k (seen later, the change is
 // omm8's). Grid cells take the value at once: it was checked on screen.
 // A value another view shows too (the pool's DRY is the instrument's) is
-// omm8's there as well.
+// omm8's there as well. The project's KEY and SCALE show one value
+// each in their own way: the next change seen of the other is omm8's,
+// whatever its text.
 func (m *Model) Wrote(k Key, value string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -379,8 +411,11 @@ func (m *Model) Wrote(k Key, value string) {
 	if k.Kind != Instrument {
 		m.cells[k] = Entry{k.value(value), m.now()}
 	}
-	if t, ok := m.twin(k); ok {
-		m.written[t] = t.value(value)
+	if t, same, ok := m.twin(k); ok {
+		m.written[t] = anyValue
+		if same {
+			m.written[t] = t.value(value)
+		}
 	}
 }
 
@@ -401,7 +436,7 @@ func (m *Model) source(k Key, now time.Time) string {
 		return "omm8"
 	}
 	g := k.group()
-	twin, hasTwin := m.twin(k)
+	twin, _, hasTwin := m.twin(k)
 	for _, set := range []map[Key]time.Time{m.targets, m.windows} {
 		for t, until := range set {
 			if !until.Before(now) && (t == k || t.group() == g || hasTwin && t == twin) {
@@ -466,7 +501,7 @@ func (m *Model) put(k Key, value string, now time.Time) (source string) {
 	delete(m.written, k)
 	if had && old.Value != value {
 		src := m.source(k, now)
-		if wrote && mine == value {
+		if wrote && (mine == value || mine == anyValue) {
 			src = "omm8"
 		}
 		m.seq++
@@ -706,7 +741,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 		for _, l := range names {
 			k := Key{Kind: v.Kind, Column: l}
 			if v.Kind == Scale {
-				k.Number = *v.Number
+				k = ScaleKey(*v.Number, l) // its KEY is the project's
 			}
 			m.put(k, strings.TrimSpace(v.Params[l]), now)
 		}
@@ -727,6 +762,15 @@ func (m *Model) observeInstrument(v view.View, now time.Time) {
 	// its modulators show nothing until drawn.
 	if _, ok := v.Params[m.first]; v.Kind == Instrument && !ok || len(v.Params) == 0 {
 		return
+	}
+	// Under a title drawn already, the grid the view replaces can still
+	// show: its rows read as parameters (dev-write-4).
+	if row := m.formats["grid row"]; row != nil {
+		for l, value := range v.Params {
+			if row.MatchString(l + " " + strings.TrimSpace(value)) {
+				return
+			}
+		}
 	}
 	// In order, so changes are recorded the same way every time.
 	for _, l := range slices.Sorted(maps.Keys(v.Params)) {
@@ -801,6 +845,39 @@ func (m *Model) songCells(chain int) []Key {
 	}
 	slices.SortFunc(out, func(a, b Key) int { return cmp.Or(a.Row-b.Row, a.Track-b.Track) })
 	return out
+}
+
+// SongChains returns the chains in song rows 0 to rows-1, with how many
+// song cells hold each, when every cell of those rows (tracks 1 to
+// tracks) and every phrase cell of each of those chains was seen since the
+// model last went stale; ok is false while any is unknown.
+func (m *Model) SongChains(rows, tracks int) (cells map[int]int, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	fresh := func(k Key) (string, bool) {
+		e, ok := m.cells[k]
+		return e.Value, ok && !e.Seen.Before(m.staleBefore)
+	}
+	cells = map[int]int{}
+	for r := range rows {
+		for t := 1; t <= tracks; t++ {
+			v, ok := fresh(SongKey(r, t))
+			if !ok {
+				return nil, false
+			}
+			if n, err := strconv.ParseUint(v, 16, 8); err == nil {
+				cells[int(n)]++
+			}
+		}
+	}
+	for c := range cells {
+		for r := range m.gridRows {
+			if _, ok := fresh(GridKey(Chain, c, r, "phrase")); !ok {
+				return nil, false
+			}
+		}
+	}
+	return cells, true
 }
 
 // FindChainRow returns a chain row (chain, row) holding phrase, whose chain

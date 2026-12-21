@@ -1006,6 +1006,18 @@ func TestPhraseRepeatedInOneChain(t *testing.T) {
 	if _, err := ed.ReadGrid("chain", 0x0B); err != nil {
 		r.fail(t, ed, err)
 	}
+	// Until omm8 has read the whole song, another chain may use it too
+	// (dev-write-9).
+	if _, err := ed.SetPhrase(6, map[int]Step{0: {Note: ptr("C-4")}}, false, false); err == nil || !strings.Contains(err.Error(), "used elsewhere") {
+		t.Fatalf("written on a guess: %v", err)
+	}
+	if n := r.m8.Phrases[6][0].Note; n != -1 {
+		t.Fatalf("phrase 06 row 0 note %d", n)
+	}
+	ed = r.editor()
+	if _, err := ed.ReadSong(0, 256); err != nil {
+		r.fail(t, ed, err)
+	}
 	if _, err := ed.SetPhrase(6, map[int]Step{0: {Note: ptr("C-4")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}
@@ -1130,5 +1142,57 @@ func TestLatePressesLandTwice(t *testing.T) {
 	time.Sleep(200 * time.Millisecond) // any change still to land
 	if v := r.m8.Phrases[0][0].Volume; v != 0x30 || changes < 4 {
 		t.Fatalf("phrase 00 row 0 volume %02X after %d changes", v, changes)
+	}
+}
+
+// An exact write that keeps a step's volume and drops its note leaves the
+// volume asked for, though deleting the note clears it (dev-write-8).
+func TestExactWriteKeepsTheVolumeOfAClearedNote(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase = 0, 4
+		st := &m.Phrases[4][0]
+		st.Note, st.Volume, st.Instrument = 51, 0x60, 1
+	})
+	ed := r.editor()
+	if _, err := ed.SetPhrase(4, map[int]Step{0: {Volume: ptr("60")}}, true, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if st := m.Phrases[4][0]; st.Note != -1 || st.Volume != 0x60 || st.Instrument != -1 {
+			t.Errorf("row 0: %+v", st)
+		}
+	})
+	for _, rc := range ed.Receipts() {
+		if rc.Cell == "phrase 04 row 0 volume" {
+			t.Errorf("the volume kept has a receipt: %+v", rc)
+		}
+	}
+}
+
+// A command the picker lacks, in an empty slot, leaves the slot empty: EDIT
+// inserted the last command used there first (dev-write-10).
+func TestCommandNotOfferedLeavesTheSlotEmpty(t *testing.T) {
+	r := newRig(t)
+	cha := slices.IndexFunc(profile.Fallback().Firmware.FX, func(f profile.FXCommand) bool { return f.Name == "CHA" })
+	r.m8.Do(func(m *vm8.M8) {
+		m.SetLast("fx", cha)
+		m.SetLast("fx_value", 0x80)
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhrase(0, 1, 0); err != nil {
+		r.fail(t, ed, err)
+	}
+	_, err := ed.setFX(0, 3, "ZZZ", "10")
+	if err == nil || !strings.Contains(err.Error(), "not offered") || !strings.Contains(err.Error(), "emptied again") {
+		t.Fatalf("ZZZ: %v", err)
+	}
+	if got := r.m8.Phrases[0][0].FX[2].Command; got != vm8.Empty {
+		t.Fatalf("fx3 holds command %d", got)
+	}
+	for _, rc := range ed.Receipts() {
+		if strings.HasPrefix(rc.Cell, "phrase") {
+			t.Errorf("receipt %+v", rc)
+		}
 	}
 }

@@ -98,6 +98,10 @@ type Layout struct {
 	// PlacedLabels are the other labels a placed value may show left of
 	// it on its row, by its name: the value is then named as shown.
 	PlacedLabels map[string][]string
+	// PlacedChoices are the names a placed value steps through, in order,
+	// by its name, where it shows a name ("MODFX MOD TYPE": 00CHORUS): a
+	// name not there is refused before any press.
+	PlacedChoices map[string][]string
 
 	// EQTypes and EQModes are the names an EQ band's TYPE and MODE take,
 	// in the order the M8 steps through them.
@@ -396,6 +400,10 @@ func (f Firmware) clone() Firmware {
 	for k, labels := range l.PlacedLabels {
 		l.PlacedLabels[k] = slices.Clone(labels)
 	}
+	l.PlacedChoices = maps.Clone(l.PlacedChoices)
+	for k, names := range l.PlacedChoices {
+		l.PlacedChoices[k] = slices.Clone(names)
+	}
 	l.Blocks = slices.Clone(l.Blocks)
 	l.NoTrackDisplay = slices.Clone(l.NoTrackDisplay)
 	l.CharPicker.Layouts = slices.Clone(l.CharPicker.Layouts)
@@ -532,6 +540,8 @@ var firmware6 = Firmware{
 		// The mixer's first row read SPEAKER VOL on a Model:02 with 6.6.5
 		// (the manual says OUTPUT VOL).
 		PlacedLabels: map[string][]string{"OUTPUT VOL": {"SPEAKER VOL"}},
+		// MODFX MOD TYPE stepped through these on 6.6.5 (00CHORUS to 03COMB).
+		PlacedChoices: map[string][]string{"MODFX MOD TYPE": {"CHORUS", "PHASER", "FLANGER", "COMB"}},
 		// From the manual [p. 32-33], in its order.
 		EQTypes: []string{"LOWCUT", "LOWSHELF", "BELL", "BANDPASS", "HI.SHELF", "HI.CUT", "ALLPASS"},
 		EQModes: []string{"STEREO", "MID", "SIDE", "LEFT", "RIGHT"},
@@ -560,6 +570,11 @@ var firmware6 = Firmware{
 			"fx":         `[A-Z0-9]{3}|---`,
 			"fx_value":   `[0-9A-F]{2}`,
 			"mixer":      `[0-9A-F]{2}`,
+			// A row of a phrase or table, its number then its cells ("8 --- --
+			// -- ---00", "F 00 -- ---00"): an instrument view whose title is
+			// drawn over the grid it replaces shows such rows as parameters
+			// (6.6.5), which are no instrument's.
+			"grid row": `[0-9A-F] (?:---|OFF|[A-G][-#][0-9A-F]|[0-9A-F]{2})(?: \S+)+`,
 
 			// A groove's ticks, seen on 6.6.5: 06, or -- past its last step.
 			"ticks": `[0-9A-F]{2}|--`,

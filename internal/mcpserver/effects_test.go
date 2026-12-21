@@ -38,6 +38,18 @@ func TestEffectsTool(t *testing.T) {
 			t.Errorf("%s: %s", params, out)
 		}
 	}
+	// A name MOD TYPE doesn't take is refused before any press, not stepped
+	// through every type (dev-write-14).
+	presses := m8.Presses()
+	if out := call(t, cs, "m8_effects", map[string]any{"params": map[string]any{"MODFX MOD TYPE": "WAH"}, "force": true}); !strings.HasPrefix(out, "FAILED: MODFX MOD TYPE is one of CHORUS, PHASER, FLANGER, COMB") {
+		t.Errorf("WAH: %s", out)
+	}
+	if n := m8.Presses() - presses; n != 0 {
+		t.Errorf("%d presses for WAH", n)
+	}
+	if out := call(t, cs, "m8_effects", map[string]any{"params": map[string]any{"MODFX MOD TYPE": "03comb"}, "force": true}); !strings.Contains(out, `"MODFX MOD TYPE": "03COMB"`) {
+		t.Errorf("COMB: %s", out)
+	}
 }
 
 func TestScaleTool(t *testing.T) {
@@ -49,12 +61,18 @@ func TestScaleTool(t *testing.T) {
 		t.Fatalf("read: %s", out)
 	}
 	out = call(t, cs, "m8_scale", map[string]any{"number": "03", "params": map[string]any{"key": "F#", "C# EN": "off", "D EN": "OFF"}, "force": true})
-	if !strings.Contains(out, `"KEY": "F#"`) || !strings.Contains(out, `"cell":"scale 03 D EN","before":"ON","after":"--"`) {
+	// KEY is the project's, which every scale shows: so says its receipt
+	// (dev-write-1).
+	if !strings.Contains(out, `"KEY": "F#"`) || !strings.Contains(out, `"cell":"scale 03 D EN","before":"ON","after":"--"`) ||
+		!strings.Contains(out, `"cell":"project KEY","before":"C","after":"F#"`) || strings.Contains(out, `"scale 03 KEY"`) {
 		t.Fatalf("write: %s", out)
 	}
 	m8.Do(func(m *vm8.M8) {
 		if s := m.Scales[3]; s.Key != 6 || s.On[1] || s.On[2] || !s.On[3] {
 			t.Errorf("scale 03 %+v", s)
+		}
+		if m.Scales[2].Key != 6 {
+			t.Errorf("scale 02 KEY %d: the key is the project's", m.Scales[2].Key)
 		}
 	})
 	for label, want := range map[string]string{
