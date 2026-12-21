@@ -112,6 +112,25 @@ func TestInstall(t *testing.T) {
 	if _, err := os.Stat(own); err != nil {
 		t.Fatalf("the user's own file is gone: %v", err)
 	}
+	// A file as an earlier omm8 wrote it is updated without force: the
+	// folder's sums say it wasn't edited.
+	sums, err := readSums(filepath.Join(dir, "m8-compose"))
+	if err != nil || sums["SKILL.md"] == "" {
+		t.Fatalf("sums: %v %v", sums, err)
+	}
+	older := []byte("an older omm8's SKILL.md")
+	sums["SKILL.md"] = sum(older)
+	if err := writeSums(filepath.Join(dir, "m8-compose"), sums); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(compose, older, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = Install(dir, []string{"m8-compose"}, false)
+	if err != nil || res[0].Path != compose || res[0].Status != Updated {
+		t.Fatalf("update: %v %v", res, err)
+	}
+
 	// m8-autopilot refers to m8-compose, which comes along.
 	other := t.TempDir()
 	if _, err := Install(other, []string{"m8-autopilot"}, false); err != nil {

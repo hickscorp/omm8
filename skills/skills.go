@@ -7,10 +7,13 @@ package skills
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -136,8 +139,9 @@ type Status string
 const (
 	Written   Status = "written"   // it wasn't there
 	Unchanged Status = "unchanged" // it was there, the same
-	Replaced  Status = "replaced"  // it was there, different, and force replaced it
-	Kept      Status = "kept"      // it was there, different, and was left as it was
+	Updated   Status = "updated"   // it was there as an earlier install wrote it, and was updated
+	Replaced  Status = "replaced"  // it was there, edited, and force replaced it
+	Kept      Status = "kept"      // it was there, edited since omm8 wrote it, and was left as it was
 )
 
 // Result is what Install did with one file.
@@ -151,9 +155,10 @@ var sibling = regexp.MustCompile(`\.\./([a-z0-9-]+)/`)
 
 // Install writes the skills named (all of them when none is), and those
 // they refer to, into dir, one folder each, as agents look for them:
-// dir/NAME/SKILL.md. A file already
-// there that differs is someone's edit: it is kept, unless force. Files of
-// the folder that aren't the skill's are left alone.
+// dir/NAME/SKILL.md. A file an earlier install wrote, untouched since, is
+// updated; one edited since (or there before any install) is kept, unless
+// force. Files of the folder that aren't the skill's are left alone. Each
+// folder gets a list of what omm8 wrote (.omm8-skill), to tell the two apart.
 func Install(dir string, names []string, force bool) ([]Result, error) {
 	all, err := All()
 	if err != nil {
@@ -184,29 +189,79 @@ func Install(dir string, names []string, force bool) ([]Result, error) {
 	}
 	var res []Result
 	for _, s := range chosen {
+		folder := filepath.Join(dir, s.Name)
+		sums, err := readSums(folder)
+		if err != nil {
+			return res, err
+		}
 		for _, f := range s.Files {
 			data, err := files.ReadFile(path.Join(s.Name, f))
 			if err != nil {
 				return res, err
 			}
-			to := filepath.Join(dir, s.Name, filepath.FromSlash(f))
-			st, err := write(to, data, force)
+			to := filepath.Join(folder, filepath.FromSlash(f))
+			st, err := write(to, data, sums[f], force)
 			if err != nil {
 				return res, err
 			}
+			if st != Kept {
+				sums[f] = sum(data)
+			}
 			res = append(res, Result{Path: to, Status: st})
+		}
+		if err := writeSums(folder, sums); err != nil {
+			return res, err
 		}
 	}
 	return res, nil
 }
 
-// write writes data to the file to, unless it holds something else and
-// force is false.
-func write(to string, data []byte, force bool) (Status, error) {
+// sumsFile, in a skill's installed folder, holds the SHA-256 of each file as
+// omm8 last wrote it: a file that still matches is omm8's to update, one that
+// doesn't was edited.
+const sumsFile = ".omm8-skill"
+
+func sum(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// readSums reads a folder's sumsFile; a folder without one has none.
+func readSums(folder string) (map[string]string, error) {
+	sums := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(folder, sumsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return sums, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Split(string(data), "\n") {
+		if h, f, ok := strings.Cut(l, "  "); ok {
+			sums[f] = h
+		}
+	}
+	return sums, nil
+}
+
+func writeSums(folder string, sums map[string]string) error {
+	var b strings.Builder
+	b.WriteString("# SHA-256 of each file as omm8 skills install last wrote it: a file that\n# differs was edited, and a new install keeps it (unless --force).\n")
+	for _, f := range slices.Sorted(maps.Keys(sums)) {
+		fmt.Fprintf(&b, "%s  %s\n", sums[f], f)
+	}
+	return os.WriteFile(filepath.Join(folder, sumsFile), []byte(b.String()), 0o644)
+}
+
+// write writes data to the file to, unless it holds something omm8 didn't
+// write there (its sum isn't was) and force is false.
+func write(to string, data []byte, was string, force bool) (Status, error) {
 	st := Written
 	switch old, err := os.ReadFile(to); {
 	case err == nil && bytes.Equal(old, data):
 		return Unchanged, nil
+	case err == nil && was != "" && sum(old) == was:
+		st = Updated
 	case err == nil && !force:
 		return Kept, nil
 	case err == nil:

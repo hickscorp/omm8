@@ -114,7 +114,7 @@ omm8 skills install .agents/skills m8-compose          # only some (and those th
 omm8 skills install --force ~/.claude/skills # also replace the files you edited
 ```
 
-`install` prints what it did with each file: `written` (it wasn't there), `unchanged`, `kept` (yours differs from this omm8's, and stays) or `replaced` (with `--force`). It never deletes a file.
+`install` prints what it did with each file: `written` (it wasn't there), `unchanged`, `updated` (as an earlier omm8 installed it, now this one's), `kept` (edited since omm8 wrote it, or there before: it stays) or `replaced` (edited, with `--force`). Each skill's folder gets a `.omm8-skill` file, the checksums of what omm8 wrote, so that it tells an older version from your edit. It never deletes a file.
 
 ## The web UI
 
