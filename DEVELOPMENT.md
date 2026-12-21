@@ -91,5 +91,5 @@ The [README](README.md) and the pages it links to are for people who use a relea
 - Speed: fewer screen round trips for long edits.
 - Unreachable screens ([md/unreachable-screens.md](md/unreachable-screens.md#2-an-inventory-of-what-else-is-out-of-reach)): the effect settings and the scale editor first, then the instrument pool, the EQ editors and the MIDI mappings list. Then tools for writing generative tables.
 - Listening: the agent hears the M8's USB audio as levels, clipping, silences and spectrum, tied to the song position ([md/listening.md](md/listening.md)).
-- Remote omm8: MCP over HTTP with token auth, so agents on any computer reach an M8 plugged into a Raspberry Pi on the network ([md/remote.md](md/remote.md)).
+- Remote omm8: MCP over HTTP with token auth, so agents on any computer reach an M8 plugged into a Raspberry Pi on the network; named sessions, watch, play and edit roles, and a turn the agents pass between them for jams ([md/remote.md](md/remote.md)).
 - Later, for fun: a webcam theremin. Hands tracked by computer vision would drive pitch and volume over MIDI (mapped CCs, or notes and pitch bend through a track's MIDI input).
