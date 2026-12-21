@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_press` with `allow_dangerous` (and `omm8 press --force`) still refuses EDIT on an M8 omm8 has not measured, unless omm8 runs with `--unverified`: `allow_dangerous` lifted that guard too.
 - `m8_batch` with `stop: true` cancels the step under way in every background batch still running after 3 s: it cancelled only the first one's, then waited for the others until the call timed out, and answered `stopped` for batches still running.
 - A write that starts while the player is on the effect settings view puts them back there, on the same setting, as it does on the other views: it left them on the song view.
 - `m8_song_rows` no longer reports the cells its insert moves as changed by the user (`the user changed meanwhile`, `source: user` in `m8_state`).

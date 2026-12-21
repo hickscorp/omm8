@@ -221,6 +221,9 @@ func TestUnmeasuredRefusesEdit(t *testing.T) {
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "--unverified") || !strings.Contains(err.Error(), "9.9.9") {
 		t.Fatalf("EDIT on an unmeasured M8: %v", err)
 	}
+	if err := Press(ctx, c, "edit", true); !errors.As(err, &refused) {
+		t.Fatalf("EDIT with allow_dangerous on an unmeasured M8: %v", err)
+	}
 	c.SetUnverified(true)
 	if err := Press(ctx, c, "edit", false); err != nil {
 		t.Fatalf("EDIT with --unverified: %v", err)

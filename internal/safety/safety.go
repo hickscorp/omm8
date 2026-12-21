@@ -161,6 +161,14 @@ func Press(ctx context.Context, c *device.Conn, chords string, allowDangerous bo
 	p := c.Profile()
 	fw, w := p.Firmware, p.Hardware.Waits
 	for _, t := range tokens {
+		// allow_dangerous lifts the guard on what EDIT does, not on where:
+		// an unmeasured M8's screen may be misread.
+		if (t.Chord|c.Held())&wire.Edit != 0 {
+			if err := unmeasured(c); err != nil {
+				c.Release(context.WithoutCancel(ctx))
+				return err
+			}
+		}
 		if !allowDangerous && (t.Chord|c.Held())&wire.Edit != 0 {
 			// The screen the press lands on, not one still being drawn.
 			if _, err := c.WaitSettled(ctx, w.BeforeEdit.Quiet, w.BeforeEdit.Limit); err != nil {
