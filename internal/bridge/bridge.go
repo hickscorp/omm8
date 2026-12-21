@@ -15,6 +15,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"omm8/internal/device"
@@ -32,6 +33,8 @@ type Bridge struct {
 	// pressed is set while the other side holds buttons. Atomic: when the
 	// port has no read deadlines, Run lets go while serve may still run.
 	pressed atomic.Bool
+	// playing is set while the other side's keyjazz note is on.
+	playing atomic.Bool
 }
 
 // logf reports through Logf, if set.
@@ -163,6 +166,7 @@ func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 	buf := make([]byte, 4096)
 	var pending []byte
 	afterOff := false // the last message was a two-byte keyjazz off
+	open := false     // a program has written to the PTY since it was last closed
 	for ctx.Err() == nil {
 		n, err := port.Read(buf)
 		pending = append(pending, buf[:n]...)
@@ -190,15 +194,37 @@ func (b *Bridge) serve(ctx context.Context, port io.ReadWriter) error {
 			afterOff = size == 2 && pending[0] == 'K'
 			pending = pending[size:]
 		}
+		if n > 0 {
+			open = true
+		}
 		if err != nil {
 			if errors.Is(err, os.ErrClosed) || ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if !errors.Is(err, syscall.EIO) {
+				return err
+			}
+			// No program has the PTY open: m8c quit, or died without its D,
+			// maybe with a key down. Let go, and wait for the next one.
+			if open {
+				b.logf("bridge: the other side closed the device")
+				open = false
+			}
+			b.letGo()
+			pending, afterOff = nil, false
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(closedPoll):
+			}
 		}
 	}
 	return nil
 }
+
+// closedPoll is how often serve looks again for a program on the PTY
+// while none has it open.
+const closedPoll = 100 * time.Millisecond
 
 // messageSize is the length of the message pending starts with, 0 if it is
 // not one omm8 knows, or more than len(pending) when its end has not come.
@@ -226,6 +252,7 @@ func messageSize(pending []byte) int {
 func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 	switch msg[0] {
 	case 'E': // m8c's handshake: answer with the M8's SystemInfo, then the screen
+		b.letGo() // a new session: what an earlier one held is not held now
 		info, err := b.Conn.Info(ctx, 0)
 		if err != nil {
 			return err
@@ -254,22 +281,31 @@ func (b *Bridge) handle(ctx context.Context, port io.Writer, msg []byte) error {
 		}
 	case 'K':
 		if msg[1] == 0xFF {
+			b.playing.Store(false)
 			return b.Conn.KeyjazzOff()
 		}
 		// The player is playing: writes wait, as for their button presses.
 		if b.Model != nil {
 			b.Model.PlayerPressed(fmt.Sprintf("played note %d (keyjazz)", msg[1]))
 		}
-		return b.Conn.Keyjazz(msg[1], msg[2])
+		if err := b.Conn.Keyjazz(msg[1], msg[2]); err != nil {
+			return err
+		}
+		b.playing.Store(true)
 	}
 	return nil
 }
 
-// letGo releases the buttons the other side left held.
+// letGo releases the buttons, and stops the keyjazz note, the other side
+// left held.
 func (b *Bridge) letGo() {
 	if b.pressed.Swap(false) {
 		b.Conn.SetPlayerButtons(0)
 		b.logf("bridge: let go of the buttons the other side held")
+	}
+	if b.playing.Swap(false) {
+		b.Conn.KeyjazzOff()
+		b.logf("bridge: stopped the keyjazz note the other side held")
 	}
 }
 

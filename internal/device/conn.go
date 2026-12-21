@@ -72,6 +72,9 @@ type Conn struct {
 	ownButtons    wire.Buttons // omm8's, as last set
 	playerButtons wire.Buttons // the player's, as last set
 
+	// keyjazzOn: a keyjazz note was sent and no note off since (sendMu).
+	keyjazzOn bool
+
 	sendMu sync.Mutex    // one message at a time on the port
 	done   chan struct{} // closed when the reader goroutine ends
 	closed bool          // Close was called (c.mu)
@@ -439,6 +442,11 @@ func (c *Conn) Close() error {
 func (c *Conn) send(b []byte) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
+	return c.sendLocked(b)
+}
+
+// sendLocked is send with sendMu held.
+func (c *Conn) sendLocked(b []byte) error {
 	if c.rec != nil {
 		_ = c.rec.Write(recording.ToM8, b)
 	}
@@ -650,7 +658,8 @@ func (c *Conn) Unverified() bool {
 
 // releaseAll lets go of every button, omm8's (those held by a 'chord~'
 // included) and the player's, and forgets them, so what is recorded as
-// down matches what the M8 was last sent.
+// down matches what the M8 was last sent. A keyjazz note still on (m8c
+// gone with a key down) is stopped too.
 func (c *Conn) releaseAll() {
 	c.mu.Lock()
 	c.held = 0
@@ -659,6 +668,12 @@ func (c *Conn) releaseAll() {
 	defer c.buttonsMu.Unlock()
 	c.ownButtons, c.playerButtons = 0, 0
 	_ = c.send(wire.Controller(0))
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if c.keyjazzOn {
+		c.keyjazzOn = false
+		_ = c.sendLocked(wire.KeyjazzOff())
+	}
 }
 
 // RedrawWhenIdle is Redraw for the other side of the bridge (m8c), which
