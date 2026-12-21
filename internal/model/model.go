@@ -27,6 +27,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -835,6 +836,39 @@ func (m *Model) songCells(chain int) []Key {
 	}
 	slices.SortFunc(out, func(a, b Key) int { return cmp.Or(a.Row-b.Row, a.Track-b.Track) })
 	return out
+}
+
+// SongChains returns the chains in song rows 0 to rows-1, with how many
+// song cells hold each, when every cell of those rows (tracks 1 to
+// tracks) and every phrase cell of each of those chains was seen since the
+// model last went stale; ok is false while any is unknown.
+func (m *Model) SongChains(rows, tracks int) (cells map[int]int, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	fresh := func(k Key) (string, bool) {
+		e, ok := m.cells[k]
+		return e.Value, ok && !e.Seen.Before(m.staleBefore)
+	}
+	cells = map[int]int{}
+	for r := range rows {
+		for t := 1; t <= tracks; t++ {
+			v, ok := fresh(SongKey(r, t))
+			if !ok {
+				return nil, false
+			}
+			if n, err := strconv.ParseUint(v, 16, 8); err == nil {
+				cells[int(n)]++
+			}
+		}
+	}
+	for c := range cells {
+		for r := range m.gridRows {
+			if _, ok := fresh(GridKey(Chain, c, r, "phrase")); !ok {
+				return nil, false
+			}
+		}
+	}
+	return cells, true
 }
 
 // FindChainRow returns a chain row (chain, row) holding phrase, whose chain

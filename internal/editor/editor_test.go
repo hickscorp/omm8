@@ -1006,6 +1006,18 @@ func TestPhraseRepeatedInOneChain(t *testing.T) {
 	if _, err := ed.ReadGrid("chain", 0x0B); err != nil {
 		r.fail(t, ed, err)
 	}
+	// Until omm8 has read the whole song, another chain may use it too
+	// (dev-write-9).
+	if _, err := ed.SetPhrase(6, map[int]Step{0: {Note: ptr("C-4")}}, false, false); err == nil || !strings.Contains(err.Error(), "used elsewhere") {
+		t.Fatalf("written on a guess: %v", err)
+	}
+	if n := r.m8.Phrases[6][0].Note; n != -1 {
+		t.Fatalf("phrase 06 row 0 note %d", n)
+	}
+	ed = r.editor()
+	if _, err := ed.ReadSong(0, 256); err != nil {
+		r.fail(t, ed, err)
+	}
 	if _, err := ed.SetPhrase(6, map[int]Step{0: {Note: ptr("C-4")}}, false, false); err != nil {
 		r.fail(t, ed, err)
 	}

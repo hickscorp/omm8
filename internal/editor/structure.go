@@ -505,8 +505,9 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 	}
 	uses, oneChain := e.phraseUses(deref(v.Number))
 	if v.Shared && !allowShared && !oneChain {
-		return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared",
-			deref(v.Number), quote(v.Marks), uses)
+		return v, errorf("phrase %02X is used elsewhere (title mark %s%s): editing it changes every use; clone it or allow_shared. "+
+			"omm8 takes the mark for repeats within one chain only once it has read every song row (m8_read song, rows 256) "+
+			"and every chain in them, and that chain is in one song cell", deref(v.Number), quote(v.Marks), uses)
 	}
 	// The M8 marks a phrase used by several chain rows, not one whose chain
 	// plays in several song cells: the model knows those cells.
@@ -516,11 +517,11 @@ func (e *Editor) WritePhrase(steps map[int]Step, allowShared bool) (view.View, e
 	}
 	if v.Shared && !allowShared {
 		// The mark says only "used more than once": a phrase repeated in
-		// one chain (a blues chain) is not shared with anything else that
-		// omm8 has seen (bug 48).
+		// one chain (a blues chain), in one song cell, with every chain of
+		// the song read, is not shared (bug 48, dev-write-9).
 		e.receipts = append(e.receipts, &Receipt{Cell: fmt.Sprintf("phrase %02X", deref(v.Number)),
 			Notes: []string{"title mark " + quote(v.Marks) + " taken as the repeats within one chain" + uses +
-				"; omm8 has not read every chain, so check with m8_read if another chain may use it"}})
+				", in one song cell; no other chain of the song uses it"}})
 	}
 	var err error
 	for _, r := range sortedKeys(steps) {
@@ -595,7 +596,9 @@ func (e *Editor) OpenExisting(songRow, track int, chainRow *int) (view.View, err
 
 // phraseUses says where omm8 has seen phrase in chains ("; in chain 0B rows
 // 0, 2", or "" when nowhere), and whether those uses explain a shared mark
-// on their own: two or more, all in one chain.
+// on their own: two or more, all in one chain, which is in one song cell,
+// with every chain of the song known (dev-write-9). A chain omm8 has not
+// read could use the phrase too.
 func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
 	if e.model == nil {
 		return "", false
@@ -612,7 +615,12 @@ func (e *Editor) phraseUses(phrase int) (where string, oneChain bool) {
 			parts[len(parts)-1] += fmt.Sprintf(", %X", k.Row)
 		}
 	}
-	return "; in " + strings.Join(parts, "; "), len(keys) >= 2 && len(parts) == 1
+	where = "; in " + strings.Join(parts, "; ")
+	if len(keys) < 2 || len(parts) != 1 {
+		return where, false
+	}
+	song, known := e.model.SongChains(songRows, e.layout().Song.Tracks)
+	return where, known && song[keys[0].Number] == 1
 }
 
 // chainCells names the song cells holding chain: those on the song view v
