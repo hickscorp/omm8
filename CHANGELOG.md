@@ -88,6 +88,9 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 - `m8_docs instruments`: the MacroSynth KICK recipe is at C-3 (at C-1 and C-2 it was 22 Hz or lower).
 - Explanations (`m8_set_table`'s `does`, `m8_read`) write beats with at most 3 decimals (`0.042 beats`), and `1 tick`.
 - `m8_midi_map` waits out an ASSIGNED MIDIMAP still shown from a mapping just before (it stays about 4 s), which had confirmed the next mapping on its own.
+- `m8_listen` with `start_playback` on a song already playing leaves the player's view as it was. From the mixer it no longer moves to the song view. From a view that can't show playback (the EQs) it looks in the song view, then goes back.
+- `m8_set_table`'s and `m8_read`'s table explanations count a HOP row as a row once the HOP's count has run out (HOP10 hops once, then its row lasts a row and its volume or commands play), as the M8 plays it; only a HOP that hops, or a THO that moves the column, takes no time. Before, they said such a row never lasted a row.
+- `m8_eq` reads a GAIN below zero with its sign (-02.25; on the M8 the sign is drawn left of the cursor, and `m8_eq` read 02.25) and sets negative gains, which went back and forth around 00.00 for 200 presses and then failed; a GAIN outside -40 to 40 dB is refused before any press; receipts keep the minus sign of an EQ GAIN and of a scale OFFSET
 
 ## 0.3.2 - 2026-12-21
 
