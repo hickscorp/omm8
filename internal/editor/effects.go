@@ -117,27 +117,37 @@ func (e *Editor) ReadEffects() (map[string]string, error) {
 }
 
 // placedValues reads the values the profile places on the current view,
-// once all of them are drawn.
+// once all of them are drawn: the title changes a frame before the values,
+// and the view it replaces shows under it meanwhile. The view is recorded
+// in the model too.
 func (e *Editor) placedValues(kind string) (map[string]string, error) {
-	names := e.placedNames(kind)
-	var params map[string]view.Param
-	ok := func(view.View) bool {
-		params = e.params()
-		for _, n := range names {
-			if _, ok := params[n]; !ok {
-				return false
-			}
-		}
-		return true
+	var out map[string]string
+	drawn := func(view.View) bool {
+		out = e.placedDrawn(kind)
+		return out != nil
 	}
-	if v := e.waitFor(ok, e.waits().Known); !ok(v) {
-		return nil, errorf("the %s were not fully drawn (%s)", kind, v.Summary())
+	if v := e.waitFor(drawn, e.waits().Known); !drawn(v) {
+		return nil, errorf("the %s were not fully drawn (%s): read them again", kind, v.Summary())
 	}
-	out := make(map[string]string, len(params))
-	for _, n := range names {
-		out[n] = strings.TrimSpace(params[n].Value)
+	if _, err := e.Observe(); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// placedDrawn reads the values the profile places on view kind, nil
+// while any is not fully drawn (Layout.PlacedDrawn).
+func (e *Editor) placedDrawn(kind string) map[string]string {
+	params := e.params()
+	out := map[string]string{}
+	for _, n := range e.placedNames(kind) {
+		p, ok := params[n]
+		if !ok || !e.layout().PlacedDrawn(kind, n, p.Value) {
+			return nil
+		}
+		out[n] = strings.TrimSpace(p.Value)
+	}
+	return out
 }
 
 // OpenScale opens the scale editor on scale number: the phrase view, the

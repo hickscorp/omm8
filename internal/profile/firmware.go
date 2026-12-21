@@ -2,7 +2,10 @@ package profile
 
 import (
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"omm8/internal/wire"
@@ -163,6 +166,33 @@ func (g Grid) At(col int) (Column, bool) {
 func (g Grid) Index(name string) int {
 	return slices.IndexFunc(g.Columns, func(c Column) bool { return c.Name == name })
 }
+
+// PlacedDrawn tells whether a value of a placed view (Placed[kind]) is
+// fully drawn: not blank, and in its CellFormats, which are by kind and
+// the last word of the value's name ("scale EN" for "C# EN"), else by kind
+// ("mix eq"). A view caught half drawn shows the one it replaces under
+// its title.
+func (l *Layout) PlacedDrawn(kind, name, value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	format := l.CellFormats[kind]
+	if w := strings.Fields(name); len(w) > 0 && l.CellFormats[kind+" "+w[len(w)-1]] != "" {
+		format = l.CellFormats[kind+" "+w[len(w)-1]]
+	}
+	if format == "" {
+		return true
+	}
+	re, ok := formats.Load(format)
+	if !ok {
+		re, _ = formats.LoadOrStore(format, regexp.MustCompile(`^(?:`+format+`)$`))
+	}
+	return re.(*regexp.Regexp).MatchString(value)
+}
+
+// formats are the CellFormats compiled, by pattern.
+var formats sync.Map
 
 // Cell is a named value at a place on the screen.
 type Cell struct {
@@ -499,6 +529,22 @@ var firmware6 = Firmware{
 			"fx":         `[A-Z0-9]{3}|---`,
 			"fx_value":   `[0-9A-F]{2}`,
 			"mixer":      `[0-9A-F]{2}`,
+
+			// A groove's ticks, seen on 6.6.5: 06, or -- past its last step.
+			"ticks": `[0-9A-F]{2}|--`,
+			// The effect settings' values: hex, MOD TYPE a number and a name
+			// (00CHORUS).
+			"effect settings": `[0-9A-F]{2}(?:[A-Z][A-Z0-9 .+-]*)?`,
+			// The scale's values, by the last word of their names (6.6.5):
+			// KEY a note, EN ON or --, OFFSET and CENTS numbers or -- (a note
+			// that is off), TUNE 440. (its hundredths are TUNE CENTS), NAME
+			// any text (MINOR-----------). Negative offsets weren't seen.
+			"scale KEY":    `[A-G]#?`,
+			"scale EN":     `ON|--`,
+			"scale OFFSET": `[-+]?\d{1,2}|--`,
+			"scale CENTS":  `\d{2}|--`,
+			"scale TUNE":   `\d{3,4}\.?`,
+			"scale NAME":   `\S.*`,
 		},
 	},
 	Nav: Navigation{

@@ -240,6 +240,7 @@ type Model struct {
 	project  []string            // the project's settings (the layout's Project)
 	first    string              // what an instrument draws first (the layout's InstrumentFirst)
 	poolInst map[string]string   // the instrument parameter of each pool column (the layout's Lists[Pool].Instrument)
+	layout   *profile.Layout     // for the placed views' formats (PlacedDrawn)
 
 	cells       map[Key]Entry
 	ui          UI
@@ -304,6 +305,8 @@ func (m *Model) SetLayout(lay *profile.Layout) {
 	m.project = slices.Clone(lay.Project)
 	m.first = lay.InstrumentFirst
 	m.poolInst = maps.Clone(lay.Lists[Pool].Instrument)
+	l := *lay // a copy: the caller may reuse its own
+	m.layout = &l
 	m.formats = map[string]*regexp.Regexp{}
 	for k, f := range lay.CellFormats {
 		m.formats[k] = regexp.MustCompile(`^(?:` + f + `)$`)
@@ -672,7 +675,7 @@ func (m *Model) observeCells(v view.View, now time.Time) {
 	case (v.Kind == Mixer || v.Kind == Effects || IsEQ(v.Kind) || v.Kind == Scale && v.Number != nil) && len(m.placed[v.Kind]) > 0:
 		names := m.placed[v.Kind]
 		for _, l := range names {
-			if value, ok := v.Params[l]; !ok || !m.wellFormed(v.Kind, value) {
+			if value, ok := v.Params[l]; !ok || !m.layout.PlacedDrawn(v.Kind, l, value) {
 				return // half drawn
 			}
 		}
