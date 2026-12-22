@@ -252,7 +252,7 @@ under "mods").
   until shown; spaces and punctuation don't count (LOW-PASS matches
   01LOWPASS). A parameter of several cells takes them all, as shown:
   CHORD "01 00 03 07 0A 00 00", LEV/FB "80/00 60/10 80/00 40/00". NAME
-  and an FM synth's RATIO are refused.
+  is refused, and an FM synth's RATIO unless as it shows (leave it out).
 - mods: by modulator and label, as m8_read shows them: "MOD1" (AHD ENV,
   ADSR ENV, DRUM ENV, LFO, TRIG ENV, TRACKING), "MOD1 DEST", "MOD1 AMT",
   "MOD1 ATK"...

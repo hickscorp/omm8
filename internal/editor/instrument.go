@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"omm8/internal/view"
@@ -65,13 +66,21 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 			return v, errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
 		}
 	}
-	labels := paramOrder(params)
-	// Before the first value changes: RATIO (decimal fine parts) is refused.
-	for _, l := range labels {
-		if p, ok := shown[l]; ok && strings.Contains(p.Value, ".") {
-			return v, errorf("%s (%s) has decimal parts omm8 can't set yet: set it on the M8", l, quote(p.Value))
+	// Before the first value changes: RATIO (decimal fine parts) is refused,
+	// unless it is given as it shows, which needs no write.
+	for l, value := range params {
+		p, ok := shown[l]
+		if !ok || !strings.Contains(p.Value, ".") {
+			continue
 		}
+		if sameDecimals(value, p.Value) {
+			delete(params, l)
+			continue
+		}
+		return v, errorf("%s (%s) has decimal parts omm8 can't set yet, so nothing was set: give it as it shows, "+
+			"or leave it out to set the rest", l, quote(p.Value))
 	}
+	labels := paramOrder(params)
 	for i, l := range labels {
 		if v, err = e.SetParam(l, params[l]); err != nil {
 			return e.putBack(labels[:i], shown, typ, err)
@@ -223,4 +232,21 @@ func (e *Editor) ReadInstrument(number int) (map[string]any, error) {
 	out["mods"] = m.Params
 	_, err = e.closeMods()
 	return out, err
+}
+
+// sameDecimals tells whether value gives the numbers shown ("1 1 3.5 2"
+// for "01.00 01.00 03.50 02.00"), in as many cells.
+func sameDecimals(value, shown string) bool {
+	want, have := strings.Fields(value), strings.Fields(shown)
+	if len(want) != len(have) {
+		return false
+	}
+	for i := range want {
+		w, err := strconv.ParseFloat(want[i], 64)
+		h, herr := strconv.ParseFloat(have[i], 64)
+		if err != nil || herr != nil || w != h {
+			return false
+		}
+	}
+	return true
 }

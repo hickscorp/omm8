@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_instrument` takes an FM synth's `RATIO` given as it shows (`1 1 1 1` for `01.00 01.00 01.00 01.00`), which needs no write, and its refusal of any other says that nothing was set and to leave `RATIO` out. A local model tried three times to set an FM piano, each time refused for its `RATIO`.
 - A background batch that ended well says what its writes made, in `m8_batch` `wait_s` and `m8_state`, and so does a quiet batch for `m8_clone`: the new chains and phrases with their numbers, the copies `m8_clone` made, and the writes' warnings. A model that deep-cloned eight chains in a background batch got "ok: 14 steps", and read the song and each chain to find the copies.
 - `m8_save` waits for the save browser's entries before reading its directory: while the song played, the browser's title showed before them, and a save failed with "the save browser doesn't show its directory", nothing saved.
 - A song write warns of rows that never play from the top only when it wrote chains there: a model that built parts out of the loop, to move them up later, got the warning at every write above them. `m8_save` and `m8_play` still warn of them.

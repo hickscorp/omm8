@@ -693,7 +693,10 @@ func (e *Editor) setCells(label, value string, shown view.Param) (view.View, err
 	if strings.Contains(shown.Value, ".") {
 		// FM RATIO: a coarse part and a decimal fine part, whose edit
 		// presses step differently from hex cells.
-		return e.View(), errorf("%s (%s) has decimal parts omm8 can't set yet: set it on the M8", label, quote(shown.Value))
+		if sameDecimals(value, shown.Value) {
+			return e.View(), nil
+		}
+		return e.View(), errorf("%s (%s) has decimal parts omm8 can't set yet: give it as it shows, or leave it out", label, quote(shown.Value))
 	}
 	want, have := cellValues(value), cellValues(shown.Value)
 	if len(want) != len(have) {

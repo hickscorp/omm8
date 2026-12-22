@@ -58,3 +58,15 @@ func TestSetInstrumentCloseNames(t *testing.T) {
 		t.Fatal("CUTOFF changed by a refused call")
 	}
 }
+
+// An FM RATIO given as it shows needs no write, in whatever spelling.
+func TestSameDecimals(t *testing.T) {
+	for _, c := range []struct {
+		value string
+		same  bool
+	}{{"01.00 01.00 03.50 02.00", true}, {"1 1 3.5 2", true}, {"1 1 3 2", false}, {"1 1 3.5", false}, {"1 1 x 2", false}} {
+		if got := sameDecimals(c.value, "01.00 01.00 03.50 02.00"); got != c.same {
+			t.Errorf("%q: %v", c.value, got)
+		}
+	}
+}
