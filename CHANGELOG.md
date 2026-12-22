@@ -7,6 +7,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 ## Unreleased
 
 - `m8_write_phrase` warns when the chain's rows above `chain_row` are empty: the M8 ends a chain at its first empty row, so the phrase written never plays. A model that wanted drums only from the second bar left row 0 empty, and its drum chains played nothing.
+- `m8_play` answers the row it started from (`from_row`): a model that meant row 02 but left out `song_row` played row 00, and took it for a restart in place.
 - A write during which the song stopped, other than `m8_stop`, says so in its answer, with `m8_play` to restart it: a song edited in live mode, with a cue still waiting, went quiet, and the agent heard it only by listening.
 - `m8_batch` with `quiet=true` keeps the answers of the reads (`m8_read`, `m8_state`, `m8_screen`, `m8_docs`, `m8_manual`, `m8_instrument_pool`, `m8_midi_mappings`), and still leaves out writes' receipts: a model that read five chains in a quiet batch got only the last one, and read them all again.
 - A lean session (`serve --tools`, `OMM8_TOOLS`) says what it lacks: its instructions open with a note that only some tools are offered, an answer naming a tool the session lacks ("write a phrase first (m8_write_phrase ...)") says that tool isn't in this session, and `m8_batch` answers that a step's tool isn't in this session rather than that there is no such tool. Local models asked to compose in a performing session searched for the write tools for many turns.

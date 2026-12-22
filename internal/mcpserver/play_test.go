@@ -95,7 +95,8 @@ func TestPlayWarnsUnlessCuedInLiveMode(t *testing.T) {
 		return strings.Contains(call(t, cs, "m8_state", nil), `"live": true`)
 	})
 	out := call(t, cs, "m8_play", map[string]any{})
-	if !strings.Contains(out, "track 1: loops at empty row 01 back to row 00") || !strings.Contains(out, "unless cued") {
+	if !strings.Contains(out, "track 1: loops at empty row 01 back to row 00") || !strings.Contains(out, "unless cued") ||
+		!strings.Contains(out, `"from_row": "00"`) {
 		t.Fatalf("play: %s", out)
 	}
 }

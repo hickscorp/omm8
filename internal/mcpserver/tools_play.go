@@ -36,12 +36,13 @@ func (s *Server) addPlayTools(ts toolset) {
   A track empty on song_row plays the chains above it instead, from the
   first row of their block, and playback goes on; from an empty row, the
   tracks with chains above play those.
-- warnings: tracks that loop before their chains, or play other rows
-  than the start row, from the song rows omm8 has seen: "track 2: loops
-  at empty row 02 back to row 00, chains from row 04 not played (song
-  rows); flow FX: none". Then what can change it: flow FX: the SNG and
-  HOPFF found in the loop's phrases, or "flow FX not checked: phrases
-  1A 1B unseen"; "unless cued" in live mode.`,
+- Answers from_row, the row it started from, and warnings: tracks that
+  loop before their chains, or play other rows than the start row, from
+  the song rows omm8 has seen: "track 2: loops at empty row 02 back to
+  row 00, chains from row 04 not played (song rows); flow FX: none".
+  Then what can change it: flow FX: the SNG and HOPFF found in the
+  loop's phrases, or "flow FX not checked: phrases 1A 1B unseen";
+  "unless cued" in live mode.`,
 		func(ctx context.Context, in playIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				row := must(hexArg(or(in.SongRow, "00"), "song_row"))
@@ -64,12 +65,17 @@ func (s *Server) addPlayTools(ts toolset) {
 					warnings = append(warnings, fmt.Sprintf("song row %02X not read: how the tracks loop was not checked (m8_read the song)", row))
 				}
 				switch {
-				case len(warnings) == 0:
-					return nil, err
-				case err != nil:
+				case err != nil && len(warnings) > 0:
 					return nil, fmt.Errorf("%w; %s", err, strings.Join(warnings, "; "))
+				case err != nil:
+					return nil, err
 				}
-				return map[string]any{"warnings": warnings}, nil
+				// The start row, which an agent may have meant to give.
+				out := map[string]any{"from_row": fmt.Sprintf("%02X", row)}
+				if len(warnings) > 0 {
+					out["warnings"] = warnings
+				}
+				return out, nil
 			}))
 		})
 
