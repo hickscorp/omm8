@@ -301,6 +301,9 @@ type Server struct {
 	// ownSaves are the songs m8_save saved in this session since the last
 	// m8_load, by path in upper case: saving there again needs no overwrite.
 	ownSaves sync.Map
+	// saveDir is the directory of the last song m8_save saved: the next
+	// save's default.
+	saveDir atomic.Pointer[string]
 }
 
 // hardware opens the real M8, its MIDI and its audio. The tests replace it

@@ -47,6 +47,12 @@ func TestSaveTool(t *testing.T) {
 	if out := call(t, cs, "m8_save", map[string]any{"force": true}); !strings.Contains(out, `"overwrote": true`) {
 		t.Fatalf("saving again: %s", out)
 	}
+	// Without directory, a save goes where the session last saved.
+	m8.Do(func(m *vm8.M8) { m.Dirs["/SONGS/AGENTIC"] = true })
+	call(t, cs, "m8_save", map[string]any{"name": "late", "directory": "/SONGS/AGENTIC", "force": true})
+	if out := call(t, cs, "m8_save", map[string]any{"force": true}); !strings.Contains(out, `"path": "/SONGS/AGENTIC/LATE.m8s"`) || !strings.Contains(out, `"overwrote": true`) {
+		t.Fatalf("saving again without directory: %s", out)
+	}
 	call(t, cs, "m8_load", map[string]any{"path": "/SONGS/JAM 2", "allow_dangerous": true, "force": true})
 	if out := call(t, cs, "m8_save", map[string]any{"force": true}); !strings.Contains(out, "is on the SD card already") {
 		t.Fatalf("saving after a load: %s", out)
