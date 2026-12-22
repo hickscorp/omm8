@@ -98,6 +98,8 @@ type M8 struct {
 	drawn     [][]cell
 	enabled   bool
 	blankTill time.Time // Blank: nothing is drawn before then
+	// HideCursor: the cursor is not drawn before then.
+	cursorOffTill time.Time
 
 	// DropEvery drops every Nth button press, as a busy M8 does.
 	DropEvery int
@@ -341,6 +343,15 @@ func (m *M8) Blank(d time.Duration) {
 	m.send(append(p, bg.R, bg.G, bg.B))
 	m.drawn = nil
 	m.blankTill = time.Now().Add(d)
+	time.AfterFunc(d, func() { m.Do(func(m *M8) { m.redraw() }) })
+}
+
+// HideCursor draws the screen without its cursor for d, as the M8's cursor
+// animation does between erasing its corners and drawing them again. The
+// caller holds the lock (AfterPress, Do).
+func (m *M8) HideCursor(d time.Duration) {
+	m.cursorOffTill = time.Now().Add(d)
+	m.redraw()
 	time.AfterFunc(d, func() { m.Do(func(m *M8) { m.redraw() }) })
 }
 
@@ -998,6 +1009,9 @@ func (m *M8) screen() [][]cell {
 	put(m.lay.TitleRow, 1, title, white, black)
 	m.drawMessage(put)
 	for i := range curW {
+		if time.Now().Before(m.cursorOffTill) {
+			break // HideCursor
+		}
 		g[curRow][curCol+i].fg, g[curRow][curCol+i].bg = accent, cursor
 	}
 	if !slices.Contains(m.lay.NoTrackDisplay, kind) && kind != "prompt" { // the mappings fill the screen; the EQ editors and a prompt leave it blank

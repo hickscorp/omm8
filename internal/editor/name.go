@@ -183,14 +183,30 @@ func (f nameField) shown() string {
 
 // cursorAny is where the cursor is, on a blank character too.
 func (e *Editor) cursorAny() (place, bool) {
-	var p place
-	found := false
-	e.conn.WithScreen(func(s *raster.Screen) {
-		if hs := s.Cursor(); len(hs) > 0 {
-			p, found = place{hs[0].Row, hs[0].ColStart}, true
-		}
+	return e.cursorFound(func() (place, bool) {
+		var p place
+		found := false
+		e.conn.WithScreen(func(s *raster.Screen) {
+			if hs := s.Cursor(); len(hs) > 0 {
+				p, found = place{hs[0].Row, hs[0].ColStart}, true
+			}
+		})
+		return p, found
 	})
-	return p, found
+}
+
+// cursorFound reads the cursor with read, and when the screen shows none,
+// reads again for up to the picker's wait: the cursor's animation erases
+// it for a moment, and a screen drawn anew (after a picker) shows none
+// until it is whole.
+func (e *Editor) cursorFound(read func() (place, bool)) (place, bool) {
+	p, ok := read()
+	for deadline := time.Now().Add(e.waits().Picker); !ok && time.Now().Before(deadline); p, ok = read() {
+		if sleep(e.ctx, e.waits().Poll) != nil {
+			break
+		}
+	}
+	return p, ok
 }
 
 // charKey is where c is among the character picker's keys.

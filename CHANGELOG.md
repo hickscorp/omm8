@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- Moving to a parameter and typing a name no longer stop for the user when the screen is drawn anew or the cursor's animation hides it for a moment: omm8 waits for the view and the cursor to show again. A local model's NAME stopped after one letter with "the cursor left NAME while omm8 was typing it: the user is using the M8", and the claim on the M8 was dropped, with no one at the M8.
 - `m8_save` saves over a song this session saved (since its last `m8_load`) without `overwrite=true`, which stays for songs the user asked to replace. Local models passed `overwrite=true` on their own for the final save over their snapshot.
 - `m8_save` without `directory` saves where the session last saved or loaded a song, not always in `/SONGS`: a local model that saved its song in `/SONGS/AGENTIC` left `directory` out of the next save, and its snapshot went to `/SONGS`.
 - `m8_batch` takes `steps` with `wait_s`: it runs them in the background and waits up to `wait_s` seconds for them, answering how they did, or that they still run. It refused that, and a local model that gave a long batch a time limit lost a turn.

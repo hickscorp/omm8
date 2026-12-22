@@ -1,8 +1,10 @@
 package editor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"omm8/internal/model"
 	"omm8/internal/vm8"
@@ -123,6 +125,40 @@ func TestSetProjectName(t *testing.T) {
 		if _, err := ed.SetProject(map[string]string{"NAME": bad}); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
+	}
+}
+
+// A screen cleared and drawn again while NAME is typed (the project view
+// redrawn after the character picker), or a cursor not drawn for a moment
+// (its animation), is not taken for the cursor leaving NAME.
+func TestSetProjectNameBlankScreen(t *testing.T) {
+	for blankAt := 1; blankAt <= 30; blankAt++ {
+		t.Run(fmt.Sprint(blankAt), func(t *testing.T) {
+			r := newRig(t)
+			ed := r.editor()
+			if _, err := ed.GotoProject(); err != nil {
+				r.fail(t, ed, err)
+			}
+			r.m8.Do(func(m *vm8.M8) {
+				presses := 0
+				m.AfterPress = func(m *vm8.M8) {
+					if presses++; presses == blankAt {
+						time.AfterFunc(20*time.Millisecond, func() {
+							r.m8.Do(func(m *vm8.M8) {
+								if blankAt%2 == 0 {
+									m.HideCursor(60 * time.Millisecond) // the cursor's animation
+								} else {
+									m.Blank(300 * time.Millisecond)
+								}
+							})
+						})
+					}
+				}
+			})
+			if _, err := ed.SetProject(map[string]string{"NAME": "SUN"}); err != nil {
+				r.fail(t, ed, err)
+			}
+		})
 	}
 }
 

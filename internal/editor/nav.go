@@ -496,6 +496,9 @@ func (e *Editor) moveTo(label string, target place, there func(view.View) bool) 
 				return v, err
 			}
 			presses++
+			if v.Kind == "unknown" { // mid-redraw: not the user's doing yet
+				v = e.knownView(e.waits().Picker)
+			}
 			if v.Kind != kind {
 				return v, &Interference{fmt.Sprintf("the M8 left the %s view while omm8 was moving to %s (now %s): "+
 					"the user is using the M8; stopped", v.Kind, label, v.Summary())}
@@ -582,17 +585,19 @@ func nextMoves(here, target place, known map[place]map[string]place, nowhere map
 
 // cursorPlace is where the cursor is on the screen.
 func (e *Editor) cursorPlace() (place, bool) {
-	var p place
-	found := false
-	e.conn.WithScreen(func(s *raster.Screen) {
-		for _, h := range s.Cursor() {
-			if strings.TrimSpace(h.Text) != "" {
-				p, found = place{h.Row, h.ColStart}, true
-				return
+	return e.cursorFound(func() (place, bool) {
+		var p place
+		found := false
+		e.conn.WithScreen(func(s *raster.Screen) {
+			for _, h := range s.Cursor() {
+				if strings.TrimSpace(h.Text) != "" {
+					p, found = place{h.Row, h.ColStart}, true
+					return
+				}
 			}
-		}
+		})
+		return p, found
 	})
-	return p, found
 }
 
 // gotoProjectItem puts the cursor on item of the project view's row label
