@@ -77,6 +77,14 @@ func TestSongGapWarning(t *testing.T) {
 	if out := call(t, cs, "m8_set_song", cells([2]string{"00", "01"}, [2]string{"01", "01"})); strings.Contains(out, "warning") {
 		t.Fatalf("rows 00-01: %s", out)
 	}
+	// One empty row is a block to cue: only m8_save warns of it.
+	if out := call(t, cs, "m8_set_song", cells([2]string{"03", "01"})); strings.Contains(out, "warning") {
+		t.Fatalf("row 03: %s", out)
+	}
+	if out := call(t, cs, "m8_save", map[string]any{"name": "BLOCKS", "force": true}); !strings.Contains(out, `"warning": "song rows 03 hold chains, but rows 02 above`) {
+		t.Fatalf("save of blocks: %s", out)
+	}
+	call(t, cs, "m8_set_song", cells([2]string{"03", ""}))
 	out := call(t, cs, "m8_set_song", cells([2]string{"09", "01"}, [2]string{"10", "01"}))
 	if !strings.Contains(out, "warning: song rows 09 hold chains, but rows 02-08 above them are empty on every track") ||
 		!strings.Contains(out, "02 comes after 01") {

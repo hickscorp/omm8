@@ -51,6 +51,10 @@ moves the song there in time (keep every chain 4 bars).
 00 intro / 01 empty / 02 A / 03 empty / 04 B (looping) / 05 empty / 06 next (being written)
 ```
 
+Song rows count in hex: after 09 come 0A to 0F, then 10. A block written
+at "row 10" after row 09 leaves six empty rows, and never plays from the
+top.
+
 On the loaded project, start the blocks below its song, after an empty row.
 
 ## 4. The loop

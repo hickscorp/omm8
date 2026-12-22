@@ -545,7 +545,7 @@ to save.
 					}
 					return nil, fmt.Errorf("%w; NAME is back to %s", err, quote(old))
 				}
-				if gap := s.songGap(); err == nil && gap != "" {
+				if gap := s.songGap(1); err == nil && gap != "" {
 					return struct {
 						editor.Saved
 						Warning string `json:"warning"`
@@ -598,9 +598,9 @@ lost.
   start row plays the chains above it: rest a track with a chain of
   empty phrases, as long as the row's other chains, not an empty cell.
 - A cell given twice is refused.
-- Rows count in hex (19, 1A... 1F, 20). Rows left empty on every track
-  cut the song: the rows under them never play from the top, and the
-  answer warns of it (m8_save too).`,
+- Rows count in hex (19, 1A... 1F, 20). A row left empty on every track
+  cuts the song: the rows under it never play from the top, only when
+  cued. The answer warns of two such rows or more, and m8_save of one.`,
 		func(ctx context.Context, in setSongIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				cells := map[editor.SongCell]*int{}
@@ -949,8 +949,11 @@ func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]a
 // them and the rows above, and each track loops at its first empty cell.
 // A model that counted song rows in decimal wrote its ending at rows 20
 // and 21 after row 19, leaving 1A-1F empty. "" when the song has no such
-// rows, or omm8 hasn't seen the rows between.
-func (s *Server) songGap() string {
+// rows, or omm8 hasn't seen the rows between, or fewer than minEmpty rows
+// are empty: one empty row under a section is how a song is built in
+// blocks to cue (the m8-autopilot skill), which a write lets be, and
+// m8_save doesn't.
+func (s *Server) songGap(minEmpty int) string {
 	const full, empty, unknown = 1, 0, -1
 	state := func(r int) int {
 		st := empty
@@ -975,7 +978,7 @@ func (s *Server) songGap() string {
 	for r < songflow.Rows && state(r) == empty {
 		r++
 	}
-	if gap == 0 || r == gap || r >= songflow.Rows || state(r) != full {
+	if gap == 0 || r-gap < minEmpty || r >= songflow.Rows || state(r) != full {
 		return ""
 	}
 	first := r
@@ -992,7 +995,7 @@ func (s *Server) songGap() string {
 // withSongGap adds songGap's warning to a write's answer (a warning of
 // its own, or nil).
 func (s *Server) withSongGap(answer any) any {
-	gap := s.songGap()
+	gap := s.songGap(2)
 	switch a, _ := answer.(string); {
 	case gap == "":
 		return answer
