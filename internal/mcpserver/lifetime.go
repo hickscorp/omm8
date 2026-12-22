@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -99,6 +100,9 @@ func untilGone(ctx context.Context, serve func(context.Context) error, gone <-ch
 	defer t.Stop()
 	select {
 	case err := <-done:
+		if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			return nil // cancelled here, because the client left: not a failure
+		}
 		return err
 	case <-t.C:
 		logf("omm8: %s, and a tool call still runs %v later: exiting anyway", why, grace)

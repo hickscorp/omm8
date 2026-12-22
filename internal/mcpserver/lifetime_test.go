@@ -65,8 +65,9 @@ func TestUntilGoneReturnsWhatServeReturns(t *testing.T) {
 	gone := make(chan string, 1)
 	gone <- "the program that started omm8 (pid 42) ended"
 	start := time.Now()
+	// The cancellation that follows is not an error: the client left.
 	err := untilGone(context.Background(), func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, gone, time.Hour, l.logf)
-	if !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second || l.String() != "" {
+	if err != nil || time.Since(start) > 5*time.Second || l.String() != "" {
 		t.Fatalf("err %v after %v, log %q", err, time.Since(start), l.String())
 	}
 	// A signal (ctx) counts as the client leaving.
