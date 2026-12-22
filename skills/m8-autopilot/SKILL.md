@@ -32,7 +32,8 @@ If they won't touch the M8: `m8_claim` with `claimed: true`.
 ## 2. The producer
 
 Start one sub-agent for the whole session and keep talking to that same
-one (Claude Code: `Agent`, then `SendMessage` to its name). Its brief:
+one (Claude Code: `Agent`, then `SendMessage` to its name; omp: `task`
+with `agent: producer`, then the `write` tool to `agent://NAME`). Its brief:
 read the producer's brief, `references/producer.md` (give it the text, or the file's full path); read the user's notes
 on their taste and past songs if the project keeps any; the user's answers,
 word for word; on the loaded project, what the song holds. It gets no `m8`
