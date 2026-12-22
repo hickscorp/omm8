@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_batch` with `quiet=true` keeps the answers of the reads (`m8_read`, `m8_state`, `m8_screen`, `m8_docs`, `m8_manual`, `m8_instrument_pool`, `m8_midi_mappings`), and still leaves out writes' receipts: a model that read five chains in a quiet batch got only the last one, and read them all again.
 - A lean session (`serve --tools`, `OMM8_TOOLS`) says what it lacks: its instructions open with a note that only some tools are offered, an answer naming a tool the session lacks ("write a phrase first (m8_write_phrase ...)") says that tool isn't in this session, and `m8_batch` answers that a step's tool isn't in this session rather than that there is no such tool. Local models asked to compose in a performing session searched for the write tools for many turns.
 - The server's instructions put what agents need to use the tools safely (reading, writing, statuses, sharing the M8, batches, presses) first, within the 4000 characters omp keeps, and the M8's data model, making music and how the song plays after: the skills and `m8_docs` repeat those. omp cut the sharing, batch and press rules.
 

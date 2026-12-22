@@ -29,11 +29,15 @@ func TestBatch(t *testing.T) {
 		t.Fatalf("phrase 00 row 0 note %d", m8.Phrases[0][0].Note)
 	}
 
-	// quiet keeps the last answer only.
+	// quiet leaves out a write's receipts, and keeps reads and the last
+	// answer.
 	out = call(t, cs, "m8_batch", map[string]any{"quiet": true, "steps": []map[string]any{
-		{"tool": "m8_docs"}, {"tool": "m8_docs", "args": map[string]any{"topic": "nope"}},
+		{"tool": "m8_docs"},
+		{"tool": "m8_write_phrase", "args": map[string]any{"track": 1, "song_row": "00", "chain_row": "0",
+			"steps": []map[string]any{{"row": "1", "note": "D-4"}}}},
+		{"tool": "m8_docs", "args": map[string]any{"topic": "nope"}},
 	}})
-	if strings.Contains(out, "step 1") || !strings.Contains(out, "-- step 2: m8_docs") {
+	if !strings.Contains(out, "-- step 1: m8_docs") || strings.Contains(out, "step 2") || !strings.Contains(out, "-- step 3: m8_docs") {
 		t.Fatalf("quiet:\n%s", out)
 	}
 

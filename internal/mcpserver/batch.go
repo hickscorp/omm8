@@ -48,7 +48,7 @@ type batchIn struct {
 	Steps      []BatchStep `json:"steps,omitempty"`
 	Background bool        `json:"background,omitempty" jsonschema:"Answer at once and run the steps in the background (m8_state shows them)"`
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
-	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, m8_state's and the last one"`
+	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
 	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
 }
@@ -391,6 +391,11 @@ func checkBatch(handlers map[string]stepHandler, in batchIn) ([]batchStep, error
 	return out, nil
 }
 
+// readTools only read: their answer is the point of the call, so a quiet
+// batch keeps it. A model that read five chains in a quiet batch got the
+// last one only, and read them all again.
+var readTools = []string{"m8_docs", "m8_instrument_pool", "m8_manual", "m8_midi_mappings", "m8_read", "m8_screen", "m8_state"}
+
 // runBatch runs the steps in order, each when it is due, and answers with a
 // status line and the steps' answers. The steps run in stepCtx; the batch
 // waits for them, and goes on to the next, while waitCtx lasts. progress is
@@ -428,8 +433,9 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 			status = "FAILED"
 			answer = fmt.Sprintf("FAILED: the answer doesn't contain %s\n%s", quote(st.Expect), answer)
 		}
-		// m8_state took the user's changes for its answer: quiet keeps it.
-		if status != "" || !quiet || i == len(steps)-1 || st.Tool == "m8_state" {
+		// A read's answer is what it was run for, and m8_state took the
+		// user's changes for its own: quiet keeps them.
+		if status != "" || !quiet || i == len(steps)-1 || slices.Contains(readTools, st.Tool) {
 			blocks = append(blocks, fmt.Sprintf("-- step %d: %s at %d ms\n%s", i+1, st.Tool, ms(at), answer))
 		}
 		if status == "" {
