@@ -269,8 +269,13 @@ func TestBatchWait(t *testing.T) {
 	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok: no batch was running" {
 		t.Fatalf("nothing running: %s", out)
 	}
-	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1, "stop": true}); !strings.HasPrefix(out, "FAILED: wait_s goes alone") {
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1, "stop": true}); !strings.HasPrefix(out, "FAILED: wait_s goes alone or with steps") {
 		t.Fatalf("with stop: %s", out)
+	}
+	// With steps, wait_s runs them in the background and waits for them.
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 10, "steps": []map[string]any{{"tool": "m8_docs"}}}); !strings.HasPrefix(out, "ok") ||
+		!strings.Contains(out, "batch 1 ended: ok") {
+		t.Fatalf("steps and wait_s: %s", out)
 	}
 	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
 		{"tool": "m8_docs"},
@@ -282,14 +287,14 @@ func TestBatchWait(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatalf("waited %v", time.Since(start))
 	}
-	if !strings.HasPrefix(out, "FAILED: batch 1 did not succeed\nbatch 1 ended: FAILED: step 2 of 3 (m8_docs)") ||
+	if !strings.HasPrefix(out, "FAILED: batch 2 did not succeed\nbatch 2 ended: FAILED: step 2 of 3 (m8_docs)") ||
 		!strings.Contains(out, "-- step 2: m8_docs at ") {
 		t.Fatalf("wait: %s", out)
 	}
 	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
 		{"tool": "m8_docs", "wait_ms": 3000},
 	}})
-	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok\nbatch 2 still runs after 1s: 0 of 1 steps done" {
+	if out := call(t, cs, "m8_batch", map[string]any{"wait_s": 1}); out != "ok\nbatch 3 still runs after 1s: 0 of 1 steps done" {
 		t.Fatalf("still running: %s", out)
 	}
 }
