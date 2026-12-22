@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -52,6 +53,43 @@ func (s *Server) addTools(srv *mcp.Server, only []string) {
 	}
 }
 
+// notInSession says that tools exist but this server doesn't offer them.
+const notInSession = "not in this session: omm8 runs with only some of its tools (serve --tools, or OMM8_TOOLS). Tell the user what needs it: it takes omm8 with every tool"
+
+// absent are the tools a text names that exist but that this server lacks
+// (serve --tools).
+func (ts toolset) absent(text string) []string {
+	var out []string
+	for _, n := range toolName.FindAllString(text, -1) {
+		if _, ok := ts.handlers[n]; !ok && slices.Contains(allTools(), n) && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// noteAbsent adds to an answer that names tools this server lacks that
+// they aren't in this session, so that an agent sent to one (write a
+// phrase first with m8_write_phrase) doesn't look for it.
+func (ts toolset) noteAbsent(res *mcp.CallToolResult) *mcp.CallToolResult {
+	if res == nil {
+		return res
+	}
+	for i, c := range res.Content {
+		t, ok := c.(*mcp.TextContent)
+		if !ok || strings.Contains(t.Text, notInSession) {
+			continue
+		}
+		if names := ts.absent(t.Text); len(names) > 0 {
+			// A copy: an answer's content may be shared.
+			note := *t
+			note.Text += fmt.Sprintf("\n(%s: %s.)", strings.Join(names, ", "), notInSession)
+			res.Content[i] = &note
+		}
+	}
+	return res
+}
+
 // addAll adds every tool. m8_batch comes last: it calls the others by name.
 func (s *Server) addAll(ts toolset) {
 	s.addScreenTools(ts)
@@ -73,7 +111,7 @@ func tool[In any](ts toolset, name, description string, h func(context.Context, 
 			// Handlers can tell who called (Server.reader).
 			ctx = context.WithValue(ctx, sessionKey{}, req.Session)
 			res, err := h(ctx, in)
-			return res, nil, err
+			return ts.noteAbsent(res), nil, err
 		})
 	// mcp.AddTool has inferred the same schema, and panicked if it can't:
 	// m8_batch checks its steps against it before running the first.

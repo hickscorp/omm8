@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 
@@ -113,8 +114,39 @@ func TestLeanTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "m8_press") || strings.HasPrefix(text, "ok") {
+	text := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(text, "m8_press") || strings.HasPrefix(text, "ok") {
 		t.Fatalf("m8_batch ran a tool the agent doesn't have: %s", text)
+	}
+	// A lean session's agent, sent to a tool it lacks, hears that the
+	// tool exists elsewhere, once, and not that there is no such tool.
+	if !strings.Contains(text, notInSession) || strings.Count(text, notInSession) != 1 || strings.Contains(text, "no tool") {
+		t.Errorf("m8_batch on a tool the session lacks: %s", text)
+	}
+}
+
+// An answer that names a tool this server lacks says it isn't in this
+// session: the editor's "write a phrase first (m8_write_phrase ...)" sent
+// lean agents looking for it.
+func TestAnswersNameAbsentTools(t *testing.T) {
+	t.Parallel()
+	ts := toolset{handlers: map[string]stepHandler{"m8_read": {}, "m8_state": {}}}
+	res := ts.noteAbsent(text("FAILED: write a phrase first (m8_write_phrase at that song cell); m8_read, m8_set_* and m8_nothing"))
+	got := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(got, "(m8_write_phrase: "+notInSession+".)") {
+		t.Errorf("no note on the absent tool: %s", got)
+	}
+	for _, name := range []string{"m8_read,", "m8_set,", "m8_nothing,", "m8_read:", "m8_set:", "m8_nothing:"} {
+		if strings.Contains(got[strings.Index(got, "\n("):], name) {
+			t.Errorf("the note names %s, which isn't an absent tool: %s", strings.TrimRight(name, ",:"), got)
+		}
+	}
+	full := toolset{handlers: map[string]stepHandler{}}
+	for _, n := range allTools() {
+		full.handlers[n] = stepHandler{}
+	}
+	if got := full.noteAbsent(text("write a phrase first (m8_write_phrase)")).Content[0].(*mcp.TextContent).Text; strings.Contains(got, notInSession) {
+		t.Errorf("a server with every tool notes one absent: %s", got)
 	}
 }
 
@@ -141,12 +173,20 @@ func TestLeanInstructions(t *testing.T) {
 	if got := sent(nil); got != Instructions {
 		t.Errorf("every tool: the instructions differ from Instructions")
 	}
+	checkCap(t, "every tool", Instructions)
+	if strings.Contains(Instructions, leanNote) {
+		t.Errorf("every tool: the instructions say only some tools are offered")
+	}
 	for _, roles := range [][]string{{"perform"}, {"conduct"}, {"perform", "conduct"}} {
 		tools, err := skills.Tools(roles)
 		if err != nil {
 			t.Fatal(err)
 		}
 		text := sent(tools)
+		checkCap(t, fmt.Sprint(roles), text)
+		if sections := strings.Split(text, "\n\n"); len(sections) < 2 || sections[1] != leanNote {
+			t.Errorf("%v: the note that only some tools are offered doesn't follow the first paragraph", roles)
+		}
 		for _, name := range toolName.FindAllString(text, -1) {
 			if !slices.Contains(tools, name) {
 				t.Errorf("%v: the instructions name %s, which the server lacks", roles, name)
@@ -162,6 +202,22 @@ func TestLeanInstructions(t *testing.T) {
 				t.Errorf("%v: a heading without its bullets: %q", roles, section)
 			}
 		}
+	}
+}
+
+// checkCap checks that a client which cuts the instructions at
+// clientInstructionsCap (omp) keeps every section before "The M8": what
+// agents need to use the tools safely. The sections from "The M8" on are
+// repeated by the skills and m8_docs.
+func checkCap(t *testing.T, name, text string) {
+	t.Helper()
+	i := strings.Index(text, "\n\nThe M8\n")
+	if i < 0 {
+		t.Fatalf("%s: no section \"The M8\"", name)
+	}
+	t.Logf("%s: %d characters before \"The M8\", %d in all", name, i, len(text))
+	if i > clientInstructionsCap {
+		t.Errorf("%s: %d characters before \"The M8\", over the %d that omp keeps", name, i, clientInstructionsCap)
 	}
 }
 

@@ -70,6 +70,10 @@ func TestToolsFromTheEnvironmentBeatTheFiles(t *testing.T) {
 		{"", nil, "perform"},
 		{"conduct", nil, "conduct"},
 		{"conduct", []string{"--tools", "m8_state"}, "m8_state"},
+		// An empty --tools= is every tool, whatever the environment: omp's
+		// daemon starts servers with the environment of the session that
+		// started it.
+		{"conduct", []string{"--tools="}, ""},
 	} {
 		t.Setenv("OMM8_TOOLS", c.env)
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)

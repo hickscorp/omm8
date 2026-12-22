@@ -6,6 +6,9 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- A lean session (`serve --tools`, `OMM8_TOOLS`) says what it lacks: its instructions open with a note that only some tools are offered, an answer naming a tool the session lacks ("write a phrase first (m8_write_phrase ...)") says that tool isn't in this session, and `m8_batch` answers that a step's tool isn't in this session rather than that there is no such tool. Local models asked to compose in a performing session searched for the write tools for many turns.
+- The server's instructions put what agents need to use the tools safely (reading, writing, statuses, sharing the M8, batches, presses) first, within the 4000 characters omp keeps, and the M8's data model, making music and how the song plays after: the skills and `m8_docs` repeat those. omp cut the sharing, batch and press rules.
+
 ## 0.4.1 - 2026-12-21
 
 - In live mode, a cue waiting for its quantize point no longer reads as playback: its row's marker blinks beside the playing one, and `song_play_rows` (and `m8_listen`'s timeline) flipped between the two, while `unplayed` counted every blink as a loop ("played 00-01 x45"), which made a song restarted with `m8_midi_cue` look stuck on its intro. `m8_state` gives the playing rows, and the pending cue as `song_cued_rows`; `m8_midi_cue`'s description and the skills say the tracks then go down from the cued row.

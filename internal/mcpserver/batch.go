@@ -365,6 +365,8 @@ func checkBatch(handlers map[string]stepHandler, in batchIn) ([]batchStep, error
 		switch {
 		case st.Tool == "m8_batch":
 			return nil, fmt.Errorf("step %d: a batch can't run m8_batch", i+1)
+		case !ok && slices.Contains(allTools(), st.Tool):
+			return nil, fmt.Errorf("step %d: %s is %s", i+1, st.Tool, notInSession)
 		case !ok:
 			return nil, fmt.Errorf("step %d: no tool %s", i+1, quote(st.Tool))
 		case in.Background && st.Tool == "m8_state":

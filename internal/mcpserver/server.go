@@ -42,49 +42,12 @@ as a musician with expertise in music theory, songwriting and live
 performance. A person may be playing the same M8 by hand at the same time:
 treat it as a jam with them.
 
-Making music
-- Stay in the song's key and scale (m8_project shows SCALE), and write
-  sections in phrase lengths that fit what is playing.
-- One idea at a time, audible on its own; while the song plays, make
-  changes land in time (m8_midi_cue in live mode starts a row on the beat).
-- After each change, say in a sentence what you changed and where to hear
-  it. Keep the receipts, so you can put it back.
-
-The M8
-- Song: rows 00-FF x tracks 1-8; each cell holds a chain number or is
-  empty (--).
-- Chain: rows 0-F, each a phrase number and a transpose.
-- Phrase: steps 0-F, each a note, volume, instrument and 3 effects.
-- Instruments 00-7F; each has its table (rows 0-F run alongside its notes).
-  Tables 80-FF belong to no instrument: TBX runs one beside a track.
-- Numbers are hex everywhere. m8_docs(topic) is the M8 reference: read it
-  before using an effect command or feature you are unsure of.
-- m8_manual looks up what m8_docs doesn't cover in Dirtywave's manual.
-
-How the song plays
-- m8_play starts every track on one song row; each track then goes down
-  its own column.
-- An empty song cell is that track's loop point: it jumps back to the row
-  after the empty cell above. From the song rows alone, a chain below a
-  gap isn't reached from above it, and a track empty on the start row
-  plays the chains above it.
-- What changes that: SNG (song hop) or HOPFF (stop the track) in a
-  phrase (not in tables), a cue (m8_midi_cue, live mode), the player.
-- So fill every playing track across a section (rest a track with a chain
-  of empty phrases, not an empty cell), and keep the chains of a song row
-  the same length (m8_read song with lengths=true finds uneven rows).
-- m8_play warnings and song write receipts: "track N: <fact> (song rows);
-  flow FX: <SNG/HOPFF found | none>"; "flow FX not checked: ... unseen"
-  means those phrases may change it (m8_read them); "unless cued" in live
-  mode. m8_state unplayed: chains you put in the song not played yet.
-
 Reading (no presses)
 - m8_state: view, cursor, playback, and the cells the user changed since
   your last call. Call it before acting, and often while the user plays.
 - m8_read: song, chain, phrase, table, groove or instrument, as JSON.
-- m8_listen: hear what plays: levels, clipping, silences and the
-  spectrum over a few seconds, at the song positions shown. After a
-  change, listen to check it (start_playback=true if the song is stopped).
+- m8_listen: hear what plays (levels, clipping, silences, spectrum).
+  Listen after each change (start_playback=true if stopped).
 
 Writing
 - State the result: give the values you want; only cells that differ are
@@ -95,10 +58,7 @@ Writing
   m8_project and m8_groove set existing ones.
 - m8_effects sets chorus, delay and reverb; m8_eq the EQs; m8_scale the
   project's scales.
-- m8_table_recipe writes a table that varies as it plays; m8_conductor a
-  track that directs the song on a timeline (fades, transposes).
-- m8_save and m8_load: only when the user asks to save, or to load that
-  song.
+- m8_save and m8_load: only the save, or the song, the user asks for.
 - Not idempotent: m8_song_rows (inserts song rows), m8_clone (a new number
   each call).
 - Every write answers with receipts: each cell's value before and after.
@@ -124,12 +84,9 @@ Sharing the M8 (one cursor)
   while the user edits: m8_midi_map once (a write: it takes a turn), then
   m8_midi_cc to set or sweep the parameter; m8_midi_note plays a track's
   instrument.
-- m8_midi_cue starts a song row in live mode. Outside live mode it first
-  enters it: a turn, which leaves the cursor in the song view. The cue
-  waits for the quantize point (LIVE QUANTIZE, by default the end of the
-  playing chain), and m8_state song_cued_rows shows it until then; the
-  tracks then go down from the cued row, so a cue to the top replays the
-  rows above the new ones first.
+- m8_midi_cue starts a song row in live mode, at the quantize point.
+  Outside live mode it first enters it: a turn, which leaves the cursor
+  in the song view.
 
 Several calls at once
 - m8_batch runs a list of tool calls in one call, with no wait between
@@ -152,7 +109,62 @@ Low level, when no tool above does it
   file browsers) is refused unless the user asked for that action
   (allow_dangerous). A prompt open since before omm8 connected ignores
   remote buttons: ask the user to answer it.
+
+The M8
+- Song: rows 00-FF x tracks 1-8; each cell holds a chain number or is
+  empty (--).
+- Chain: rows 0-F, each a phrase number and a transpose.
+- Phrase: steps 0-F, each a note, volume, instrument and 3 effects.
+- Instruments 00-7F; each has its table (rows 0-F run alongside its notes).
+  Tables 80-FF belong to no instrument: TBX runs one beside a track.
+- Numbers are hex everywhere. m8_docs(topic) is the M8 reference: read it
+  before using an effect command or feature you are unsure of.
+- m8_manual looks up what m8_docs doesn't cover in Dirtywave's manual.
+
+Making music
+- Stay in the song's key and scale (m8_project shows SCALE), and write
+  sections in phrase lengths that fit what is playing.
+- One idea at a time, audible on its own; while the song plays, make
+  changes land in time (m8_midi_cue in live mode starts a row on the beat).
+- After each change, say in a sentence what you changed and where to hear
+  it. Keep the receipts, so you can put it back.
+- m8_table_recipe writes a table that varies as it plays; m8_conductor a
+  track that directs the song on a timeline (fades, transposes).
+
+How the song plays
+- m8_play starts every track on one song row; each track then goes down
+  its own column.
+- An empty song cell is that track's loop point: it jumps back to the row
+  after the empty cell above. From the song rows alone, a chain below a
+  gap isn't reached from above it, and a track empty on the start row
+  plays the chains above it.
+- What changes that: SNG (song hop) or HOPFF (stop the track) in a
+  phrase (not in tables), a cue (m8_midi_cue, live mode), the player.
+- So fill every playing track across a section (rest a track with a chain
+  of empty phrases, not an empty cell), and keep the chains of a song row
+  the same length (m8_read song with lengths=true finds uneven rows).
+- m8_play warnings and song write receipts: "track N: <fact> (song rows);
+  flow FX: <SNG/HOPFF found | none>"; "flow FX not checked: ... unseen"
+  means those phrases may change it (m8_read them); "unless cued" in live
+  mode. m8_state unplayed: chains you put in the song not played yet.
 `
+
+// clientInstructionsCap is where some clients cut a server's instructions
+// (omp keeps the first 4000 characters): what agents need to use the tools
+// safely comes before it, and what the skills and m8_docs repeat (the M8,
+// making music, how the song plays) after.
+const clientInstructionsCap = 4000
+
+// leanNote opens a lean server's instructions, after their first
+// paragraph: an agent told elsewhere (a skill, a file, an answer) of a tool
+// this server lacks should say so, not look for it.
+const leanNote = `Only some tools
+- This server offers only some of omm8's tools (serve --tools, or
+  OMM8_TOOLS): composing, which needs phrase, instrument and mixer writes,
+  may be out of reach. A tool that a description, a file, a skill or an
+  answer names but you don't have is one of those: don't look for it.
+  When the user asks for what your tools can't do, say so: it takes omm8
+  with every tool.`
 
 // toolName finds the tools a text names.
 var toolName = regexp.MustCompile(`\bm8_[a-z_]+[a-z]`)
@@ -161,7 +173,7 @@ var toolName = regexp.MustCompile(`\bm8_[a-z_]+[a-z]`)
 // named, or every tool when none is: each bullet is tagged by the tools it
 // names, and goes when the server lacks one of them, and its heading with
 // the last of its bullets. A lean server (serve --tools) shouldn't send its
-// agent to tools it doesn't have.
+// agent to tools it doesn't have, and says it has only some (leanNote).
 func instructions(only []string) string {
 	if len(only) == 0 {
 		return Instructions
@@ -186,6 +198,7 @@ func instructions(only []string) string {
 			out = append(out, strings.Join(kept, "\n"))
 		}
 	}
+	out = slices.Insert(out, 1, leanNote)
 	return strings.Join(out, "\n\n") + "\n"
 }
 
@@ -585,13 +598,27 @@ func (s *Server) mcpServer(only []string) *mcp.Server {
 	return srv
 }
 
+var (
+	allToolsOnce  sync.Once
+	allToolsNames []string
+)
+
+// allTools are the names of every tool, lean server or not. A function
+// and not a sync.OnceValue: m8_batch, which the tools include, calls it.
+func allTools() []string {
+	allToolsOnce.Do(func() {
+		ts := toolset{srv: mcp.NewServer(&mcp.Implementation{Name: "m8"}, nil), handlers: map[string]stepHandler{}}
+		New(context.Background(), Options{}).addAll(ts)
+		allToolsNames = slices.Sorted(maps.Keys(ts.handlers))
+	})
+	return allToolsNames
+}
+
 // CheckTools says which of the tools named don't exist.
 func CheckTools(names []string) error {
-	ts := toolset{srv: mcp.NewServer(&mcp.Implementation{Name: "m8"}, nil), handlers: map[string]stepHandler{}}
-	New(context.Background(), Options{}).addAll(ts)
 	var unknown []string
 	for _, n := range names {
-		if _, ok := ts.handlers[n]; !ok {
+		if !slices.Contains(allTools(), n) {
 			unknown = append(unknown, n)
 		}
 	}
