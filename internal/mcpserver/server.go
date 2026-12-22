@@ -632,8 +632,11 @@ func CheckTools(names []string) error {
 	return nil
 }
 
-// Run serves MCP on stdin and stdout until the client leaves, the web UI
-// on uiListen and m8c's pty at ptyLink unless they are empty.
+// Run serves MCP on stdin and stdout until the client leaves (stdin
+// ends, or the program that started omm8 ends) or ctx ends, the web UI
+// on uiListen and m8c's pty at ptyLink unless they are empty. Then it lets
+// go of the M8 and returns within twice shutdownGrace, even when a tool
+// call or the M8 doesn't answer: a server left running holds the M8.
 func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(string, ...any)) error {
 	if err := CheckTools(opts.Tools); err != nil {
 		return err
@@ -647,7 +650,9 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 	// closes.
 	defer func() {
 		cancel()
-		s.Close()
+		if within(shutdownGrace, s.Close) {
+			logf("omm8: letting go of the M8 took over %v: exiting anyway", shutdownGrace)
+		}
 	}()
 	s.StartBackground(ctx)
 	if uiListen != "" {
@@ -660,7 +665,12 @@ func Run(ctx context.Context, opts Options, uiListen, ptyLink string, logf func(
 			}
 		}()
 	}
-	return s.MCP().Run(ctx, &mcp.StdioTransport{})
+	gone := make(chan string, 2)
+	go watchParent(ctx, os.Getppid, parentPoll, gone)
+	in := &watchedStdin{ReadCloser: os.Stdin, gone: gone}
+	return untilGone(ctx, func(ctx context.Context) error {
+		return s.MCP().Run(ctx, &mcp.IOTransport{Reader: in, Writer: nopWriteCloser{os.Stdout}})
+	}, gone, shutdownGrace, logf)
 }
 
 // screen is the screen for agents: the M8 and its profile, an open
