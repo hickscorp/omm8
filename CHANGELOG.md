@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_write_chain` writes a whole chain in one call: the steps of several phrases, one per chain row. While the song plays, the chain is built out of the way with all its phrases and put in its song cell only then, so its track never plays it short, as it did between `m8_write_phrase` calls for each row.
 - `omm8 serve` ends with its client, and no longer stays behind holding the M8, which kept the next session from opening it. It ends when the program that started it ends, even when another process keeps its stdin open: a server whose client had died kept running. Once its client is gone, it waits at most 5 s for a tool call still running, and 5 s more to let go of the M8.
 - `m8_write_phrase` warns when the chain's rows above `chain_row` are empty: the M8 ends a chain at its first empty row, so the phrase written never plays. A model that wanted drums only from the second bar left row 0 empty, and its drum chains played nothing.
 - `m8_play` answers the row it started from (`from_row`): a model that meant row 02 but left out `song_row` played row 00, and took it for a restart in place.

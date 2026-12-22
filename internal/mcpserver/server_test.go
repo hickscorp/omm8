@@ -78,7 +78,7 @@ func TestTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := "m8_batch m8_claim m8_clone m8_conductor m8_docs m8_effects m8_eq m8_goto m8_groove m8_instrument m8_instrument_pool m8_keyjazz m8_listen m8_load m8_manual m8_midi_cc m8_midi_cue m8_midi_map m8_midi_mappings m8_midi_note m8_mixer m8_play m8_press m8_project " +
-		"m8_read m8_redraw m8_save m8_scale m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_table_recipe m8_write_phrase"
+		"m8_read m8_redraw m8_save m8_scale m8_screen m8_set_chain m8_set_phrase m8_set_song m8_set_table m8_song_rows m8_state m8_stop m8_table_recipe m8_write_chain m8_write_phrase"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n%s\nwant\n%s", got, want)
 	}
@@ -718,5 +718,31 @@ func TestStoppedDuringWrite(t *testing.T) {
 	call(t, cs, "m8_play", map[string]any{"song_row": "00"})
 	if out := call(t, cs, "m8_stop", nil); strings.Contains(out, "note:") {
 		t.Fatalf("m8_stop: %s", out)
+	}
+}
+
+// m8_write_chain writes a chain's phrases in one call, and warns as
+// m8_write_phrase of an empty row above them.
+func TestWriteChain(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	out := call(t, cs, "m8_write_chain", map[string]any{"track": 1, "song_row": "00", "phrases": []map[string]any{
+		{"chain_row": "0", "steps": []map[string]any{{"row": "0", "note": "C-4"}}},
+		{"chain_row": "1", "steps": []map[string]any{{"row": "0", "note": "E-4"}}},
+	}})
+	if !strings.HasPrefix(out, "ok\nwritten: ") || m8.Chains[0][1].Phrase < 0 || m8.Phrases[m8.Chains[0][1].Phrase][0].Note != 52 {
+		t.Fatalf("write: %s\n%s", out, m8.Text())
+	}
+	out = call(t, cs, "m8_write_chain", map[string]any{"track": 2, "song_row": "00", "phrases": []map[string]any{
+		{"chain_row": "1", "steps": []map[string]any{{"row": "0", "note": "C-4"}}},
+		{"chain_row": "2", "steps": []map[string]any{{"row": "0", "note": "C-4"}}},
+	}})
+	if !strings.HasPrefix(out, "ok\nwarning: chain 01 has nothing at row 00: ") || !strings.Contains(out, "phrase at row 02 never plays") {
+		t.Fatalf("gap: %s", out)
+	}
+	if out := call(t, cs, "m8_write_chain", map[string]any{"track": 3, "song_row": "00", "phrases": []map[string]any{
+		{"chain_row": "0", "steps": []map[string]any{}}, {"chain_row": "0", "steps": []map[string]any{}},
+	}}); !strings.HasPrefix(out, "FAILED: chain row 0 given twice") {
+		t.Fatalf("twice: %s", out)
 	}
 }

@@ -95,7 +95,7 @@ func steps(in []PhraseStep) map[int]editor.Step {
 	return out
 }
 
-// addWriteTools adds m8_write_phrase, m8_goto, m8_instrument, m8_mixer,
+// addWriteTools adds m8_write_phrase, m8_write_chain, m8_goto, m8_instrument, m8_mixer,
 // m8_project, m8_save, m8_load, m8_set_song, m8_song_rows, m8_set_chain,
 // m8_set_phrase and m8_set_table.
 func (s *Server) addWriteTools(ts toolset) {
@@ -132,6 +132,46 @@ phrase (unused numbers).
 					return nil, err
 				}
 				return s.chainGap(songRow, track, chainRow), nil
+			}))
+		})
+
+	type chainPhrase struct {
+		ChainRow string       `json:"chain_row" jsonschema:"Chain row 0-F (hex)"`
+		Steps    []PhraseStep `json:"steps"`
+	}
+	type writeChainIn struct {
+		Track       int           `json:"track" jsonschema:"Track 1-8"`
+		SongRow     string        `json:"song_row" jsonschema:"Song row 00-FF (hex)"`
+		Phrases     []chainPhrase `json:"phrases" jsonschema:"The phrases, one per chain row: rows 0, 1, 2... for a chain that plays them in turn"`
+		AllowShared bool          `json:"allow_shared,omitempty" jsonschema:"Edit it although it is used in several places: the change applies to every use"`
+		Force       bool          `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
+	}
+	tool(ts, "m8_write_chain", `Write a whole chain in one call: the steps of several phrases, one per
+chain row, in the chain on track (1-8) at song_row (00-FF). As
+m8_write_phrase for each, in one turn: an empty song cell or chain row
+gets a new chain or phrase, and only the given fields change.
+- The chain plays its rows in turn and ends at its first empty row: give
+  rows 0, 1, 2... (a phrase of rests for a silent bar).
+- While the song plays, a new chain is built out of the way with all its
+  phrases, then put in its song cell: its track never plays it short.
+- A phrase used in several places is refused unless allow_shared=true.
+- Answers as m8_write_phrase.`,
+		func(ctx context.Context, in writeChainIn) (*mcp.CallToolResult, error) {
+			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
+				songRow, track := must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track))
+				phrases := map[int]map[int]editor.Step{}
+				last := 0
+				for _, p := range in.Phrases {
+					r := must(rowArg(p.ChainRow, "chain_row"))
+					if _, twice := phrases[r]; twice {
+						return nil, fmt.Errorf("chain row %X given twice", r)
+					}
+					phrases[r], last = steps(p.Steps), max(last, r)
+				}
+				if _, err := ed.WriteChainAt(songRow, track, phrases, in.AllowShared); err != nil {
+					return nil, err
+				}
+				return s.chainGap(songRow, track, last), nil
 			}))
 		})
 

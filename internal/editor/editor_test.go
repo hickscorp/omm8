@@ -1196,3 +1196,50 @@ func TestCommandNotOfferedLeavesTheSlotEmpty(t *testing.T) {
 		}
 	}
 }
+
+// While the song plays, a new chain is built out of the way with all its
+// phrases, and put in its song cell only then: its track never plays it
+// short.
+func TestWriteChainWhilePlaying(t *testing.T) {
+	r := newRig(t)
+	var early []string
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+		m.AfterPress = func(m *vm8.M8) {
+			c := m.Song[1][1]
+			if c < 0 {
+				return
+			}
+			for row := range 3 {
+				if p := m.Chains[c][row].Phrase; p < 0 || m.Phrases[p][0].Note < 0 {
+					early = append(early, fmt.Sprintf("song row 01 track 2 holds chain %02X before its row %d is written", c, row))
+					return
+				}
+			}
+		}
+	})
+	ed := r.editor()
+	phrases := map[int]map[int]Step{0: {0: {Note: ptr("E-4")}}, 1: {0: {Note: ptr("G-4")}}, 2: {0: {Note: ptr("OFF")}}}
+	if _, err := ed.WriteChainAt(1, 2, phrases, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	if early != nil {
+		t.Fatal(early[0])
+	}
+	c := r.m8.Song[1][1]
+	if c < 0 {
+		t.Fatalf("song row 01 track 2 empty\n%s", r.m8.Text())
+	}
+	for row, want := range []int{52, 55, vm8.Off} {
+		p := r.m8.Chains[c][row].Phrase
+		if p < 0 || r.m8.Phrases[p][0].Note != want {
+			t.Fatalf("chain %02X row %d: phrase %d\n%s", c, row, p, r.m8.Text())
+		}
+	}
+	for row := range 256 {
+		if row != 0 && row != 1 && r.m8.Song[row][1] >= 0 {
+			t.Errorf("song row %02X track 2 still holds chain %02X", row, r.m8.Song[row][1])
+		}
+	}
+}

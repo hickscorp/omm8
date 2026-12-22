@@ -53,7 +53,8 @@ Writing
 - State the result: give the values you want; only cells that differ are
   pressed, so repeating a call changes nothing. exact=true also empties
   what you didn't give.
-- m8_write_phrase creates the chain and phrase it needs; m8_set_song,
+- m8_write_phrase (or m8_write_chain, a chain's phrases in one call)
+  creates the chain and phrase it needs; m8_set_song,
   m8_set_chain, m8_set_phrase, m8_set_table, m8_instrument, m8_mixer,
   m8_project and m8_groove set existing ones.
 - m8_effects sets chorus, delay and reverb; m8_eq the EQs; m8_scale the

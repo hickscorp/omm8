@@ -182,22 +182,34 @@ func (e *Editor) OpenPhrase(songRow, track, chainRow int) (view.View, error) {
 }
 
 // WritePhraseAt writes steps into the phrase at (song row, track, chain
-// row), creating what is missing. While the song plays, a new chain is
-// not built in its song cell: there it would be empty for a while, and an
-// empty or short chain makes its track run ahead of the others. It is
-// built in a song cell no track reaches, then put in its song cell once
-// its phrase is written.
+// row), creating what is missing (WriteChainAt).
 func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step, allowShared bool) (view.View, error) {
-	if err := CheckSteps(steps); err != nil {
-		return e.View(), err
-	}
-	if err := e.checkVolumes(stepVolumes(steps)); err != nil {
-		return e.View(), err
-	}
+	return e.WriteChainAt(songRow, track, map[int]map[int]Step{chainRow: steps}, allowShared)
+}
+
+// WriteChainAt writes the phrases of the chain at (song row, track), by
+// chain row, creating what is missing. While the song plays, a new chain
+// is not built in its song cell: there it would be empty for a while, and
+// an empty or short chain makes its track run ahead of the others. It is
+// built in a song cell no track reaches, then put in its song cell once
+// its phrases are written.
+func (e *Editor) WriteChainAt(songRow, track int, phrases map[int]map[int]Step, allowShared bool) (view.View, error) {
 	tracks := e.layout().Song.Tracks
-	if songRow < 0 || songRow >= songRows || track < 1 || track > tracks || chainRow < 0 || chainRow >= gridLen {
-		return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-%d, chain rows 0-F)",
-			songRow, track, chainRow, tracks)
+	if len(phrases) == 0 {
+		return e.View(), errorf("no phrase to write")
+	}
+	rows := slices.Sorted(maps.Keys(phrases))
+	for _, r := range rows {
+		if songRow < 0 || songRow >= songRows || track < 1 || track > tracks || r < 0 || r >= gridLen {
+			return e.View(), errorf("no song row %02X, track %d, chain row %X (rows 00-FF, tracks 1-%d, chain rows 0-F)",
+				songRow, track, r, tracks)
+		}
+		if err := CheckSteps(phrases[r]); err != nil {
+			return e.View(), err
+		}
+		if err := e.checkVolumes(stepVolumes(phrases[r])); err != nil {
+			return e.View(), err
+		}
 	}
 	v, err := e.OpenSongCell(songRow, track, false)
 	if err != nil {
@@ -212,6 +224,19 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 				"(m8_clone with deep)", songRow, track, chain, len(cells), chain, strings.Join(cells, ", "))
 		}
 	}
+	// write writes the phrases in the chain at song row at.
+	write := func(at int) (view.View, error) {
+		var v view.View
+		for _, r := range rows {
+			if v, err = e.OpenPhrase(at, track, r); err != nil {
+				return v, err
+			}
+			if v, err = e.WritePhrase(phrases[r], allowShared); err != nil {
+				return v, err
+			}
+		}
+		return v, nil
+	}
 	scratch := -1
 	if !isHexCell(v.CursorText) && e.songPlaying(v) {
 		if scratch, err = e.FreeSongRow(track, songRow); err != nil {
@@ -219,15 +244,9 @@ func (e *Editor) WritePhraseAt(songRow, track, chainRow int, steps map[int]Step,
 		}
 	}
 	if scratch < 0 { // the chain exists, nothing plays, or no free place: in place
-		if _, err := e.OpenPhrase(songRow, track, chainRow); err != nil {
-			return e.View(), err
-		}
-		return e.WritePhrase(steps, allowShared)
+		return write(songRow)
 	}
-	if _, err := e.OpenPhrase(scratch, track, chainRow); err != nil {
-		return e.View(), e.scratchErr(err, scratch, track, songRow)
-	}
-	if v, err = e.WritePhrase(steps, allowShared); err != nil {
+	if v, err = write(scratch); err != nil {
 		return v, e.scratchErr(err, scratch, track, songRow)
 	}
 	if v, err = e.OpenSongCell(scratch, track, false); err != nil {
