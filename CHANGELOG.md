@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_batch` with `quiet=true` still says which chains and phrases each write made, with their numbers ("made chain 10 at song row 23 track 1; in chain 10 phrases 2E (row 0), 2F (row 1)"): the M8 chooses them, and a model that wrote eight chains in a quiet batch read the song back row by row to find them.
 - A parameter name that is close to one name only is taken for it, in `m8_instrument`, `m8_effects`, `m8_mixer`, `m8_project`, `m8_scale` and `m8_eq`: `TRANSP` for `TRANSP.`, `MOD1 AMOUNT` for `MOD1 AMT`, `REVERB SIZE` for `REVERB ROOM SIZE`. The receipt names the cell written. A name that could be several (`MOD DEPTH`) is still refused. A modulator's setting given in `m8_instrument`'s `params` (`MOD1 DEST`) is set as if it were in `mods`, and `MOD1 TYPE` is the cell `MOD1`. A local model's five-instrument batch stopped at its third instrument for `TRANSP`.
 - `m8_listen` says when what plays is quiet: under a peak of -18 dBFS its `notes` give the peak, that a full mix peaks around -6 dBFS, and what to raise. A local model took a pad that peaked at -23 dBFS for healthy, and the user heard nothing.
 - `m8_write_chain` writes a whole chain in one call: the steps of several phrases, one per chain row. While the song plays, the chain is built out of the way with all its phrases and put in its song cell only then, so its track never plays it short, as it did between `m8_write_phrase` calls for each row.

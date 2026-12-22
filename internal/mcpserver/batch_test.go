@@ -41,6 +41,19 @@ func TestBatch(t *testing.T) {
 		t.Fatalf("quiet:\n%s", out)
 	}
 
+	// quiet still names the chains and phrases a write made: the M8 chose
+	// their numbers.
+	out = call(t, cs, "m8_batch", map[string]any{"quiet": true, "steps": []map[string]any{
+		{"tool": "m8_write_chain", "args": map[string]any{"track": 2, "song_row": "03", "phrases": []map[string]any{
+			{"chain_row": "0", "steps": []map[string]any{{"row": "0", "note": "C-4"}}},
+			{"chain_row": "1", "steps": []map[string]any{{"row": "0", "note": "E-4"}}}}}},
+		{"tool": "m8_docs"},
+	}})
+	if !regexp.MustCompile(`-- step 1: m8_write_chain made chain [0-9A-F]{2} at song row 03 track 2; in chain [0-9A-F]{2} phrases [0-9A-F]{2} \(row 0\), [0-9A-F]{2} \(row 1\)\n`).MatchString(out) ||
+		strings.Contains(out, "written: [") {
+		t.Fatalf("quiet, new chain:\n%s", out)
+	}
+
 	// A step that doesn't succeed stops the batch, with its status.
 	out = call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
 		{"tool": "m8_press", "args": map[string]any{"chords": "up"}, "expect": "cursor: row 2"},

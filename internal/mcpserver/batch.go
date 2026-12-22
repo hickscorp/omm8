@@ -48,7 +48,7 @@ type batchIn struct {
 	Steps      []BatchStep `json:"steps,omitempty"`
 	Background bool        `json:"background,omitempty" jsonschema:"Answer at once and run the steps in the background (m8_state shows them)"`
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
-	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out"`
+	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out, but for the numbers of the chains and phrases they made"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
 	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
 }
@@ -396,6 +396,49 @@ func checkBatch(handlers map[string]stepHandler, in batchIn) ([]batchStep, error
 // last one only, and read them all again.
 var readTools = []string{"m8_docs", "m8_instrument_pool", "m8_manual", "m8_midi_mappings", "m8_read", "m8_screen", "m8_state"}
 
+var (
+	songCell  = regexp.MustCompile(`^song row ([0-9A-F]{2}) track ([1-8])$`)
+	chainCell = regexp.MustCompile(`^chain ([0-9A-F]{2}) row ([0-9A-F]) phrase$`)
+)
+
+// newNumbers says which chains and phrases a write's answer shows it
+// made, from its receipts: the song cells and chain rows that were empty
+// ("chain 10 at song row 23 track 1, with phrases 2E 2F"). A quiet batch
+// keeps that of the receipts it leaves out: the M8 chooses these numbers,
+// and a model that wrote eight chains in a quiet batch then read the song
+// row by row to find them. "" when it made none.
+func newNumbers(answer string) string {
+	_, list, ok := strings.Cut("\n"+answer, "\nwritten: ")
+	if !ok {
+		return ""
+	}
+	list, _, _ = strings.Cut(list, "\n")
+	var receipts []struct{ Cell, Before, After string }
+	if json.Unmarshal([]byte(list), &receipts) != nil {
+		return ""
+	}
+	var out []string
+	phrases := map[string][]string{}
+	var chains []string
+	for _, r := range receipts {
+		if r.Before != "--" {
+			continue
+		}
+		if g := songCell.FindStringSubmatch(r.Cell); g != nil {
+			out = append(out, fmt.Sprintf("chain %s at song row %s track %s", r.After, g[1], g[2]))
+		} else if g := chainCell.FindStringSubmatch(r.Cell); g != nil {
+			if _, seen := phrases[g[1]]; !seen {
+				chains = append(chains, g[1])
+			}
+			phrases[g[1]] = append(phrases[g[1]], fmt.Sprintf("%s (row %s)", r.After, g[2]))
+		}
+	}
+	for _, c := range chains {
+		out = append(out, fmt.Sprintf("in chain %s phrases %s", c, strings.Join(phrases[c], ", ")))
+	}
+	return strings.Join(out, "; ")
+}
+
 // runBatch runs the steps in order, each when it is due, and answers with a
 // status line and the steps' answers. The steps run in stepCtx; the batch
 // waits for them, and goes on to the next, while waitCtx lasts. progress is
@@ -437,6 +480,8 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 		// user's changes for its own: quiet keeps them.
 		if status != "" || !quiet || i == len(steps)-1 || slices.Contains(readTools, st.Tool) {
 			blocks = append(blocks, fmt.Sprintf("-- step %d: %s at %d ms\n%s", i+1, st.Tool, ms(at), answer))
+		} else if made := newNumbers(answer); made != "" {
+			blocks = append(blocks, fmt.Sprintf("-- step %d: %s made %s", i+1, st.Tool, made))
 		}
 		if status == "" {
 			continue
