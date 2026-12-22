@@ -9,6 +9,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"omm8/internal/editor"
+	"omm8/internal/model"
+	"omm8/internal/songflow"
 	"omm8/internal/turns"
 )
 
@@ -114,6 +116,8 @@ phrase (unused numbers).
 - An empty song cell above song_row on this track is its loop point:
   playback started above it doesn't reach this chain unless SNG, HOPFF
   or a cue changes that.
+- A chain ends at its first empty row: a phrase at chain_row 2 of a new
+  chain doesn't play until rows 0 and 1 hold phrases (the answer says so).
 - A chain shorter than the others of its song row makes its track drift:
   write its other rows before the song reaches them.
 - A phrase used in several places is refused unless allow_shared=true.
@@ -123,9 +127,11 @@ phrase (unused numbers).
   where it was left); one created in its song cell stays there.`,
 		func(ctx context.Context, in writePhraseIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
-				_, err := ed.WritePhraseAt(must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track)), must(rowArg(in.ChainRow, "chain_row")),
-					steps(in.Steps), in.AllowShared)
-				return nil, err
+				songRow, track, chainRow := must(hexArg(in.SongRow, "song_row")), must(trackArg(in.Track)), must(rowArg(in.ChainRow, "chain_row"))
+				if _, err := ed.WritePhraseAt(songRow, track, chainRow, steps(in.Steps), in.AllowShared); err != nil {
+					return nil, err
+				}
+				return s.chainGap(songRow, track, chainRow), nil
 			}))
 		})
 
@@ -885,4 +891,35 @@ func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]a
 		}
 		return out, nil
 	}))
+}
+
+// chainGap warns, after a phrase was written at chainRow of the chain in
+// (songRow, track), that rows above it are empty: the M8 ends a chain at
+// its first empty row, so the phrase doesn't play. Nil when they all hold
+// phrases, or omm8 hasn't seen the chain.
+func (s *Server) chainGap(songRow, track, chainRow int) any {
+	c, ok := songflow.Chain(s.model, songRow, track)
+	if !ok || chainRow == 0 {
+		return nil
+	}
+	n, err := hexArg(c, "chain")
+	if err != nil {
+		return nil
+	}
+	g, ok := s.seenGrid("chain", n)
+	if !ok {
+		return nil
+	}
+	var gaps []int
+	for r := range chainRow {
+		if g[fmt.Sprintf("%X", r)]["phrase"] == "" {
+			gaps = append(gaps, r)
+		}
+	}
+	if len(gaps) == 0 {
+		return nil
+	}
+	return fmt.Sprintf("warning: chain %s has nothing at row %s: the M8 ends a chain at its first empty row, so it plays "+
+		"%d rows and the phrase at row %02X never plays. Fill row %s (m8_write_phrase there; a phrase of rests for silence)",
+		c, model.Spans(gaps), gaps[0], chainRow, model.Spans(gaps))
 }

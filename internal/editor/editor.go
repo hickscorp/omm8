@@ -109,6 +109,7 @@ type Editor struct {
 	// playerPresses is the connection's count of the player's button
 	// states (State.PlayerPresses) when the action began.
 	playerPresses int
+	stopped       bool // Stop pressed PLAY to stop the song
 }
 
 // New returns an editor for one action. model and obs may be nil.
@@ -141,6 +142,9 @@ func (e *Editor) Receipts() []Receipt {
 	e.recordChains()
 	return out
 }
+
+// Stopped tells whether the action stopped the song on purpose (Stop).
+func (e *Editor) Stopped() bool { return e.stopped }
 
 // sleep waits d, or until ctx ends (then it returns the context's error).
 func sleep(ctx context.Context, d time.Duration) error {

@@ -1213,6 +1213,16 @@ func (ui UI) Sounding() map[int]string {
 	return out
 }
 
+// Plays tells whether the screen shows the song playing: play markers,
+// a play row, notes in the track display. known is false under a prompt
+// and in the views without a track display (blind): there it can't tell.
+func (ui UI) Plays(blind []string) (plays, known bool) {
+	if ui.Prompt != nil || slices.Contains(blind, ui.Kind) {
+		return false, false
+	}
+	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0, true
+}
+
 // UserActive is when the user was last seen acting, and what they did.
 func (m *Model) UserActive() (time.Time, string) {
 	m.mu.Lock()

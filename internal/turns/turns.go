@@ -325,6 +325,8 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 		end()
 	}()
 	wasLive := t.model.UI().Live
+	blind := conn.Profile().Firmware.Layout.NoTrackDisplay
+	wasPlaying, _ := t.model.UI().Plays(blind)
 	var place *view.Position
 	if restore || onFailure {
 		p := ed.Where()
@@ -372,6 +374,12 @@ func (t *Turns) run(ctx context.Context, conn *device.Conn, ed *editor.Editor, r
 			// starts or stops playback instead of queueing.
 			ed.EnterLive()
 			ed.Observe()
+		}
+		if ui := t.model.UI(); wasPlaying && !ed.Stopped() && (ui.Kind == "song" || ui.Kind == "live") {
+			if plays, known := ui.Plays(blind); known && !plays {
+				res.Notes = append(res.Notes, "the song played when this began, and the song view shows it stopped now: "+
+					"m8_play restarts it, if it should play (m8_listen hears whether it does)")
+			}
 		}
 	}
 	return res

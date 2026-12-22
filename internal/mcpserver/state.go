@@ -191,13 +191,14 @@ func (s *Server) state(reader string) string {
 // track display, which a prompt covers and some views (blind) leave blank:
 // there whether the song plays is unknown (null), not false.
 func playback(ui model.UI, blind []string) (playing, tracks any) {
-	if ui.Prompt != nil || slices.Contains(blind, ui.Kind) {
+	plays, known := ui.Plays(blind)
+	if !known {
 		return nil, nil
 	}
 	if len(ui.Playing) > 0 {
 		tracks = ui.Playing
 	}
-	return len(ui.Playing) > 0 || ui.PlayRow != nil || len(ui.Sounding()) > 0, tracks
+	return plays, tracks
 }
 
 // songPlayRows writes the song row of each playing track in hex, as the

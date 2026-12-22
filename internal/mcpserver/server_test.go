@@ -667,3 +667,56 @@ func TestCheckToolsSpaces(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// A phrase written below an empty chain row never plays: the M8 ends the
+// chain there. The answer says so, and stops saying it once the rows are
+// filled.
+func TestChainGap(t *testing.T) {
+	t.Parallel()
+	cs, m8, _ := client(t)
+	out := call(t, cs, "m8_write_phrase", map[string]any{
+		"track": 1, "song_row": "00", "chain_row": "2", "steps": []map[string]any{{"row": "0", "note": "C-4"}},
+	})
+	if !strings.HasPrefix(out, "ok\nwarning: chain 00 has nothing at row 00-01: ") || !strings.Contains(out, "plays 0 rows") ||
+		!strings.Contains(out, "phrase at row 02 never plays") {
+		t.Fatalf("gap: %s", out)
+	}
+	if m8.Chains[0][2].Phrase < 0 || m8.Chains[0][0].Phrase >= 0 {
+		t.Fatalf("chain 00: %s", m8.Text())
+	}
+	for _, row := range []string{"0", "1"} {
+		out = call(t, cs, "m8_write_phrase", map[string]any{
+			"track": 1, "song_row": "00", "chain_row": row, "steps": []map[string]any{{"row": "0", "note": "OFF"}},
+		})
+	}
+	if strings.Contains(out, "warning") || !strings.HasPrefix(out, "ok\nwritten: ") {
+		t.Fatalf("filled: %s", out)
+	}
+}
+
+// A song that stops during a write, not by m8_stop, is noted in the
+// answer: a cue left waiting, the user's PLAY.
+func TestStoppedDuringWrite(t *testing.T) {
+	t.Parallel()
+	cs, m8, s := client(t)
+	m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase, m.Phrases[0][0].Note = 0, 0, 48
+		m.PlayRows = map[int]int{1: 0}
+	})
+	call(t, cs, "m8_screen", nil)
+	eventually(t, "omm8 sees the song play", func() bool {
+		plays, known := s.model.UI().Plays(nil)
+		return plays && known
+	})
+	m8.Do(func(m *vm8.M8) {
+		m.AfterPress = func(m *vm8.M8) { m.PlayRows, m.AfterPress = nil, nil }
+	})
+	out := call(t, cs, "m8_set_song", map[string]any{"cells": []map[string]any{{"row": "01", "track": 1, "chain": "00"}}})
+	if !strings.HasPrefix(out, "ok\nnote: the song played when this began, and the song view shows it stopped now") {
+		t.Fatalf("stopped: %s", out)
+	}
+	call(t, cs, "m8_play", map[string]any{"song_row": "00"})
+	if out := call(t, cs, "m8_stop", nil); strings.Contains(out, "note:") {
+		t.Fatalf("m8_stop: %s", out)
+	}
+}

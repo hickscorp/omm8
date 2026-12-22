@@ -59,7 +59,9 @@ Each write answers with one of these:
 
 Any changes the user made during the write come after the receipts. See [sharing-the-m8.md](sharing-the-m8.md).
 
-A write that changes song cells (`m8_set_song`, `m8_write_phrase`, `m8_song_rows`, `m8_clone`) notes, on their receipts, chains put outside the rows a playing track loops on, and an emptied cell that ends a block with chains below it, with the same conditions as `m8_play`'s warnings.
+A write that changes song cells (`m8_set_song`, `m8_write_phrase`, `m8_song_rows`, `m8_clone`) notes, on their receipts, chains put outside the rows a playing track loops on, and an emptied cell that ends a block with chains below it, with the same conditions as `m8_play`'s warnings. `m8_write_phrase` warns when the chain's rows above `chain_row` are empty: the M8 ends a chain at its first empty row, so that phrase never plays.
+
+A write during which the song stopped, unless it was `m8_stop`, says so in a note.
 
 Writes wait for the user to leave the buttons alone. `force` (on the writes, `m8_read`, `m8_goto`, `m8_play`, `m8_stop`, `m8_midi_map`, `m8_midi_mappings`, `m8_midi_cue`, and `m8_listen` with `start_playback`) skips that wait: only for a change the user asked for right now. It doesn't pass a button the user holds, nor an open effect or character picker.
 

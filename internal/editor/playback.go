@@ -111,6 +111,7 @@ func (e *Editor) Stop() (view.View, error) {
 	if err != nil || !e.plays(v) {
 		return v, err
 	}
+	e.stopped = true
 	for range 3 {
 		// A stop clears the display at once on the M8 (0.1 s), but PLAY
 		// toggles: a press made before a slow screen showed the stop would
