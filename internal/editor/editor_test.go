@@ -880,6 +880,44 @@ func TestCarriedEffectValueReported(t *testing.T) {
 	}
 }
 
+// A screen cleared and drawn again while the picker walks to a command (no
+// view for a moment) is not taken for the user closing the picker.
+func TestPickerBlankScreen(t *testing.T) {
+	for blankAt := 1; blankAt < 12; blankAt++ {
+		t.Run(fmt.Sprint(blankAt), func(t *testing.T) { testPickerBlankScreen(t, blankAt) })
+	}
+}
+
+func testPickerBlankScreen(t *testing.T, blankAt int) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) {
+		m.Song[0][0], m.Chains[0][0].Phrase = 0, 4
+		m.Phrases[4][0].Note, m.Phrases[4][0].Volume, m.Phrases[4][0].Instrument = 48, 0x40, 1
+	})
+	ed := r.editor()
+	if _, err := ed.OpenPhraseNumber(4); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		picks := 0
+		m.AfterPress = func(m *vm8.M8) {
+			if m.Picking() {
+				if picks++; picks == blankAt { // just after omm8 saw the press
+					time.AfterFunc(20*time.Millisecond, func() { r.m8.Do(func(m *vm8.M8) { m.Blank(300 * time.Millisecond) }) })
+				}
+			}
+		}
+	})
+	if _, err := ed.WritePhrase(map[int]Step{0: {FX: []*FX{{Command: "KIL", Value: "01"}}}}, false); err != nil {
+		r.fail(t, ed, err)
+	}
+	r.m8.Do(func(m *vm8.M8) {
+		if fx := m.Phrases[4][0].FX[0]; fx.Value != 1 {
+			t.Errorf("fx1 %+v", fx)
+		}
+	})
+}
+
 // A new project's chains FD and FE (song row 00, tracks 7 and 8) are
 // chains like any other: their phrases are found through them.
 func TestPhraseInChainFD(t *testing.T) {

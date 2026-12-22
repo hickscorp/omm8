@@ -95,8 +95,9 @@ type M8 struct {
 	tapAt      time.Time
 	tapCell    string
 
-	drawn   [][]cell
-	enabled bool
+	drawn     [][]cell
+	enabled   bool
+	blankTill time.Time // Blank: nothing is drawn before then
 
 	// DropEvery drops every Nth button press, as a busy M8 does.
 	DropEvery int
@@ -325,6 +326,23 @@ func (m *M8) SetLast(col string, v int) { m.last[col] = v }
 
 // Kind is the view shown ("mix eq"), for hooks.
 func (m *M8) Kind() string { return m.kind }
+
+// Blank clears the screen, as the M8 does before drawing a view anew, and
+// draws it again after d: in between, the screen shows no view. The caller
+// holds the lock (AfterPress, Do).
+func (m *M8) Blank(d time.Duration) {
+	size := m.prof.Hardware.Screen
+	p := []byte{0xFE}
+	p = binary.LittleEndian.AppendUint16(p, 0)
+	p = binary.LittleEndian.AppendUint16(p, 0)
+	p = binary.LittleEndian.AppendUint16(p, uint16(size.X))
+	p = binary.LittleEndian.AppendUint16(p, uint16(size.Y))
+	bg := m.paint(black)
+	m.send(append(p, bg.R, bg.G, bg.B))
+	m.drawn = nil
+	m.blankTill = time.Now().Add(d)
+	time.AfterFunc(d, func() { m.Do(func(m *M8) { m.redraw() }) })
+}
 
 // Repaint draws the whole screen again on the next redraw, as after a
 // change of Theme, for hooks.
@@ -1174,7 +1192,7 @@ func (m *M8) phraseUses(p int) int {
 // as the M8 does; otherwise only the cells that changed. Nothing is sent
 // before E.
 func (m *M8) redraw() {
-	if !m.enabled {
+	if !m.enabled || time.Now().Before(m.blankTill) {
 		return
 	}
 	g := m.screen()

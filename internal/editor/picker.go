@@ -156,6 +156,11 @@ func (e *Editor) pickerFind(command string) (bool, error) {
 	dir, stuck := wire.Down, 0
 	for range 80 {
 		p := e.View()
+		if p.Kind == "unknown" {
+			// A screen cleared to be drawn anew (another group of commands)
+			// shows no view for a moment: not the user's doing yet.
+			p = e.waitFor(func(w view.View) bool { return w.Kind != "unknown" }, e.waits().Picker)
+		}
 		if p.Kind != "picker" || p.Chosen == nil {
 			return false, &Interference{"the effect picker closed (" + p.Summary() + "): the user is using the M8; stopped"}
 		}
