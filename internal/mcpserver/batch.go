@@ -48,7 +48,7 @@ type batchIn struct {
 	Steps      []BatchStep `json:"steps,omitempty"`
 	Background bool        `json:"background,omitempty" jsonschema:"Answer at once and run the steps in the background (m8_state shows them)"`
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
-	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out, but for the numbers of the chains and phrases they made"`
+	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out, but for their warnings and the numbers of the chains and phrases they made"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
 	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
 }
@@ -480,8 +480,16 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 		// user's changes for its own: quiet keeps them.
 		if status != "" || !quiet || i == len(steps)-1 || slices.Contains(readTools, st.Tool) {
 			blocks = append(blocks, fmt.Sprintf("-- step %d: %s at %d ms\n%s", i+1, st.Tool, ms(at), answer))
-		} else if made := newNumbers(answer); made != "" {
-			blocks = append(blocks, fmt.Sprintf("-- step %d: %s made %s", i+1, st.Tool, made))
+		} else {
+			// Of a write left out: the numbers it made, and its warnings.
+			if made := newNumbers(answer); made != "" {
+				blocks = append(blocks, fmt.Sprintf("-- step %d: %s made %s", i+1, st.Tool, made))
+			}
+			for _, line := range strings.Split(answer, "\n") {
+				if strings.HasPrefix(line, "warning: ") {
+					blocks = append(blocks, fmt.Sprintf("-- step %d: %s %s", i+1, st.Tool, line))
+				}
+			}
 		}
 		if status == "" {
 			continue

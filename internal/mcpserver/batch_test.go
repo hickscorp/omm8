@@ -54,6 +54,16 @@ func TestBatch(t *testing.T) {
 		t.Fatalf("quiet, new chain:\n%s", out)
 	}
 
+	// quiet keeps a write's warning: here, a phrase under an empty chain row.
+	out = call(t, cs, "m8_batch", map[string]any{"quiet": true, "steps": []map[string]any{
+		{"tool": "m8_write_phrase", "args": map[string]any{"track": 4, "song_row": "00", "chain_row": "2",
+			"steps": []map[string]any{{"row": "0", "note": "C-4"}}}},
+		{"tool": "m8_docs"},
+	}})
+	if !strings.Contains(out, "-- step 1: m8_write_phrase warning: chain ") {
+		t.Fatalf("quiet, warning:\n%s", out)
+	}
+
 	// A step that doesn't succeed stops the batch, with its status.
 	out = call(t, cs, "m8_batch", map[string]any{"steps": []map[string]any{
 		{"tool": "m8_press", "args": map[string]any{"chords": "up"}, "expect": "cursor: row 2"},
