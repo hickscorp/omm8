@@ -103,6 +103,29 @@ func TestListen(t *testing.T) {
 	}
 }
 
+// A mix that peaks far under full scale is said to be quiet; a loud one
+// and digital silence are not.
+func TestListenSaysQuiet(t *testing.T) {
+	t.Parallel()
+	quiet := func(i int) float32 { return sine440(i) / 16 } // -30 dBFS
+	for _, c := range []struct {
+		name string
+		in   func(int) float32
+		want string
+	}{{"quiet", quiet, "quiet: it peaks at -30"}, {"loud", sine440, ""}, {"silent", zero, "digital silence"}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cs, _, s := client(t)
+			withAudio(s, c.in, c.in)
+			v := listenJSON(t, call(t, cs, "m8_listen", map[string]any{"seconds": 1}))
+			notes := fmt.Sprint(v["notes"])
+			if c.want == "" && strings.Contains(notes, "quiet") || !strings.Contains(notes, c.want) {
+				t.Errorf("notes = %v", v["notes"])
+			}
+		})
+	}
+}
+
 // start_playback plays the song while listening, stamps the timeline with
 // the song row, and stops it afterwards.
 func TestListenStartsPlayback(t *testing.T) {

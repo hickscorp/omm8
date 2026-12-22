@@ -89,7 +89,9 @@ nothing, so it can run while the user plays.
   playing is never restarted, and the view is left as it was. Otherwise
   it listens to whatever plays.
 - peak_dbfs and rms_dbfs: [left, right]. mix: the mixer's MIX volume as
-  last seen; the USB level follows it, so judge levels against it.
+  last seen; the USB level follows it, so judge levels against it. A
+  full mix peaks around -6 dBFS; under -18 the user barely hears it, and
+  notes says "quiet".
 - clipping: runs of samples at full scale (the mix distorts), with when
   and where in the song. silences: stretches below silence_db (default
   -60) for silence_min_s (default 1) at least, per channel: "R" alone is
@@ -482,6 +484,11 @@ func (p positions) blind() []string {
 	return out
 }
 
+// quietPeak is the peak, in dBFS, under which m8_listen says the mix is
+// quiet: a pad alone that peaked at -23 dBFS was taken for healthy by a
+// model, and the user heard nothing.
+const quietPeak = -18.0
+
 // listenReport is m8_listen's answer.
 func listenReport(s audio.Summary, where positions, mix any, source, playback string, notes []string) map[string]any {
 	db := func(v float64) float64 { return math.Round(v*10) / 10 }
@@ -527,8 +534,13 @@ func listenReport(s audio.Summary, where positions, mix any, source, playback st
 	for _, why := range where.blind() {
 		notes = append(notes, "no song position while "+why)
 	}
-	if max(s.Peak[0], s.Peak[1]) <= audio.Floor {
+	switch peak := max(s.Peak[0], s.Peak[1]); {
+	case peak <= audio.Floor:
 		notes = append(notes, "digital silence throughout: is the song playing, and the mixer's MIX up?")
+	case peak < quietPeak:
+		notes = append(notes, fmt.Sprintf("quiet: it peaks at %.1f dBFS, which the user barely hears; a full mix peaks around -6 dBFS. "+
+			"Raise what plays: the phrases' volume column, the instruments' DRY, an envelope on VOLUME that doesn't open (its AMT, a long ATK), "+
+			"the mixer's track levels and MIX", peak))
 	}
 	if mix == nil {
 		notes = append(notes, "the mixer's MIX not seen yet: m8_mixer reads it")
