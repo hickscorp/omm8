@@ -111,6 +111,8 @@ func (e *Editor) SetProject(given map[string]string) (view.View, error) {
 			v, err = e.setTempo(settings[l])
 		case slices.Contains(e.layout().TextParams, l):
 			v, err = e.setName(l, settings[l])
+		case l == "SCALE":
+			v, err = e.SetParam(l, scaleWithKey(settings[l], shown[l].Value))
 		default:
 			v, err = e.SetParam(l, settings[l])
 		}
@@ -217,4 +219,20 @@ func (e *Editor) ReadProject() (map[string]string, error) {
 // promptOpen tells whether a prompt is on screen.
 func (e *Editor) promptOpen() bool {
 	return view.PromptText(e.lines(), e.layout().Prompt) != nil
+}
+
+// scaleWithKey is the SCALE to write for value: the cell holds the
+// project's key in its high digit and the scale in its low one ("51F
+// MAJOR" is scale 1 in F), so a scale number alone (0-F) keeps the key
+// shown. Anything else (a whole value, a name) is written as given.
+func scaleWithKey(value, shown string) string {
+	n, err := strconv.ParseUint(strings.TrimSpace(value), 16, 8)
+	if err != nil || n > 0x0F || len(shown) < 2 {
+		return value
+	}
+	key, err := strconv.ParseUint(shown[:1], 16, 8)
+	if err != nil {
+		return value
+	}
+	return fmt.Sprintf("%X%X", key, n)
 }

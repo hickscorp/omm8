@@ -6,6 +6,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_project` `SCALE` given as a scale number (00-0F) keeps the project's key: the M8's SCALE cell holds the key in its first digit ("51F MAJOR" is scale 1 in F), and writing "01" put the key back to C. A local model set KEY F with `m8_scale`, then SCALE 01, and its F major notes were refused; its hand-edited scale then held D# for E.
 - Moving to a parameter and typing a name no longer stop for the user when the screen is drawn anew or the cursor's animation hides it for a moment: omm8 waits for the view and the cursor to show again. A local model's NAME stopped after one letter with "the cursor left NAME while omm8 was typing it: the user is using the M8", and the claim on the M8 was dropped, with no one at the M8.
 - `m8_save` saves over a song this session saved (since its last `m8_load`) without `overwrite=true`, which stays for songs the user asked to replace. Local models passed `overwrite=true` on their own for the final save over their snapshot.
 - `m8_save` without `directory` saves where the session last saved or loaded a song, not always in `/SONGS`: a local model that saved its song in `/SONGS/AGENTIC` left `directory` out of the next save, and its snapshot went to `/SONGS`.

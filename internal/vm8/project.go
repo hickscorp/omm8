@@ -154,15 +154,20 @@ func (m *M8) projectAdjust(dir wire.Buttons) {
 		p.Groove = clamp(p.Groove+d, 0, 0x1F)
 	case "scale":
 		d = dc - dr*m.prof.Firmware.Edit.BigStep
-		p.Scale = clamp(p.Scale+d, 0, 0x0F)
+		// The cell holds the project's key (high digit) and the scale.
+		v := clamp(m.Scales[0].Key<<4|p.Scale+d, 0, 0xBF)
+		for i := range m.Scales {
+			m.Scales[i].Key = v >> 4
+		}
+		p.Scale = v & 0x0F
 	case "quantize":
 		d = dc - dr*m.prof.Firmware.Edit.BigStep
 		p.Quantize = clamp(p.Quantize+d, 0, 0x40)
 	}
 }
 
-// scaleNames are the scales of a new project.
-var scaleNames = []string{"C CHROMATIC", "C MAJOR", "C MINOR"}
+// scaleNames are the scales of a new project, shown after the key.
+var scaleNames = []string{"CHROMATIC", "MAJOR", "MINOR"}
 
 // projectLine is a row of the project view: its label, its cells (the
 // cursor's stops) and a text after them.
@@ -180,8 +185,9 @@ func (m *M8) projectLines() []projectLine {
 	if p.Groove == 0 {
 		groove = "DEFAULT"
 	}
+	key := m.Scales[0].Key // the project's: every scale shows it
 	if p.Scale < len(scaleNames) {
-		scale = scaleNames[p.Scale]
+		scale = fmt.Sprintf("%-2s", noteNames[key]) + scaleNames[p.Scale]
 	}
 	if p.Quantize == 0 {
 		quantize = "CHAIN LEN"
@@ -197,7 +203,7 @@ func (m *M8) projectLines() []projectLine {
 		{"TEMPO", []string{fmt.Sprintf("%03d", p.Tempo/100), fmt.Sprintf(".%02d", p.Tempo%100), "<>"}, ""},
 		{"TRANSPOSE", []string{fmt.Sprintf("%02X", p.Transpose)}, ""},
 		{"GROOVE", []string{fmt.Sprintf("%02X", p.Groove)}, groove},
-		{"SCALE", []string{fmt.Sprintf("%02X", p.Scale)}, scale},
+		{"SCALE", []string{fmt.Sprintf("%02X", key<<4|p.Scale)}, scale},
 		{"LIVE QUANTIZ", []string{fmt.Sprintf("%02X", p.Quantize)}, quantize},
 		{"MIDI", []string{"SETTINGS", " MAPPINGS"}, ""},
 		{"NAME", strings.Split(string(name), ""), ""},

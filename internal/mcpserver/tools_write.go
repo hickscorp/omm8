@@ -483,6 +483,8 @@ without settings, only read them.
 - TRANSPOSE: the whole song's transpose, hex (01 is +1, FF is -1).
 - GROOVE, SCALE, LIVE QUANTIZE: a hex number ("01") or the name the M8
   shows after it ("C MAJOR", "CHAIN LEN"); shown as "01C MAJOR".
+- SCALE's first digit is the project's KEY ("51F MAJOR": scale 1 in F):
+  a scale number 00-0F keeps the key (m8_scale KEY sets it).
 - NAME: the file name m8_save uses: up to 12 of A-Z 0-9 space and
   _ - + ! @ # $ % ^ & = ( ), not ending in - or a space. Shown padded
   with '-' (an empty character).

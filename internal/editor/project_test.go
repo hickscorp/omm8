@@ -162,6 +162,34 @@ func TestSetProjectNameBlankScreen(t *testing.T) {
 	}
 }
 
+// The project's SCALE cell holds the key (high digit) and the scale: a
+// scale number alone keeps the key, as m8_scale set it.
+func TestProjectScaleKeepsKey(t *testing.T) {
+	r := newRig(t)
+	r.m8.Do(func(m *vm8.M8) { m.Song[0][0], m.Chains[0][0].Phrase = 0, 0 }) // the scale editor opens from a phrase
+	ed := r.editor()
+	if _, err := ed.SetScale(0, map[string]string{"KEY": "F"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	if _, err := ed.SetProject(map[string]string{"SCALE": "01"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	settings, err := ed.ReadProject()
+	if err != nil {
+		r.fail(t, ed, err)
+	}
+	if settings["SCALE"] != "51F MAJOR" {
+		t.Fatalf("SCALE %q, want 51F MAJOR", settings["SCALE"])
+	}
+	// A whole value is written as given.
+	if _, err := ed.SetProject(map[string]string{"SCALE": "22"}); err != nil {
+		r.fail(t, ed, err)
+	}
+	if settings, _ = ed.ReadProject(); settings["SCALE"] != "22D MINOR" {
+		t.Fatalf("SCALE %q, want 22D MINOR", settings["SCALE"])
+	}
+}
+
 // A RIGHT dropped between TEMPO's two cells is pressed again: the
 // hundredths were left unset, with an error (features-10).
 func TestTempoDroppedRight(t *testing.T) {
