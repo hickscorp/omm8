@@ -27,5 +27,19 @@ func TestDeepCloneListsPhrases(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %s in %s", want, out)
 		}
+	} // A background batch that ends well keeps what its clones and writes
+	// made: the M8 chose the numbers.
+	call(t, cs, "m8_batch", map[string]any{"background": true, "steps": []map[string]any{
+		{"tool": "m8_clone", "args": map[string]any{"song_row": "00", "track": 1, "deep": true}},
+		{"tool": "m8_write_chain", "args": map[string]any{"track": 2, "song_row": "01", "phrases": []map[string]any{
+			{"chain_row": "0", "steps": []map[string]any{{"row": "0", "note": "C-4"}}}}}},
+	}})
+	out = call(t, cs, "m8_batch", map[string]any{"wait_s": 60})
+	c = m8.Song[0][0]
+	for _, want := range []string{"batch 1 ended: ok: 2 steps", fmt.Sprintf(`-- step 1: m8_clone made {"chain":"%02X","phrases":{`, c),
+		"-- step 2: m8_write_chain made chain "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %s in %s", want, out)
+		}
 	}
 }

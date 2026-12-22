@@ -1,12 +1,14 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -283,8 +285,70 @@ func endedAnswer(answer string) string {
 		return failedPart(answer)
 	}
 	status, _, _ := strings.Cut(answer, "\n")
-	return status
+	return strings.Join(append([]string{status}, madeLines(answer)...), "\n")
 }
+
+// keptOf is what a batch keeps of a write whose answer it leaves out
+// (quiet, or ended in the background), as lines under the step's number
+// and tool: the chains and phrases it made (newNumbers), what m8_clone
+// answers (the copy's number, and its phrases by the originals'), and its
+// warnings. The M8 chooses those numbers: without them a model read the
+// song and every chain back to find them.
+func keptOf(step int, tool, answer string) []string {
+	var out []string
+	if made := newNumbers(answer); made != "" {
+		out = append(out, fmt.Sprintf("-- step %d: %s made %s", step, tool, made))
+	}
+	if tool == "m8_clone" {
+		_, value, _ := strings.Cut(answer, "\n")
+		value, _, _ = strings.Cut(value, "\nwritten: ")
+		var buf bytes.Buffer
+		if json.Compact(&buf, []byte(value)) == nil && buf.Len() > 0 {
+			out = append(out, fmt.Sprintf("-- step %d: %s made %s", step, tool, buf.String()))
+		}
+	}
+	for _, line := range strings.Split(answer, "\n") {
+		if strings.HasPrefix(line, "warning: ") {
+			out = append(out, fmt.Sprintf("-- step %d: %s %s", step, tool, line))
+		}
+	}
+	return out
+}
+
+// stepName reads a step's number and tool from its block's first line.
+var stepName = regexp.MustCompile(`^\n?-- step (\d+): (\S+)`)
+
+// madeLines is what an ended batch's answer keeps of the steps that went
+// well, as a quiet batch does: the chains and phrases each write made
+// (newNumbers) and its warnings. A model that cloned eight chains in a
+// background batch got "ok: 14 steps" and read the song and every chain to
+// find the clones.
+func madeLines(answer string) []string {
+	var out []string
+	heads := stepHead.FindAllStringIndex(answer, -1)
+	for i, h := range heads {
+		end := len(answer)
+		if i+1 < len(heads) {
+			end = heads[i+1][0]
+		}
+		name := stepName.FindStringSubmatch(answer[h[0]:h[1]])
+		if name == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(name[1])
+		out = append(out, keptOf(n, name[2], answer[h[1]:end])...)
+	}
+	// A quiet batch's answer already holds these lines.
+	for _, line := range strings.Split(answer, "\n") {
+		if quietLine.MatchString(line) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// quietLine is a line a quiet batch keeps of a write it leaves out.
+var quietLine = regexp.MustCompile(`^-- step \d+: \S+ (made|warning:) `)
 
 // batchStatus is the status word an answer starts with, or "" for ok.
 func batchStatus(answer string) string {
@@ -481,15 +545,7 @@ func runBatch(stepCtx, waitCtx context.Context, steps []batchStep, keepGoing, qu
 		if status != "" || !quiet || i == len(steps)-1 || slices.Contains(readTools, st.Tool) {
 			blocks = append(blocks, fmt.Sprintf("-- step %d: %s at %d ms\n%s", i+1, st.Tool, ms(at), answer))
 		} else {
-			// Of a write left out: the numbers it made, and its warnings.
-			if made := newNumbers(answer); made != "" {
-				blocks = append(blocks, fmt.Sprintf("-- step %d: %s made %s", i+1, st.Tool, made))
-			}
-			for _, line := range strings.Split(answer, "\n") {
-				if strings.HasPrefix(line, "warning: ") {
-					blocks = append(blocks, fmt.Sprintf("-- step %d: %s %s", i+1, st.Tool, line))
-				}
-			}
+			blocks = append(blocks, keptOf(i+1, st.Tool, answer)...)
 		}
 		if status == "" {
 			continue
