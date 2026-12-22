@@ -61,3 +61,32 @@ func TestSweepLength(t *testing.T) {
 		}
 	}
 }
+
+// A song row under rows that are empty on every track never plays from
+// the top: m8_set_song and m8_save warn of it, and stop once it is moved up.
+func TestSongGapWarning(t *testing.T) {
+	t.Parallel()
+	cs, _, _ := client(t)
+	cells := func(cs ...[2]string) map[string]any {
+		var out []map[string]any
+		for _, c := range cs {
+			out = append(out, map[string]any{"row": c[0], "track": 1, "chain": c[1]})
+		}
+		return map[string]any{"cells": out, "force": true}
+	}
+	if out := call(t, cs, "m8_set_song", cells([2]string{"00", "01"}, [2]string{"01", "01"})); strings.Contains(out, "warning") {
+		t.Fatalf("rows 00-01: %s", out)
+	}
+	out := call(t, cs, "m8_set_song", cells([2]string{"09", "01"}, [2]string{"10", "01"}))
+	if !strings.Contains(out, "warning: song rows 09 hold chains, but rows 02-08 above them are empty on every track") ||
+		!strings.Contains(out, "02 comes after 01") {
+		t.Fatalf("row 09: %s", out)
+	}
+	if out := call(t, cs, "m8_save", map[string]any{"name": "GAP", "force": true}); !strings.Contains(out, `"warning": "song rows 09 hold chains`) {
+		t.Fatalf("save: %s", out)
+	}
+	out = call(t, cs, "m8_set_song", cells([2]string{"09", ""}, [2]string{"10", ""}, [2]string{"02", "01"}))
+	if !strings.HasPrefix(out, "ok") || strings.Contains(out, "warning") {
+		t.Fatalf("moved up: %s", out)
+	}
+}

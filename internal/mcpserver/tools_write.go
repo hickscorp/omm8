@@ -131,7 +131,7 @@ phrase (unused numbers).
 				if _, err := ed.WritePhraseAt(songRow, track, chainRow, steps(in.Steps), in.AllowShared); err != nil {
 					return nil, err
 				}
-				return s.chainGap(songRow, track, chainRow), nil
+				return s.withSongGap(s.chainGap(songRow, track, chainRow)), nil
 			}))
 		})
 
@@ -171,7 +171,7 @@ gets a new chain or phrase, and only the given fields change.
 				if _, err := ed.WriteChainAt(songRow, track, phrases, in.AllowShared); err != nil {
 					return nil, err
 				}
-				return s.chainGap(songRow, track, last), nil
+				return s.withSongGap(s.chainGap(songRow, track, last)), nil
 			}))
 		})
 
@@ -545,6 +545,12 @@ to save.
 					}
 					return nil, fmt.Errorf("%w; NAME is back to %s", err, quote(old))
 				}
+				if gap := s.songGap(); err == nil && gap != "" {
+					return struct {
+						editor.Saved
+						Warning string `json:"warning"`
+					}{saved, strings.TrimPrefix(gap, "warning: ")}, nil
+				}
 				return saved, err
 			})
 		})
@@ -591,7 +597,10 @@ lost.
 - An empty cell is its track's loop point, and a track empty on the
   start row plays the chains above it: rest a track with a chain of
   empty phrases, as long as the row's other chains, not an empty cell.
-- A cell given twice is refused.`,
+- A cell given twice is refused.
+- Rows count in hex (19, 1A... 1F, 20). Rows left empty on every track
+  cut the song: the rows under them never play from the top, and the
+  answer warns of it (m8_save too).`,
 		func(ctx context.Context, in setSongIn) (*mcp.CallToolResult, error) {
 			return s.edit(ctx, force(in.Force), guarded(func(ed *editor.Editor) (any, error) {
 				cells := map[editor.SongCell]*int{}
@@ -607,8 +616,10 @@ lost.
 					}
 					cells[cell] = chain
 				}
-				_, err := ed.SetSong(cells)
-				return nil, err
+				if _, err := ed.SetSong(cells); err != nil {
+					return nil, err
+				}
+				return s.withSongGap(nil), nil
 			}))
 		})
 
@@ -931,6 +942,65 @@ func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]a
 		}
 		return out, nil
 	}))
+}
+
+// songGap warns that song rows holding chains never play when the song
+// plays from its top: rows that are empty on every track stand between
+// them and the rows above, and each track loops at its first empty cell.
+// A model that counted song rows in decimal wrote its ending at rows 20
+// and 21 after row 19, leaving 1A-1F empty. "" when the song has no such
+// rows, or omm8 hasn't seen the rows between.
+func (s *Server) songGap() string {
+	const full, empty, unknown = 1, 0, -1
+	state := func(r int) int {
+		st := empty
+		for t := 1; t <= 8; t++ {
+			switch c, ok := songflow.Chain(s.model, r, t); {
+			case ok && c != "":
+				return full
+			case !ok:
+				st = unknown
+			}
+		}
+		return st
+	}
+	r := 0
+	for r < songflow.Rows && state(r) != full { // the song's first row
+		r++
+	}
+	for r < songflow.Rows && state(r) == full {
+		r++
+	}
+	gap := r
+	for r < songflow.Rows && state(r) == empty {
+		r++
+	}
+	if gap == 0 || r == gap || r >= songflow.Rows || state(r) != full {
+		return ""
+	}
+	first := r
+	for r < songflow.Rows && state(r) == full {
+		r++
+	}
+	return fmt.Sprintf("warning: song rows %s hold chains, but rows %s above them are empty on every track: a track loops at its "+
+		"first empty cell, so the song played from its top loops over rows up to %02X and never reaches row %02X. Song rows count in "+
+		"hex: %02X comes after %02X. Move those rows up against row %02X (m8_set_song), unless they are only meant to be cued "+
+		"(m8_midi_cue, m8_play with song_row)",
+		songflow.Span(first, r-1), songflow.Span(gap, first-1), gap-1, first, gap, gap-1, gap-1)
+}
+
+// withSongGap adds songGap's warning to a write's answer (a warning of
+// its own, or nil).
+func (s *Server) withSongGap(answer any) any {
+	gap := s.songGap()
+	switch a, _ := answer.(string); {
+	case gap == "":
+		return answer
+	case a == "":
+		return gap
+	default:
+		return a + "\n" + gap
+	}
 }
 
 // chainGap warns, after a phrase was written at chainRow of the chain in
