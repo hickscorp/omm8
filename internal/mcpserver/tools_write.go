@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -510,7 +511,7 @@ Names and values are checked before the first press.`,
 
 	type saveIn struct {
 		Name      *string `json:"name,omitempty" jsonschema:"The NAME to save under (typed first, see m8_project); default the project's NAME"`
-		Directory *string `json:"directory,omitempty" jsonschema:"Default /SONGS"`
+		Directory *string `json:"directory,omitempty" jsonschema:"Default: where this session last saved or loaded a song, else /SONGS"`
 		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it (not needed for one this session saved)"`
 		Force     bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
@@ -518,8 +519,9 @@ Names and values are checked before the first press.`,
 to save.
 - Saves under the project's NAME, or under name, typed into NAME first
   (see m8_project).
-- directory (default /SONGS) must exist on the SD card: omm8 walks the
-  save browser there, and creates no directory.
+- directory (default: where this session last saved or loaded a song,
+  else /SONGS) must exist on the SD card: omm8 walks the save browser
+  there, and creates no directory.
 - A song of that name there is replaced only with overwrite=true (only
   when the user asked to replace it); otherwise nothing is saved and the
   call fails. A song this session saved (since its last m8_load) is
@@ -539,12 +541,18 @@ to save.
 						return nil, err
 					}
 				}
-				saved, err := ed.Save(or(in.Directory, "/SONGS"), func(path string) bool {
-					_, own := s.ownSaves.Load(strings.ToUpper(path))
+				dir := "/SONGS"
+				if last := s.saveDir.Load(); last != nil {
+					dir = *last
+				}
+				saved, err := ed.Save(or(in.Directory, dir), func(p string) bool {
+					_, own := s.ownSaves.Load(strings.ToUpper(p))
 					return in.Overwrite || own
 				})
 				if err == nil {
 					s.ownSaves.Store(strings.ToUpper(saved.Path), true)
+					dir := path.Dir(saved.Path)
+					s.saveDir.Store(&dir)
 				}
 				// Nothing saved: the project keeps its name.
 				if err != nil && in.Name != nil && old != "" && !strings.EqualFold(old, strings.TrimSpace(*in.Name)) {
@@ -589,6 +597,8 @@ lost.
 				out, err := ed.Load(in.Path)
 				if err == nil { // the conductor omm8 wrote, and the songs it saved, were the old song's
 					s.ownSaves.Clear()
+					dir := path.Dir(out.Path) // a save goes back where the song came from
+					s.saveDir.Store(&dir)
 					s.conductorAt.Store(nil)
 					s.conductor.Store(nil)
 				}

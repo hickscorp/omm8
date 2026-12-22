@@ -7,6 +7,7 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 ## Unreleased
 
 - `m8_save` saves over a song this session saved (since its last `m8_load`) without `overwrite=true`, which stays for songs the user asked to replace. Local models passed `overwrite=true` on their own for the final save over their snapshot.
+- `m8_save` without `directory` saves where the session last saved or loaded a song, not always in `/SONGS`: a local model that saved its song in `/SONGS/AGENTIC` left `directory` out of the next save, and its snapshot went to `/SONGS`.
 - A background batch that ended well says what its writes made, in `m8_batch` `wait_s` and `m8_state`, and so does a quiet batch for `m8_clone`: the new chains and phrases with their numbers, the copies `m8_clone` made, and the writes' warnings. A model that deep-cloned eight chains in a background batch got "ok: 14 steps", and read the song and each chain to find the copies.
 - `m8_save` waits for the save browser's entries before reading its directory: while the song played, the browser's title showed before them, and a save failed with "the save browser doesn't show its directory", nothing saved.
 - A song write warns of rows that never play from the top only when it wrote chains there: a model that built parts out of the loop, to move them up later, got the warning at every write above them. `m8_save` and `m8_play` still warn of them.
