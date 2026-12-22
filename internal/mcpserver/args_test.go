@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+// A row past F is refused saying that rows count in hex, and which hex
+// row a decimal one is.
+func TestRowArgDecimal(t *testing.T) {
+	if _, err := rowArg("12", "row"); err == nil || !strings.Contains(err.Error(), "0 to 9 then A to F (decimal 12 is C)") {
+		t.Errorf("12: %v", err)
+	}
+	if _, err := rowArg("1A", "row"); err == nil || strings.Contains(err.Error(), "decimal") {
+		t.Errorf("1A: %v", err)
+	}
+}
+
 // tracksArg takes a track or a range of them, and refuses anything else
 // rather than reading what it can of it.
 func TestTracksArg(t *testing.T) {

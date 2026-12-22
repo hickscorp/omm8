@@ -52,7 +52,7 @@ type batchIn struct {
 	KeepGoing  bool        `json:"keep_going,omitempty" jsonschema:"Run every step, even after one did not succeed"`
 	Quiet      bool        `json:"quiet,omitempty" jsonschema:"Answer with only the steps that did not succeed, the reads (m8_read, m8_state, m8_screen, m8_docs, m8_manual, m8_instrument_pool, m8_midi_mappings) and the last one: writes' receipts are left out, but for their warnings and the numbers of the chains and phrases they made"`
 	Stop       bool        `json:"stop,omitempty" jsonschema:"First stop the batches running in the background"`
-	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Alone: wait up to this many seconds (1-300) for the background batches to end, and answer how each did"`
+	WaitS      int         `json:"wait_s,omitempty" jsonschema:"Wait up to this many seconds (1-300) for the background batches to end, and answer how each did; with steps, run them in the background first"`
 }
 
 // batches are the background batches: running, and the last ones to end.
@@ -619,9 +619,10 @@ ranges) as each step runs.
 - Each step takes turns with the user as its own call would.
 - background=true answers at once and runs the steps on their own;
   m8_state shows the batches running, and once each one that ended.
-  wait_s=N, alone, waits up to N seconds (1-300) for them to end and
-  answers how each did, the ones that ended since your last m8_state or
-  wait_s too, with why one failed. stop=true stops them before their next
+  wait_s=N waits up to N seconds (1-300) for them to end and answers how
+  each did, the ones that ended since your last m8_state or wait_s too,
+  with why one failed; with steps, it runs them in the background first
+  (a batch longer than N seconds goes on). stop=true stops them before their next
   step (a step under way gets 3 s to finish), and the m8_midi_cc sweeps
   running, then runs steps, if any.
   m8_state can't run in the background.`,
@@ -632,12 +633,14 @@ ranges) as each step runs.
 			}
 			if in.WaitS != 0 {
 				switch {
-				case len(in.Steps) > 0 || in.Stop || in.Background:
-					return failed("wait_s goes alone, without steps, stop or background. Nothing was run."), nil
 				case in.WaitS < 1 || in.WaitS > maxWaitS:
 					return failed("wait_s must be 1-%d, got %d. Nothing was run.", maxWaitS, in.WaitS), nil
+				case len(steps) == 0 && (in.Stop || in.Background):
+					return failed("wait_s goes alone or with steps, not with stop or background only. Nothing was run."), nil
+				case len(steps) == 0:
+					return text(s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second, s.reader(ctx))), nil
 				}
-				return text(s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second, s.reader(ctx))), nil
+				in.Background = true // the steps run on their own, waited for below
 			}
 			var stopped string
 			if in.Stop {
@@ -660,6 +663,9 @@ ranges) as each step runs.
 			answer, err := s.runInBackground(ctx, steps, in)
 			if err != nil {
 				return nil, err
+			}
+			if in.WaitS != 0 {
+				answer = s.bat.wait(ctx, time.Duration(in.WaitS)*time.Second, s.reader(ctx))
 			}
 			return text(stopped + answer), nil
 		})

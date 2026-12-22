@@ -85,7 +85,10 @@ func hexArg(value, what string) (int, error) {
 func rowArg(value, what string) (int, error) {
 	n, err := hexArg(value, what)
 	if err == nil && n > 0xF {
-		err = fmt.Errorf("%s must be 0-F, got %s", what, quote(value))
+		err = fmt.Errorf("%s must be 0-F, got %s: the 16 rows count in hex, 0 to 9 then A to F", what, quote(value))
+		if d, derr := strconv.Atoi(strings.TrimSpace(value)); derr == nil && d <= 0xF {
+			err = fmt.Errorf("%w (decimal %d is %X)", err, d, d)
+		}
 	}
 	return n, err
 }
