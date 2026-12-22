@@ -23,7 +23,7 @@ func TestLoad(t *testing.T) {
 	ed := r.editor()
 	// A save first leaves the cursor on SAVE, right of LOAD.
 	r.m8.Do(func(m *vm8.M8) { copy(m.Project.Name[:], "8") })
-	if _, err := ed.Save("/SONGS", false); err != nil {
+	if _, err := ed.Save("/SONGS", nil); err != nil {
 		r.fail(t, ed, err)
 	}
 	loaded, err := ed.Load("/demos/demo1")

@@ -16,10 +16,10 @@ type Saved struct {
 
 // Save is PROJECT > SAVE under the project's NAME, into dir ("/SONGS"):
 // the browser goes there from wherever it opens, through directories that
-// exist. A song of that name there already is saved over only with
-// overwrite: otherwise the M8's question is cancelled and nothing is
-// saved.
-func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
+// exist. A song of that name there already is saved over only when
+// overwrite (nil: never) says so of its path: otherwise the M8's question
+// is cancelled and nothing is saved.
+func (e *Editor) Save(dir string, overwrite func(path string) bool) (Saved, error) {
 	if err := e.measured(); err != nil { // before going anywhere: saving presses EDIT
 		return Saved{}, err
 	}
@@ -113,7 +113,7 @@ func (e *Editor) Save(dir string, overwrite bool) (Saved, error) {
 			cancel()
 			return saved, errorf("the M8 asked %q: answered CANCEL, nothing saved", *v.Prompt)
 		}
-		if !overwrite {
+		if overwrite == nil || !overwrite(saved.Path) {
 			cancel()
 			return saved, errorf("%s is on the SD card already: nothing saved. Save under another NAME, or pass "+
 				"overwrite: true if the user asked to replace it", saved.Path)

@@ -55,8 +55,8 @@ Repeat until the user stops:
    - **Mutate**: same idea, other values; back to 3. The noted values stay
      those from before the idea.
    - **Revert**: write back the noted values, check the receipts, say so.
-5. **Save** every few kept changes: `m8_save` to the session's name, with
-   `overwrite: true` for that file only.
+5. **Save** every few kept changes: `m8_save` to the session's name. A
+   song this session saved is saved over without `overwrite`.
 
 Give the song sections (verse, chorus with new harmony), not one 8-bar
 loop. When the user asks for many things at once, deliver them one audible
