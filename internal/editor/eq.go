@@ -135,6 +135,7 @@ func (e *Editor) setEQ(name string, params map[string]string) (view.View, error)
 	if !ok {
 		return e.View(), errorf("no EQ %s; there are %s", quote(name), strings.Join(e.EQNames(), ", "))
 	}
+	params = closeNames(params, e.placedNames(b.Kind))
 	labels, err := e.checkNames(b.Kind, "an EQ", params)
 	if err != nil {
 		return e.View(), err

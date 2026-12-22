@@ -26,6 +26,11 @@ func TestEffectsTool(t *testing.T) {
 			t.Errorf("effects %v", m.Effects)
 		}
 	})
+	// A name close to one setting only is taken for it; the receipt names the cell.
+	if out := call(t, cs, "m8_effects", map[string]any{"params": map[string]any{"REVERB SIZE": "C0"}, "force": true}); !strings.Contains(out,
+		`"cell":"effects REVERB ROOM SIZE","before":"FF","after":"C0"`) {
+		t.Fatalf("REVERB SIZE: %s", out)
+	}
 	if out := call(t, cs, "m8_screen", nil); !strings.Contains(out, " 3  SONG") {
 		t.Fatalf("not put back:\n%s", out)
 	}

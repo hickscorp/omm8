@@ -74,6 +74,7 @@ func (e *Editor) SetEffects(params map[string]string) (view.View, error) {
 	if err != nil {
 		return e.View(), err
 	}
+	params = closeNames(params, e.placedNames("effect settings"))
 	labels, err := e.checkNames("effect settings", "the effect settings", params)
 	if err != nil {
 		return e.View(), err
@@ -204,6 +205,7 @@ var scaleKeys = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "
 // project's key, which every scale shows: its receipt is the project's
 // (model.ScaleKey). Offsets, TUNE and NAME are read only for now.
 func (e *Editor) SetScale(number int, params map[string]string) (view.View, error) {
+	params = closeNames(params, e.placedNames("scale"))
 	labels, err := e.checkNames("scale", "a scale", params)
 	if err != nil {
 		return e.View(), err

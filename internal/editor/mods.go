@@ -92,6 +92,7 @@ func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 	if err != nil {
 		return v, err
 	}
+	mods = closeNames(mods, slices.Collect(maps.Keys(v.Params)))
 	if err := checkMods(v, mods); err != nil {
 		e.closeMods()
 		return v, err
@@ -117,7 +118,10 @@ func (e *Editor) setMods(mods map[string]string) (view.View, error) {
 			return fail(v, err)
 		}
 	}
-	labels, shown := paramOrder(params), e.params()
+	// A modulator given another type has its new names only now.
+	shown := e.params()
+	params = closeNames(params, slices.Collect(maps.Keys(shown)))
+	labels := paramOrder(params)
 	for i, l := range labels {
 		if _, err = e.SetParam(l, params[l]); err != nil {
 			return fail(e.putBack(labels[:i], shown, "", err))

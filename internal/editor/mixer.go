@@ -26,6 +26,7 @@ func (e *Editor) SetMixer(params map[string]string) (view.View, error) {
 	for _, c := range e.layout().Placed["mixer"] {
 		names = append(names, e.layout().PlacedNames(c.Name)...)
 	}
+	params = closeNames(params, names)
 	labels := make([]string, 0, len(params))
 	for l, value := range params {
 		if len(names) > 0 && !slices.Contains(names, l) {

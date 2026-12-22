@@ -13,6 +13,7 @@ import (
 // parameters, and the parameters of its modulators (mods, by their names
 // on the modulators' view: "MOD1", "MOD1 DEST"...).
 func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]string) (view.View, error) {
+	params, mods = splitMods(params, mods)
 	// Refuse a text parameter before pressing anything, so nothing is half
 	// done.
 	for l := range params {
@@ -36,6 +37,7 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 		if err != nil {
 			return m, err
 		}
+		mods = closeNames(mods, slices.Collect(maps.Keys(m.Params)))
 		if err := checkMods(m, mods); err != nil {
 			e.closeMods()
 			return m, err
@@ -54,8 +56,16 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 			e.model.SetUp(number)
 		}
 	}
-	labels := paramOrder(params)
 	shown := e.params()
+	// A name close to one on screen is taken for it ("TRANSP" for
+	// "TRANSP."): the type decides the names, so only now.
+	params = closeNames(params, slices.Collect(maps.Keys(shown)))
+	for l := range params {
+		if slices.Contains(e.layout().TextParams, l) {
+			return v, errorf("%s is text, which omm8 can't type yet: use m8_press (EDIT held shows the character picker)", l)
+		}
+	}
+	labels := paramOrder(params)
 	// Before the first value changes: RATIO (decimal fine parts) is refused.
 	for _, l := range labels {
 		if p, ok := shown[l]; ok && strings.Contains(p.Value, ".") {
@@ -71,6 +81,32 @@ func (e *Editor) SetInstrument(number int, typ string, params, mods map[string]s
 		return e.setMods(mods)
 	}
 	return v, nil
+}
+
+// splitMods moves the modulators' settings a caller put in params
+// ("MOD1 DEST") to mods, where they belong, and names a modulator's type
+// as the M8 does ("MOD1 TYPE" is MOD1). What mods already sets stays.
+func splitMods(params, mods map[string]string) (map[string]string, map[string]string) {
+	p, m := map[string]string{}, map[string]string{}
+	for l, value := range mods {
+		if g := modType.FindStringSubmatch(l); g != nil {
+			l = strings.ToUpper(g[1])
+		}
+		m[l] = value
+	}
+	for l, value := range params {
+		if !modName.MatchString(l) {
+			p[l] = value
+			continue
+		}
+		if g := modType.FindStringSubmatch(l); g != nil {
+			l = strings.ToUpper(g[1])
+		}
+		if _, given := m[l]; !given {
+			m[l] = value
+		}
+	}
+	return p, m
 }
 
 // paramOrder is the order SetInstrument sets params in: the named values

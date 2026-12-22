@@ -62,6 +62,7 @@ func parseTempo(s string) (whole, hundredths int, ok bool) {
 // shown; NAME, typed in capitals), each checked on screen. Labels and values are checked before the
 // first press, so a typo changes nothing.
 func (e *Editor) SetProject(given map[string]string) (view.View, error) {
+	given = closeNames(given, e.layout().Project)
 	settings := map[string]string{}
 	for l, value := range given {
 		if slices.Contains(e.layout().TextParams, l) {
