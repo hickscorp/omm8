@@ -90,6 +90,10 @@ func TestSongGapWarning(t *testing.T) {
 		!strings.Contains(out, "02 comes after 01") {
 		t.Fatalf("row 09: %s", out)
 	}
+	// A later write above the gap says nothing of rows it didn't write.
+	if out := call(t, cs, "m8_set_song", cells([2]string{"01", "01"})); strings.Contains(out, "warning") {
+		t.Fatalf("row 01 again: %s", out)
+	}
 	if out := call(t, cs, "m8_save", map[string]any{"name": "GAP", "force": true}); !strings.Contains(out, `"warning": "song rows 09 hold chains`) {
 		t.Fatalf("save: %s", out)
 	}

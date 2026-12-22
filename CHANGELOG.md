@@ -6,6 +6,8 @@ All notable changes to omm8 are listed here. The format follows [Keep a Changelo
 
 ## Unreleased
 
+- `m8_save` waits for the save browser's entries before reading its directory: while the song played, the browser's title showed before them, and a save failed with "the save browser doesn't show its directory", nothing saved.
+- A song write warns of rows that never play from the top only when it wrote chains there: a model that built parts out of the loop, to move them up later, got the warning at every write above them. `m8_save` and `m8_play` still warn of them.
 - `m8_batch` with `quiet=true` keeps the warnings of the writes it leaves out (a phrase under an empty chain row, song rows that never play): they were dropped with the receipts.
 - `m8_set_song`, `m8_write_phrase`, `m8_write_chain` and `m8_save` warn of song rows that never play from the top: rows holding chains under rows that are empty on every track, where each track loops. The warning names the rows and says that song rows count in hex. The writes warn of two empty rows or more (one empty row under a section is how the m8-autopilot skill builds blocks to cue), `m8_save` of one. A local model that counted rows in decimal put its ending at rows 20 and 21 after row 19, and the saved song looped before it.
 - `m8_batch` with `quiet=true` still says which chains and phrases each write made, with their numbers ("made chain 10 at song row 23 track 1; in chain 10 phrases 2E (row 0), 2F (row 1)"): the M8 chooses them, and a model that wrote eight chains in a quiet batch read the song back row by row to find them.

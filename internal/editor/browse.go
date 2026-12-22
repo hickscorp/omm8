@@ -136,6 +136,9 @@ func (e *Editor) saveHere() (string, bool) {
 // there is an error.
 func (e *Editor) saveBrowseTo(dir string) (view.View, error) {
 	sv, b := e.layout().Save, e.layout().Browser
+	// The browser's title shows before its entries, later still while the
+	// song plays: a save then found "SAVE TO" with no directory yet.
+	e.waitFor(func(view.View) bool { _, ok := e.saveHere(); return ok }, 2*e.waits().SaveOpen)
 	here, ok := e.saveHere()
 	if !ok {
 		return e.View(), errorf("the save browser doesn't show its directory (%s)", e.View().Summary())

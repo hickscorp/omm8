@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -131,7 +132,7 @@ phrase (unused numbers).
 				if _, err := ed.WritePhraseAt(songRow, track, chainRow, steps(in.Steps), in.AllowShared); err != nil {
 					return nil, err
 				}
-				return s.withSongGap(s.chainGap(songRow, track, chainRow)), nil
+				return s.withSongGap(s.chainGap(songRow, track, chainRow), songRow), nil
 			}))
 		})
 
@@ -171,7 +172,7 @@ gets a new chain or phrase, and only the given fields change.
 				if _, err := ed.WriteChainAt(songRow, track, phrases, in.AllowShared); err != nil {
 					return nil, err
 				}
-				return s.withSongGap(s.chainGap(songRow, track, last)), nil
+				return s.withSongGap(s.chainGap(songRow, track, last), songRow), nil
 			}))
 		})
 
@@ -619,7 +620,13 @@ lost.
 				if _, err := ed.SetSong(cells); err != nil {
 					return nil, err
 				}
-				return s.withSongGap(nil), nil
+				var rows []int
+				for cell, chain := range cells {
+					if chain != nil {
+						rows = append(rows, cell.Row)
+					}
+				}
+				return s.withSongGap(nil, rows...), nil
 			}))
 		})
 
@@ -954,6 +961,12 @@ func (s *Server) setTable(ctx context.Context, in setTableIn, extra map[string]a
 // blocks to cue (the m8-autopilot skill), which a write lets be, and
 // m8_save doesn't.
 func (s *Server) songGap(minEmpty int) string {
+	msg, _ := s.songGapAt(minEmpty)
+	return msg
+}
+
+// songGapAt is songGap, with the first of the rows that never play.
+func (s *Server) songGapAt(minEmpty int) (string, int) {
 	const full, empty, unknown = 1, 0, -1
 	state := func(r int) int {
 		st := empty
@@ -979,7 +992,7 @@ func (s *Server) songGap(minEmpty int) string {
 		r++
 	}
 	if gap == 0 || r-gap < minEmpty || r >= songflow.Rows || state(r) != full {
-		return ""
+		return "", 0
 	}
 	first := r
 	for r < songflow.Rows && state(r) == full {
@@ -989,21 +1002,23 @@ func (s *Server) songGap(minEmpty int) string {
 		"first empty cell, so the song played from its top loops over rows up to %02X and never reaches row %02X. Song rows count in "+
 		"hex: %02X comes after %02X. Move those rows up against row %02X (m8_set_song), unless they are only meant to be cued "+
 		"(m8_midi_cue, m8_play with song_row)",
-		songflow.Span(first, r-1), songflow.Span(gap, first-1), gap-1, first, gap, gap-1, gap-1)
+		songflow.Span(first, r-1), songflow.Span(gap, first-1), gap-1, first, gap, gap-1, gap-1), first
 }
 
 // withSongGap adds songGap's warning to a write's answer (a warning of
-// its own, or nil).
-func (s *Server) withSongGap(answer any) any {
-	gap := s.songGap(2)
-	switch a, _ := answer.(string); {
-	case gap == "":
+// its own, or nil), when the write put chains in the rows that never
+// play (rows are the song rows it wrote): rows left there earlier, such as
+// parts built out of the loop to move up later, are not this write's
+// matter, and warning of them at every write hid the other warnings.
+func (s *Server) withSongGap(answer any, rows ...int) any {
+	gap, first := s.songGapAt(2)
+	if gap == "" || !slices.ContainsFunc(rows, func(r int) bool { return r >= first }) {
 		return answer
-	case a == "":
-		return gap
-	default:
+	}
+	if a, _ := answer.(string); a != "" {
 		return a + "\n" + gap
 	}
+	return gap
 }
 
 // chainGap warns, after a phrase was written at chainRow of the chain in
