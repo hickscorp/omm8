@@ -52,7 +52,7 @@ func TestUnmeasuredRefusesSaveLoadAndNames(t *testing.T) {
 		m.Songs["/SONGS/OTHER.m8s"] = true
 	})
 	ed := r.editor()
-	if _, err := ed.Save("/SONGS", false); err == nil || !strings.Contains(err.Error(), "--unverified") {
+	if _, err := ed.Save("/SONGS", nil); err == nil || !strings.Contains(err.Error(), "--unverified") {
 		t.Fatalf("saved on an unmeasured M8: %v", err)
 	}
 	if _, err := ed.Load("/SONGS/OTHER"); err == nil || !strings.Contains(err.Error(), "--unverified") {

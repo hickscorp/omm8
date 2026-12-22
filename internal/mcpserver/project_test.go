@@ -43,6 +43,14 @@ func TestSaveTool(t *testing.T) {
 	if !strings.HasPrefix(out, "ok\n") || !strings.Contains(out, `"path": "/SONGS/JAM 2.m8s"`) || !strings.Contains(out, `"cell":"project NAME"`) {
 		t.Fatalf("save: %s", out)
 	}
+	// A song this session saved is saved over without overwrite, until a load.
+	if out := call(t, cs, "m8_save", map[string]any{"force": true}); !strings.Contains(out, `"overwrote": true`) {
+		t.Fatalf("saving again: %s", out)
+	}
+	call(t, cs, "m8_load", map[string]any{"path": "/SONGS/JAM 2", "allow_dangerous": true, "force": true})
+	if out := call(t, cs, "m8_save", map[string]any{"force": true}); !strings.Contains(out, "is on the SD card already") {
+		t.Fatalf("saving after a load: %s", out)
+	}
 }
 
 // m8_load needs allow_dangerous, loads the song from wherever the browser

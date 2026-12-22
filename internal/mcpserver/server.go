@@ -297,6 +297,10 @@ type Server struct {
 	// conductorAt is where the last conductor m8_conductor wrote, or left
 	// half written, is: the only chain replace=true may empty.
 	conductorAt atomic.Pointer[conductorCell]
+
+	// ownSaves are the songs m8_save saved in this session since the last
+	// m8_load, by path in upper case: saving there again needs no overwrite.
+	ownSaves sync.Map
 }
 
 // hardware opens the real M8, its MIDI and its audio. The tests replace it

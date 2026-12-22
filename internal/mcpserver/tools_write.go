@@ -511,7 +511,7 @@ Names and values are checked before the first press.`,
 	type saveIn struct {
 		Name      *string `json:"name,omitempty" jsonschema:"The NAME to save under (typed first, see m8_project); default the project's NAME"`
 		Directory *string `json:"directory,omitempty" jsonschema:"Default /SONGS"`
-		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it"`
+		Overwrite bool    `json:"overwrite,omitempty" jsonschema:"Save over a song of that name; only when the user asked to replace it (not needed for one this session saved)"`
 		Force     bool    `json:"force,omitempty" jsonschema:"Don't wait for the user: only when they asked for this now"`
 	}
 	tool(ts, "m8_save", `Save the song to the SD card (PROJECT > SAVE). Only when the user asked
@@ -522,7 +522,8 @@ to save.
   save browser there, and creates no directory.
 - A song of that name there is replaced only with overwrite=true (only
   when the user asked to replace it); otherwise nothing is saved and the
-  call fails.
+  call fails. A song this session saved (since its last m8_load) is
+  saved over without it.
 - Answers ok and {"path": "/SONGS/LOFI90.m8s", "overwrote": false}, with
   NAME's receipt when it changed.`,
 		func(ctx context.Context, in saveIn) (*mcp.CallToolResult, error) {
@@ -538,7 +539,13 @@ to save.
 						return nil, err
 					}
 				}
-				saved, err := ed.Save(or(in.Directory, "/SONGS"), in.Overwrite)
+				saved, err := ed.Save(or(in.Directory, "/SONGS"), func(path string) bool {
+					_, own := s.ownSaves.Load(strings.ToUpper(path))
+					return in.Overwrite || own
+				})
+				if err == nil {
+					s.ownSaves.Store(strings.ToUpper(saved.Path), true)
+				}
 				// Nothing saved: the project keeps its name.
 				if err != nil && in.Name != nil && old != "" && !strings.EqualFold(old, strings.TrimSpace(*in.Name)) {
 					if _, rerr := ed.SetProject(map[string]string{"NAME": old}); rerr != nil {
@@ -580,7 +587,8 @@ lost.
 			restore := false // the user's place was in the song replaced
 			return s.edit(ctx, turns.Options{Force: in.Force, Restore: &restore}, func(ed *editor.Editor) (any, error) {
 				out, err := ed.Load(in.Path)
-				if err == nil { // the conductor omm8 wrote was the old song's
+				if err == nil { // the conductor omm8 wrote, and the songs it saved, were the old song's
+					s.ownSaves.Clear()
 					s.conductorAt.Store(nil)
 					s.conductor.Store(nil)
 				}

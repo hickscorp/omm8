@@ -18,7 +18,7 @@ func TestSave(t *testing.T) {
 		m.Songs["/SONGS/8.m8s"] = true
 	})
 	ed := r.editor()
-	_, err := ed.Save("/SONGS", false)
+	_, err := ed.Save("/SONGS", nil)
 	if err == nil || !strings.Contains(err.Error(), "/SONGS/8.m8s is on the SD card already") {
 		t.Fatalf("want a refusal, got %v", err)
 	}
@@ -33,11 +33,11 @@ func TestSave(t *testing.T) {
 	if _, err := ed.SetProject(map[string]string{"NAME": "8-omm8"}); err != nil {
 		r.fail(t, ed, err)
 	}
-	saved, err := ed.Save("/SONGS", false)
+	saved, err := ed.Save("/SONGS", nil)
 	if err != nil || saved != (Saved{Path: "/SONGS/8-OMM8.m8s"}) {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
-	saved, err = ed.Save("/songs/", true)
+	saved, err = ed.Save("/songs/", func(string) bool { return true })
 	if err != nil || saved != (Saved{Path: "/SONGS/8-OMM8.m8s", Overwrote: true}) {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
@@ -46,7 +46,7 @@ func TestSave(t *testing.T) {
 			t.Errorf("songs %v, %d saved over", m.Songs, m.Saves)
 		}
 	})
-	if _, err := ed.Save("/DEMOS", false); err == nil || !strings.Contains(err.Error(), "no directory DEMOS in / (it has: SONGS)") {
+	if _, err := ed.Save("/DEMOS", nil); err == nil || !strings.Contains(err.Error(), "no directory DEMOS in / (it has: SONGS)") {
 		t.Fatalf("want a refusal of a directory that isn't there, got %v", err)
 	}
 	if v := ed.View(); v.Kind != "project" || v.Prompt != nil {
@@ -63,7 +63,7 @@ func TestSaveDroppedEdit(t *testing.T) {
 		m.DropPresses = map[wire.Buttons]int{wire.Edit: 1}
 	})
 	ed := r.editor()
-	saved, err := ed.Save("/SONGS", false)
+	saved, err := ed.Save("/SONGS", nil)
 	if err != nil || saved != (Saved{Path: "/SONGS/8.m8s"}) {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
@@ -71,7 +71,7 @@ func TestSaveDroppedEdit(t *testing.T) {
 		delete(m.Songs, "/SONGS/8.m8s")
 		m.DropPresses = map[wire.Buttons]int{wire.Edit: 3}
 	})
-	if _, err := ed.Save("/SONGS", false); err == nil || !strings.Contains(err.Error(), "did not show") {
+	if _, err := ed.Save("/SONGS", nil); err == nil || !strings.Contains(err.Error(), "did not show") {
 		t.Fatalf("want a failure after three dropped EDITs, got %v", err)
 	}
 	r.m8.Do(func(m *vm8.M8) {
@@ -97,7 +97,7 @@ func TestSaveDirectories(t *testing.T) {
 		{"/", "/JAM.m8s"},
 		{"/SONGS", "/SONGS/JAM.m8s"},
 	} {
-		saved, err := ed.Save(c.dir, false)
+		saved, err := ed.Save(c.dir, nil)
 		if err != nil || saved.Path != c.path {
 			t.Fatalf("save to %s: %+v, %v", c.dir, saved, err)
 		}
@@ -107,7 +107,7 @@ func TestSaveDirectories(t *testing.T) {
 			}
 		})
 	}
-	if _, err := ed.Save("/SONGS/NEW", false); err == nil || !strings.Contains(err.Error(), "no directory NEW in /SONGS (it has: OLD)") {
+	if _, err := ed.Save("/SONGS/NEW", nil); err == nil || !strings.Contains(err.Error(), "no directory NEW in /SONGS (it has: OLD)") {
 		t.Fatalf("want a refusal, got %v", err)
 	}
 }
@@ -131,7 +131,7 @@ func TestSaveCursorMovedBeforeEdit(t *testing.T) {
 	})
 	ed := r.editor()
 	ed.prof.Hardware.Waits.Saved = time.Second
-	if saved, err := ed.Save("/SONGS", false); err == nil || !strings.Contains(err.Error(), "nothing saved") {
+	if saved, err := ed.Save("/SONGS", nil); err == nil || !strings.Contains(err.Error(), "nothing saved") {
 		t.Fatalf("want a refusal, got %+v, %v", saved, err)
 	}
 	r.m8.Do(func(m *vm8.M8) {
@@ -171,7 +171,7 @@ func TestSaveDroppedSaveTo(t *testing.T) {
 				}
 			}
 		})
-		saved, err := ed.Save("/SONGS", overwrite)
+		saved, err := ed.Save("/SONGS", func(string) bool { return overwrite })
 		if err == nil || !strings.Contains(err.Error(), "nothing saved") || saved.Overwrote {
 			t.Fatalf("overwrite %v: want nothing saved, got %+v, %v", overwrite, saved, err)
 		}
